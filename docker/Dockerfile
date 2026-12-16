@@ -3,7 +3,7 @@ FROM debian:trixie
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential crossbuild-essential-armhf bc bison flex libssl-dev libelf-dev \
-        device-tree-compiler cpio kmod rsync mmdebstrap qemu-user-static \
+        device-tree-compiler cpio kmod rsync mmdebstrap arch-test qemu-user-static \
         git ca-certificates make python3 xz-utils zstd u-boot-tools \
         libncurses-dev pkg-config file wget fakeroot \
     && rm -rf /var/lib/apt/lists/*

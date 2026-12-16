@@ -1,0 +1,12 @@
+#!/bin/sh
+# NetworkManager dispatcher (installed by host/n9-nfs-setup.sh): let the N9's USB network
+# through Docker's FORWARD policy DROP. NM's own shared-mode accept rules live in another
+# nftables table and cannot override a drop there; Docker keeps DOCKER-USER for this.
+# Runs on "up" of the n9-usb profile; idempotent (-C before -I).
+[ "$2" = up ] || exit 0
+[ "$CONNECTION_ID" = n9-usb ] || exit 0
+command -v iptables >/dev/null || exit 0
+iptables -n -L DOCKER-USER >/dev/null 2>&1 || exit 0
+add() { iptables -C DOCKER-USER "$@" 2>/dev/null || iptables -I DOCKER-USER "$@"; }
+add -i "$1" -s 192.168.2.0/24 -j ACCEPT
+add -o "$1" -d 192.168.2.0/24 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT

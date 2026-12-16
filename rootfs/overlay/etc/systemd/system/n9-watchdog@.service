@@ -1,0 +1,16 @@
+# Feed one of the N9's watchdogs (NOLO leaves the OMAP WDT and the TWL watchdog running).
+# The initramfs feeders stop (magic close) just before switch_root; these take over.
+# On stop, busybox writes the magic close, so a clean shutdown does not trip a reset.
+[Unit]
+Description=Feed watchdog %I
+DefaultDependencies=no
+ConditionPathExists=/dev/%I
+Before=sysinit.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+ExecStart=/usr/bin/busybox watchdog -F -T 30 -t 5 /dev/%I
+Restart=always
+
+[Install]
+WantedBy=sysinit.target

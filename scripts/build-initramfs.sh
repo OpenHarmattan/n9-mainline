@@ -21,7 +21,7 @@ cp /bin/busybox bin/busybox
 for a in $(qemu-arm-static bin/busybox --list-full); do
     [ -e "$a" ] || ln -s /bin/busybox "$a"
 done
-ln -sf /bin/busybox init
+chmod 755 init    # our PID 1 (initramfs/init), not busybox init
 
 # dropbear (dynamic) + the shared libs it needs, resolved from NEEDED entries.
 cp /usr/sbin/dropbear usr/sbin/dropbear

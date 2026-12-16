@@ -1,0 +1,61 @@
+#!/bin/sh
+# N9 initramfs PID 1 (Phase 1b).
+#  1. rcS: watchdog feeders, eMMC read-only, USB ECM gadget at 192.168.2.15/24.
+#  2. If the kernel cmdline has n9.nfsroot=<server>:<path>, mount it over NFSv4 and
+#     switch_root into its /sbin/init (Debian). The watchdogs are handed over to Debian's
+#     n9-watchdog@ units, mdev to udev (which keeps the eMMC read-only, rootfs/overlay).
+#  3. Otherwise, or on any failure, stay in the rescue system (busybox init: dropbear, telnet).
+# No `set -e`: PID 1 exiting is a panic.
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin
+log() { echo "n9-init: $*" >/dev/kmsg; }
+
+/etc/init.d/rcS
+
+rescue() {
+    log "staying in rescue: $*"
+    exec /bin/busybox init
+}
+
+NFSROOT=
+for arg in $(cat /proc/cmdline); do
+    case $arg in n9.nfsroot=*) NFSROOT=${arg#n9.nfsroot=} ;; esac
+done
+[ -n "$NFSROOT" ] || rescue "no n9.nfsroot= on the cmdline"
+SERVER=${NFSROOT%%:*}
+
+# Safety rule 5 before leaving the rescue system: wait for the eMMC (it probes at ~4 s), and
+# refuse to switch unless every mmcblk device is read-only.
+i=0
+while [ ! -e /sys/block/mmcblk1 ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done
+sleep 1    # let mdev handle the partitions and boot areas
+for ro in /sys/block/mmcblk*/ro /sys/block/mmcblk*/mmcblk*/ro; do
+    [ -e "$ro" ] || continue
+    d=${ro%/ro}; d=/dev/${d##*/}
+    [ "$(cat "$ro")" = 1 ] || blockdev --setro "$d"
+    [ "$(cat "$ro")" = 1 ] || rescue "$d is not read-only"
+done
+
+# The host's NetworkManager profile comes up a few seconds after the gadget binds.
+mkdir -p /newroot
+log "mounting $NFSROOT"
+i=0
+until mount -t nfs4 -o vers=4.1,proto=tcp,hard,timeo=600,clientaddr=192.168.2.15 \
+        "$NFSROOT" /newroot 2>/dev/null; do
+    i=$((i+1))
+    [ $i -ge 30 ] && rescue "NFS mount of $NFSROOT failed for 60 s (server $SERVER)"
+    sleep 2
+done
+if [ ! -x /newroot/sbin/init ] || [ -e /newroot/etc/n9-rescue ]; then
+    umount /newroot
+    rescue "no /sbin/init on $NFSROOT, or /etc/n9-rescue exists there"
+fi
+log "NFS root mounted, switching to /sbin/init"
+
+# Hand over. Busybox watchdog writes the magic close on SIGTERM, so the timers stop until
+# Debian's n9-watchdog@ units reopen them (early in sysinit.target).
+killall watchdog mdev 2>/dev/null
+mount --move /dev /newroot/dev
+mount --move /proc /newroot/proc
+mount --move /sys /newroot/sys
+umount /tmp 2>/dev/null
+exec switch_root /newroot /sbin/init

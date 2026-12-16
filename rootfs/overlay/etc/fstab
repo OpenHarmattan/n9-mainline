@@ -1,0 +1,1 @@
+# Root is NFSv4, mounted by the initramfs (initramfs/init). Nothing on the eMMC is mounted.

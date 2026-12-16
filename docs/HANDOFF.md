@@ -28,19 +28,27 @@ Nokia N9 (RM-696, TI OMAP3630 HS, 1 GB RAM, stock MeeGo Harmattan PR1.3 on 2.6.3
 | 2026-12-16 | `ARCH_OMAP2PLUS_TYPICAL` off (it selects HIGHMEM); ECM only in the initramfs (RNDIS built, unused); whole-chip OneNAND partition read-only via a LOCAL DT patch. | Claude, Phase 1a |
 | approved | Early Debian root over NFS via USB networking, so nothing is written to the phone. The eMMC location is decided later. | Claude, user approved 2026-12-16 |
 | 2026-12-16 | **Boot with a bare `0xFFFF -b`; the kernel forces its built-in cmdline** (`CMDLINE_FORCE`). `0xFFFF -b "<cmdline>"` never reached userspace on NOLO 2.3.6. NOLO's default cmdline (init=, root=, mtdparts=) is ignored, and `MTD_CMDLINE_PARTS` is off so only the read-only DT partitions apply. Phase 1b's NFS root parameters go into `CONFIG_CMDLINE`. | Claude, from hardware results |
+| 2026-12-16 | **NFS root is mounted by the initramfs `/init`, not the kernel** (`n9.nfsroot=` in `CONFIG_CMDLINE`): the gadget needs configfs from userspace, so kernel `ip=`/`root=/dev/nfs` can't work. NFSv4.1 over TCP (no rpcbind/mountd). Any failure falls back to the rescue system. Export `/srv/n9-rootfs`, rw, `no_root_squash`, to 192.168.2.15 only. | Claude, Phase 1b |
+| 2026-12-16 | Watchdogs in Debian: `n9-watchdog@watchdog{0,1}` units running Debian's busybox `watchdog`; the initramfs feeders stop (magic close) just before `switch_root`. systemd's `RuntimeWatchdogSec` handles only one device; revisit later. | Claude, Phase 1b |
+| 2026-12-16 | `MTD_BLOCK` off: omap2plus builds it in, and only NOLO/CAL are read-only in the DT. | Claude, Phase 1b |
 | 2026-12-16 | MUSB gadget-only (`USB_MUSB_GADGET`) for now, like the reference. Dual-role was never tested with a bare `-b` boot, so it is not known to be broken; revisit when USB host mode matters. | Claude |
 
 The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Phase 1a (the mainline kernel and rescue initramfs) passed its hardware exit checks on 2026-12-16. MyDocs (eMMC p1) was omitted from the backup at the owner's direction.
 
 ## Current state
 
-Last session: 2026-12-16 (evening). Git repo, branch `main`.
+Last session: 2026-12-16 (late evening). Git repo, branch `main`.
 
-**Phase 1a is done: mainline 7.4-rc7 runs on the N9.** `build/zImage-n9-v2` RAM-booted through
+**Phase 1b is done: Debian 13 armhf runs on the N9 over NFS (milestone 1 reached).**
+`build/zImage-n9-v4` booted at 22:31 with a power cycle, mounted `192.168.2.14:/srv/n9-rootfs` at 6 s,
+switched to systemd and reached `running` with no failed units 40 s after the kernel started.
+SSH works, `apt update` works through host NAT, NTP synced the clock, and every eMMC device stayed
+read-only. Details are in the [Phase 1b status](#phase-1b-status-done-on-hardware-2026-12-16).
+
+Phase 1a, for reference: **mainline 7.4-rc7 runs on the N9.** `build/zImage-n9-v2` RAM-booted through
 NOLO, reached the rescue initramfs over USB ECM, and passed the Phase 1a exit checks: SSH as root,
 `uname -r` = `7.4.0-rc7-n9+`, eMMC visible and read-only, L2 cache on, both watchdogs fed through
-the uptime test (up 1:01, no reset, SSH answered every minute), and stock Harmattan still boots afterwards. Phase 1b (Debian 13 over NFS)
-is next. Start with the [next steps](#next-steps).
+the uptime test (up 1:01, no reset, SSH answered every minute), and stock Harmattan still boots afterwards. Start with the [next steps](#next-steps).
 
 ### Phase 0 status: survey, backups, firmware harvest and reference RAM boot done
 
@@ -63,7 +71,7 @@ The local draft `scripts/backup-phone.sh` was not used for the verified backup. 
   - NOLO **2.3.6**, firmware **DFL61_HARMATTAN_40.2012.21-3_PR_001**, stock kernel `2.6.32.54-dfl61-20121301` (2012-04-02).
   - SoC **OMAP3630 ES1.2-hs** (IDCODE `2b89102f`); Cortex-A8 rev 2, VFPv3/NEON.
   - OneNAND `mtd0..mtd5` = bootloader 1M, config 2.75M, kernel 16M, log 2M, var 458M, moslo 32M; mtd6 = whole 512M chip (`omap2-onenand`). `mtdparts` in NOLO cmdline matches. `nanddump` 1.30 is at `/usr/sbin/nanddump` (not in default PATH); `md5sum` present, no `sha256sum`; `dd`/`tar`/`gzip` present; no `fdisk`, `/sbin/sfdisk` exists; no `/proc/atags`; no `sudo`.
-  - eMMC `/dev/mmcblk0`: p1 9231872 KiB (9 GB, fstab FAT32 `/home/user/MyDocs`, noauto), p2 4194304 KiB (4 GB ext4 root `/`), p3 2097152 KiB (2 GB ext4, fstab `/home`, **not mounted**; `/home` is on rootfs). Surveyed p1 and p3 samples read as all zeros; p1 first 4 MB all zero, `dosfsck` says logical sector size zero — likely blank/unformatted partitions. Verify full-partition hashes before relying on that.
+  - eMMC `/dev/mmcblk0`: p1 9231872 KiB (9 GB, fstab FAT32 `/home/user/MyDocs`, noauto), p2 4194304 KiB (4 GB ext4 root `/`), p3 2097152 KiB (2 GB ext4, fstab `/home`, **not mounted**; `/home` is on rootfs). Surveyed p1 and p3 samples read as all zeros; p1 first 4 MB all zero, `dosfsck` says logical sector size zero — likely blank/unformatted partitions. Expected md5 if all zero: p1 `64e6ea7b73eb624bae874d2cb951c565` (9453436928 bytes), p3 `1b4c9fc3da679513a52935fde59dc857` (2147483648 bytes). Verify full-partition hashes before relying on that.
   - `/lib/firmware` has `RM-696_Pyrenees_SMD_ES40_V1_6.bin`, `ti1273*.bin`, `wl1271-fw.bin`, `wl1271-nvs.bin`, `radio-wl1273-fw.bin`, `et8en2-*.bin`, OMAP3 PA blobs; mxt configs also in `/usr/share/mxt-config/configs/`.
   - I2C: TWL5031 @1-48/49/4a/4b; ad58xx @2-0e; smiapp @2-10/37; tlv320dac33 @2-19; as3645a @2-30; lp5521 @2-32 (i2c2, not i2c1); apds990x @2-39; atmel_mxt @2-4b; **tpa6130a2 @2-60** (not tpa6140a2); ak8975 @3-0f; lis3lv02d @3-1d; wl1273-fm @3-22; pn544 @3-2b; bcm4751-gps @3-1fa. Wi-Fi is wl1271 on `mmc1` (SDIO), not mmc3 as previously guessed from the DT outline.
   - Battery power_supply only exposes `usb` (500 mA, present) and `vac` (0, absent); no `bq24153` power_supply node visible.
@@ -127,14 +135,40 @@ and dt-schema in `/opt/dtschema` for `dtbs_check`
 - Before starting a background waiter, check none is left over (`pgrep -af wait-nolo`): two
   waiters race for NOLO. Kill them by PID, not `pkill -f` with a pattern that matches your own shell.
 
+### Phase 1b status: done on hardware (2026-12-16)
+
+| Step | Status |
+|---|---|
+| Boot flow | **Verified.** `initramfs/init` is PID 1. It runs rcS, reads `n9.nfsroot=` from `/proc/cmdline`, waits for `mmcblk1` and refuses to go on unless every `mmcblk*` `ro` = 1, retries the NFSv4.1 mount for 60 s, then kills the busybox `watchdog` and `mdev` daemons, moves `/dev /proc /sys` and `switch_root`s. Any failure, a missing `/sbin/init`, or a file `/etc/n9-rescue` in the NFS root, means `exec busybox init` (the rescue system, `inittab` without `sysinit`). `build/zImage-n9-v4` passed (it also contains v3's mdev hook, which worked: every device was set read-only by hotplug). |
+| Rootfs | **Built and in use.** `scripts/build-rootfs.sh [build\|install\|all]`: mmdebstrap trixie armhf minbase in a privileged root container → `build/rootfs/trixie-armhf.tar` (194 MB, ~2.5 min), then unpacks it to `/srv/n9-rootfs` (refuses a non-empty target without `FORCE=1`) and copies `build/modules`. Overlay `rootfs/overlay/`: watchdog units, a udev rule making every `mmcblk*` read-only, `systemd-gpt-auto-generator` masked, empty fstab, `resolv.conf` → 192.168.2.14, no-recommends, `C.UTF-8` locale. Root: SSH key only (`build/authorized_keys`), password locked. |
+| Kernel | `build-kernel.sh` now builds and installs modules to `build/modules` (828 modules; udev loads them). Added `AUTOFS_FS`, `BPF_SYSCALL`, `CGROUP_BPF`, `RTC_DRV_TWL4030`, `net.ifnames=0`. `build/zImage-n9-v5` = v4 without `MTD_BLOCK`: **built, not yet booted**; its modules are already in the NFS root. |
+| Host | `sudo host/n9-nfs-setup.sh` (re-runnable): export, `nfs-server`, and the NM dispatcher `host/90-n9-docker-forward`. **Docker's iptables `FORWARD` policy DROP blocked NM's shared-mode NAT** (its accept rules are in another nftables table and can't override a drop). The dispatcher adds two `DOCKER-USER` accepts for 192.168.2.0/24 on the `n9-usb` interface at every "up". |
+| Exit checks | multi-user (`running`, 0 failed): ✅. SSH: ✅. `apt update` through NAT: ✅ (643 kB/s; 0 upgrades pending). Journal: no N9-basics errors; the known items are below. Watchdog handover: the phone ran >5 min in Debian with no reset. |
+
+Debian SSH (own host key, stored under the alias `n9-debian`):
+`ssh -o UserKnownHostsFile=build/reference/known_hosts_debian -o HostKeyAlias=n9-debian root@192.168.2.15`.
+The rescue system keeps its alias `n9-rescue` in `build/reference/known_hosts`.
+
+Journal items seen in Debian (none block milestone 1):
+- `onenand_do_lock_cmd: block = 0..32, wp status = 0x1`: at probe the driver tries to unlock every
+  block; blocks 0–32 (≈ NOLO + CAL) are **lock-tight** (set by NOLO, only cleared by a power
+  cycle), so the unlock fails. Nothing is written; it is extra hardware protection.
+- `nokia-bluetooth: Direct firmware load for nokia/ti1273.bin failed`: Phase 2 (the harvested
+  firmware is under `firmware/`).
+- `st-accel-i2c 2-001d: lis3lv02dl_accel: WhoAmI mismatch (0x3b)`: the N9's part answers 0x3b
+  (that is LIS302DL's ID); Phase 2.
+- `mtdblock` devices existed under v4 (built in); set read-only by hand on the live system, gone
+  in v5.
+- Modules in `/usr/lib/modules/…/build` point to `/work/build/kernel` (container path; harmless).
+- After replacing modules over NFS while udevd runs, `.nfs*` placeholders stay until it restarts.
+
 ### Next steps
 
-1. **Cold-boot `build/zImage-n9-v3`** (`scripts/boot.sh build/zImage-n9-v3`, owner power-cycles)
-   and check `dmesg | grep n9-init` shows `set mmcblk1… read-only (hotplug)` for every eMMC
-   device, and all `/sys/block/mmcblk1*/ro` = 1, without manual help.
-2. **Phase 1b**: mmdebstrap the trixie armhf rootfs, NFS export on the host, rcS
-   `switch_root` (or a kernel `root=/dev/nfs`, set in `CONFIG_CMDLINE`, since NOLO can't pass
-   one), verify NAT through `n9-usb` for `apt update`.
+1. **Boot `build/zImage-n9-v5`** and check there are no `/dev/mtdblock*`, then a 1 h uptime
+   in Debian (watchdog units; `systemctl status n9-watchdog@*`).
+2. **Phase 2** (see the outline below). Natural first items: the BT firmware (`ti1273.bin` from the harvest), the
+   accelerometer ID, then display (panel-dsi-cm `nokia,pyrenees`) and battery/charging
+   (bq24153/bq27200), since charging gates flashing anything (safety rule 2).
 3. Optional: find out why reboot from 7.4 bypasses NOLO's USB mode (convenience: fewer power cycles).
 4. Rebase onto v7.4 when it is released.
 5. Prepare 0001–0004 for upstream: the owner adds `Signed-off-by`, checks the N950 for
@@ -146,10 +180,9 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 ### Phone
 
-- At the end of the last session: running the 7.4 rescue system (v2) from RAM after the uptime
-  test. Rebooting it (`reboot` over SSH) returns it to stock Harmattan. Battery was about 30 %
-  before the hardware session: let it charge in Harmattan before long tests (none of our
-  kernels charge).
+- At the end of the last session: running Debian over NFS (v4) from RAM. Rebooting it
+  (`reboot` over SSH) returns it to stock Harmattan. The battery was almost full before the boot
+  (charged in Harmattan); none of our kernels charge.
 - In Harmattan SDK mode (`0421:0519`), bring up the host address with
   `nmcli connection up n9-harmattan-usb ifname enp17s0u4`, if the temporary profile still exists.
   The phone is at `192.168.2.15`, with SSH login `user`.
@@ -241,6 +274,7 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 ## Later phases (outline)
 
 1. **Phase 2:**
+   - prefer systemd's own watchdog handling (one device) plus a unit for the other, or keep busybox;
    - display: add `nokia,pyrenees` to `drivers/gpu/drm/panel/panel-dsi-cm.c`, plus DSS/DSI/panel
      DT, omapdrm and fbcon;
    - touchscreen: `atmel,maxtouch` @ i2c2 0x4b, irq `gpio2 29`, reset `gpio3 17`;
@@ -292,7 +326,6 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 - Why `0xFFFF -b "<cmdline>"` breaks booting on NOLO 2.3.6, and why a reboot from 7.4 skips NOLO's USB stage.
 - Whether ramoops survives a manual power cycle (it does survive a warm reboot).
 - Whether dual-role MUSB works with a bare `-b` boot (never tested).
-- Host NAT through `n9-usb` (`method=shared`) for the phone.
 - 7.4 logs `onenand_wait: controller error = 0x0400` once at OneNAND probe (3.7 s). Probably a read-ECC
   report from the probe's reads, harmless with everything read-only, but check before ever writing OneNAND.
 - `ti-sysc 48318000.target-module: probe ... failed with error -16` (GPTIMER1, likely in use as the

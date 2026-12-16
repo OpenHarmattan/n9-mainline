@@ -1,0 +1,3 @@
+# Safety rule 5 (docs/HANDOFF.md): the eMMC stays read-only from test kernels until
+# Debian-on-eMMC is deliberately started. Covers the disk, partitions and boot areas.
+ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="mmcblk*", RUN+="/usr/sbin/blockdev --setro /dev/%k"
