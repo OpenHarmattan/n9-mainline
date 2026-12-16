@@ -30,25 +30,34 @@ The milestone-1 design below was approved on 2026-12-16. Phase 0 is in progress.
 
 ## Current state
 
-- Phase 0 host work (2026-12-16):
-  - `docker/Dockerfile` → image `n9-build` (Debian trixie: arm-linux-gnueabihf-gcc 14.2, dtc 1.7.2,
-    mmdebstrap 1.5.7, qemu-user-static). `scripts/dev.sh [cmd]` runs in it, project at `/work`.
-  - 0xFFFF v0.10 (git 9c60802) built natively in `external/0xFFFF/src/0xFFFF` (host
-    libusb-compat was already installed).
-  - `host/60-nokia-n9.rules` installed; the host also has an older `70-nokia-flasher.rules` covering 0421 + OMAP boot ROM.
-  - Host ARM binfmt via Arch `qemu-user-static(-binfmt)`, flags PF; armv7 containers run.
-  - `scripts/phone-survey.sh` ready for Phase 0.3 (read-only, saves to `phone-data/`).
-  - `.gitignore` keeps `phone-data/`, `backups/`, `firmware/`, `external/`, `build/` out.
-- Git repo (branch `main`) since 2026-12-16.
-- Host: Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
-  - Present: `docker`, `git`, `make`.
-  - **Missing:** a cross toolchain, `qemu-user`/binfmt (binfmt_misc is mounted but has no ARM
-    entries), `dtc`, `mmdebstrap`/`debootstrap`, `0xFFFF`.
-- Phone: **not connected yet.** The user offered SSH/USB access to the phone, a Harmattan Qt SDK
-  with sysroot, and a Scratchbox VM. Only the phone is needed. The SDK/VM are irrelevant now that
-  Harmattan packages are deferred.
-- Unknown phone state, to ask or check: PR1.3? Developer mode? Root via `devel-su`? Ever had a
-  community kernel / open mode? NOLO version? Battery health?
+Last session: 2026-12-16. Git repo, branch `main`.
+
+### Phase 0 status: host side done, phone side not started
+
+| Step | Status |
+|---|---|
+| 0.1 Host build env | **Done.** `docker/Dockerfile` → image `n9-build` (Debian trixie: arm-linux-gnueabihf-gcc 14.2, dtc 1.7.2, mmdebstrap 1.5.7, qemu-user-static). `scripts/dev.sh [cmd]` runs in it with the project at `/work`. Host ARM binfmt via Arch `qemu-user-static` + `qemu-user-static-binfmt` (flags PF); an armv7 container runs. |
+| 0.2 0xFFFF + udev | **Done, untested on hardware.** 0xFFFF v0.10 (git 9c60802) built natively at `external/0xFFFF/src/0xFFFF` (host libusb-compat). `host/60-nokia-n9.rules` installed; the host also already had `70-nokia-flasher.rules` (0421 + OMAP boot ROM, ModemManager ignore). |
+| 0.3 Phone survey, backups, firmware harvest | **Not started: needs the phone.** `scripts/phone-survey.sh` (read-only, saves to `phone-data/`) is written but has never run. Still to write: the backup script (nanddump of all OneNAND partitions, eMMC p2/p3 images, p1 contents, checksums) once the survey shows which tools the phone has. |
+| 0.4 Optional baseline RAM boot | **Not started: needs the phone.** |
+
+`.gitignore` keeps `phone-data/`, `backups/`, `firmware/`, `external/` and `build/` out of git.
+
+### Phase 1a can start without the phone
+
+Kernel clone, `n9.config`, the DT changes, the initramfs and `boot.sh` can all be built and checked
+on the host. Only the boot test needs the phone.
+
+### Host
+
+Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
+
+### Phone
+
+- **Not connected yet.** The user offered SSH/USB access, a Harmattan Qt SDK with sysroot and a
+  Scratchbox VM. Only the phone is needed; the SDK and VM are irrelevant with Harmattan deferred.
+- Unknown, to ask or check: PR1.3? Developer mode? Root via `devel-su`? Ever had a community
+  kernel or open mode? NOLO version? Battery health?
 
 ## Safety rules (non-negotiable)
 
