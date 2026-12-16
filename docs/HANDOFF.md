@@ -27,16 +27,20 @@ Nokia N9 (RM-696, TI OMAP3630 HS, 1 GB RAM, stock MeeGo Harmattan PR1.3 on 2.6.3
 | 2026-12-16 | Kernel base **v7.4-rc7** (7.4 final not released yet); rebase onto v7.4 when it ships. | Claude, following the approved "latest mainline" |
 | 2026-12-16 | `ARCH_OMAP2PLUS_TYPICAL` off (it selects HIGHMEM); ECM only in the initramfs (RNDIS built, unused); whole-chip OneNAND partition read-only via a LOCAL DT patch. | Claude, Phase 1a |
 | approved | Early Debian root over NFS via USB networking, so nothing is written to the phone. The eMMC location is decided later. | Claude, user approved 2026-12-16 |
+| 2026-12-16 | **Boot with a bare `0xFFFF -b`; the kernel forces its built-in cmdline** (`CMDLINE_FORCE`). `0xFFFF -b "<cmdline>"` never reached userspace on NOLO 2.3.6. NOLO's default cmdline (init=, root=, mtdparts=) is ignored, and `MTD_CMDLINE_PARTS` is off so only the read-only DT partitions apply. Phase 1b's NFS root parameters go into `CONFIG_CMDLINE`. | Claude, from hardware results |
+| 2026-12-16 | MUSB gadget-only (`USB_MUSB_GADGET`) for now, like the reference. Dual-role was never tested with a bare `-b` boot, so it is not known to be broken; revisit when USB host mode matters. | Claude |
 
-The milestone-1 design below was approved on 2026-12-16. The host setup, Phase 1a image build and Phase 0.3 backup are done. MyDocs (eMMC p1) was omitted at the owner's direction.
+The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Phase 1a (the mainline kernel and rescue initramfs) passed its hardware exit checks on 2026-12-16. MyDocs (eMMC p1) was omitted from the backup at the owner's direction.
 
 ## Current state
 
-Last session: 2026-12-16. Git repo, branch `main`.
+Last session: 2026-12-16 (evening). Git repo, branch `main`.
 
-**Milestone 1 is open.** The 6.18 reference kernel reached rescue SSH with the project's
-initramfs. The 7.4-rc7 image still has no rescue USB link, and Debian 13 over NFS is pending.
-The phone returned to stock Harmattan after testing. See the [next hardware checks](#next-hardware-checks).
+**Phase 1a is done: mainline 7.4-rc7 runs on the N9.** `build/zImage-n9-v2` RAM-booted through
+NOLO, reached the rescue initramfs over USB ECM, and passed the Phase 1a exit checks: SSH as root,
+`uname -r` = `7.4.0-rc7-n9+`, eMMC visible and read-only, L2 cache on, both watchdogs fed through
+the uptime test (up 1:01, no reset, SSH answered every minute), and stock Harmattan still boots afterwards. Phase 1b (Debian 13 over NFS)
+is next. Start with the [next steps](#next-steps).
 
 ### Phase 0 status: survey, backups, firmware harvest and reference RAM boot done
 
@@ -64,87 +68,77 @@ The local draft `scripts/backup-phone.sh` was not used for the verified backup. 
   - I2C: TWL5031 @1-48/49/4a/4b; ad58xx @2-0e; smiapp @2-10/37; tlv320dac33 @2-19; as3645a @2-30; lp5521 @2-32 (i2c2, not i2c1); apds990x @2-39; atmel_mxt @2-4b; **tpa6130a2 @2-60** (not tpa6140a2); ak8975 @3-0f; lis3lv02d @3-1d; wl1273-fm @3-22; pn544 @3-2b; bcm4751-gps @3-1fa. Wi-Fi is wl1271 on `mmc1` (SDIO), not mmc3 as previously guessed from the DT outline.
   - Battery power_supply only exposes `usb` (500 mA, present) and `vac` (0, absent); no `bq24153` power_supply node visible.
 
-### Phase 1a status: NOLO loaded the image, rescue networking absent
+### Phase 1a status: done on hardware (2026-12-16)
 
 | Step | Status |
 |---|---|
-| Kernel tree | **Done.** `external/linux` = mainline **v7.4-rc7** (`kernel/BASE`; 7.4 final not out on 2026-12-16, rebase when it is) + `kernel/patches/` on branch `n9`. `scripts/kernel-prepare.sh` recreates it from scratch. After changing the tree, re-export: `git -C external/linux format-patch --no-signature -o ../../kernel/patches $(cat kernel/BASE)`. |
-| DT patches | **Done.** 0001 disables the TWL BCI `&charger` (in the N950/N9 dtsi: both are TWL5031). 0002 marks OneNAND `bootloader` + `config` read-only. 0003 adds ramoops @0x8f000000 to the N9 dts. 0004 **LOCAL** (not upstream): the whole-chip `omap2-onenand` partition read-only too, since it spans NOLO and CAL. `dtbs_check W=1`: no new warnings vs v7.4-rc7 (N9 and N950). checkpatch: clean except for the missing `Signed-off-by` (the user must add it before sending; kernel rule: an AI may not add one) and the casing of the AI-attribution trailer. |
-| Config | **Done.** `kernel/n9.config` on `omap2plus_defconfig`. `ARCH_OMAP2PLUS_TYPICAL` is off because it selects HIGHMEM; what else it selects is set by hand. `scripts/check-config.sh` fails the build if any fragment line is lost. MUSB is gadget-only (`CONFIG_USB_MUSB_GADGET=y`) since 2026-12-16, matching the working reference; dual-role was in use for all three failed 7.4 boots. |
-| Initramfs | **Rescue SSH verified on 6.18.** `initramfs/` (inittab, rcS, etc) + `scripts/build-initramfs.sh`: static busybox and Debian's dropbear + libs (armhf packages in the image), ~4.3 MB. The rcS attempts to feed every `/dev/watchdogN`, sets eMMC read-only when present, sets the heartbeat LED, starts an ECM gadget (`1d6b:0104`, host MAC `02:4e:39:00:00:02`) at `192.168.2.15/24`, then starts key-only dropbear and a telnet fallback on the USB IP. The reference log confirms feeding the OMAP watchdog. The TWL watchdog appeared in sysfs, and feeding it remains unverified. Host key persists in `build/keys/`. |
-| Image | **Built.** `scripts/dev.sh scripts/build-kernel.sh` → `build/zImage-n9` (zImage + omap3-n9.dtb, ~7.9 MB, `7.4.0-rc7-n9+`). Verified: appended DTB, charger disabled, partitions read-only, ramoops present, initramfs files owned by root. |
-| Host network | `host/n9-usb.nmconnection` now matches the gadget by MAC `02:4E:39:00:00:02` instead of the name `enx024e39000002` (this host named it `enp17s0u4`). It provides NAT (`method=shared`) for Phase 1b. **The installed copy is still the old name-matched one**: reinstall it (command in the file header), then verify it activates on the next rescue boot. The `n9-harmattan-usb` static profile worked for rescue SSH after manual activation. |
-| Boot test | **Three 7.4 RAM loads, no rescue USB enumeration.** The first at 20:22 used `scripts/boot.sh`. The screen stayed black, and the owner power-cycled back to Harmattan and verified the stock `2.6.32.54-dfl61-20121301` kernel over USB SSH. The two diagnostic attempts below narrowed the comparison to the kernel and boot path. The exact failure point remains unknown. |
+| Kernel tree | **Done.** `external/linux` = mainline **v7.4-rc7** (`kernel/BASE`; rebase onto v7.4 when it ships) + `kernel/patches/` on branch `n9`. `scripts/kernel-prepare.sh` recreates it from scratch. After changing the tree, re-export: `rm kernel/patches/*.patch; git -C external/linux format-patch --no-signature -o ../../kernel/patches $(cat kernel/BASE)`. Keep the LOCAL patch last. |
+| DT patches | **Done.** 0001 disables the TWL BCI `&charger` (N950/N9 dtsi: both are TWL5031). 0002 marks OneNAND `bootloader` + `config` read-only. 0003 adds ramoops @0x8f000000 to the N9 dts. 0004 adds the secure ROM RNG (`nokia,n900-rom-rng`, same node as the N900) to the N9 dts; without it the kernel has no entropy source and dropbear blocks in `getrandom()`. 0005 **LOCAL** (not upstream): the whole-chip `omap2-onenand` partition read-only too, since it spans NOLO and CAL. `dtbs_check W=1`: no new warnings vs v7.4-rc7 (0004 rechecked on the N9). checkpatch: clean except for the missing `Signed-off-by` (the user must add it before sending; an AI may not) and the casing of the AI-attribution trailer. |
+| Config | **Done.** `kernel/n9.config` on `omap2plus_defconfig`. `ARCH_OMAP2PLUS_TYPICAL` off (it selects HIGHMEM), its other selects set by hand. Forced built-in cmdline `console=tty0 loglevel=7 printk.devkmsg=on panic=10`; `MTD_CMDLINE_PARTS` off; MUSB gadget-only; `HW_RANDOM` + `HW_RANDOM_OMAP3_ROM` built in. `scripts/check-config.sh` fails the build if any fragment line is lost. Still a broad multi-platform build (ARMv6, OMAP4/5, AM33xx, PCI, SATA come from omap2plus_defconfig); trimming is optional. |
+| Initramfs | **Verified on 7.4.** `initramfs/` + `scripts/build-initramfs.sh`: static busybox, Debian's dropbear + libs, ~4.3 MB. rcS: watchdog feeders on `/dev/watchdog0` (OMAP) and `watchdog1` (TWL), then `mdev -d` + `etc/mdev.conf` run `/sbin/n9-setro` for every `mmcblk*` device as it appears, heartbeat LED, ECM gadget (`1d6b:0104`, host MAC `02:4e:39:00:00:02`) at `192.168.2.15/24`, key-only dropbear, telnet fallback (`telnetd`, no password) on the USB IP. Host key persists in `build/keys/`. |
+| Image | **Built and booted.** `scripts/dev.sh scripts/build-kernel.sh` → `build/zImage-n9` (zImage + omap3-n9.dtb, ~7.9 MB). `build/zImage-n9-v2` is the image that passed the checks. `build/zImage-n9-v3` = v2 + the mdev hook in rcS: **built, not yet booted** (the hook itself was tested live on v2). |
+| Host network | **Verified.** `host/n9-usb.nmconnection` matches the gadget by MAC `02:4E:39:00:00:02` (this host names it `enp17s0u4`, not `enx…`) and is installed. It activated by itself on every rescue boot and gives the host `192.168.2.14/24` with `method=shared` (NAT, untested so far). |
+| Exit checks | SSH + 7.x: ✅. eMMC visible (as **`mmcblk1`** on mainline, p1–p3 + boot0/1 + rpmb) and read-only: ✅ after the fix below. 1 h uptime with no watchdog reset: ✅ (21:13–22:14, `build/hw/06-uptime.log`; both feeders, mdev and dropbear still running, 990 MB free). L2 cache on: ✅ measured with `tools/memlat.c` (L1 ≈5 ns, 64–192 KiB 17–48 ns, DRAM 208–264 ns; with L2 off the middle band would be at DRAM latency). Harmattan boots normally afterwards: ✅ (21:06, stock USB `0421:0518`). Ramoops retention across a warm reboot through NOLO: ✅ (marker found in `console-ramoops-0` under 6.18). |
+
+#### How the 7.4 boot was fixed (2026-12-16)
+
+1. **The boot method, not the kernel.** Every boot started with `0xFFFF -b "<cmdline>"` (the
+   old `scripts/boot.sh`) stayed black with no USB: three 7.4 attempts and, at 20:51, the
+   known-good 6.18 reference. Every boot started with a bare `-b` (how the 20:35 reference boot
+   was done, via `build/reference/wait-nolo.sh`) came up in 30–35 s. Why NOLO behaves this way
+   was not investigated. `boot.sh` now sends no cmdline.
+2. **SSH hung on 7.4**: dropbear accepted TCP but sent no banner. No hardware RNG → crng not
+   seeded. Fixed by DT patch 0004 + the built-in ROM RNG driver: `random: crng init done` at
+   3.3 s, `rng_current` = `omap3-rom`.
+3. **eMMC came up writable**: on 7.4 the card probes at ~4.2 s, after rcS's one-shot
+   `blockdev --setro` loop (the 6.18 reference had MMC block disabled, so it never showed).
+   Set read-only by hand at once over SSH, then fixed with the mdev hotplug hook.
+
+Diagnostic images (ignored `build/`, may be deleted): `build/zImage-n9-refcfg` (the 6.18
+reference `.config` carried onto 7.4 by `olddefconfig`, built by `build/refcfg/build.sh`; it
+booted and gave the first 7.4 shell, over telnet), `build/zImage-n9-gadget` (our old config +
+gadget MUSB, never booted), `build/zImage-n9-dualrole-old` (the image of the three failed boots).
+Boot logs from the session are in `build/hw/`.
 
 Image build changes to the container: `build-essential` (the kernel needs a host gcc;
 `crossbuild-essential-armhf` doesn't pull one in), armhf `busybox-static` + `dropbear-bin`,
-and dt-schema in `/opt/dtschema` for `dtbs_check`.
+and dt-schema in `/opt/dtschema` for `dtbs_check`
+(`PATH=/opt/dtschema/bin:$PATH make ... W=1 CHECK_DTBS=y ti/omap/omap3-n9.dtb`).
 
-If the first boot shows no USB network, wait about a minute. If the phone then resets, RAM-boot
-our kernel again and, if it comes up, read `/sys/fs/pstore` (Harmattan's 2.6.32 can't read
-ramoops). A reset loop with nothing on USB points at the watchdogs; the fallback is the NOLO R&D
-flags (ask the user first).
+#### Hardware workflow that works
 
-For the first attempt, USB showed no spontaneous re-enumeration before the owner's power cycle.
-At 20:35 a read-only reference build from `external/linux_mainline_rm696` at
-`a036c7b31b72` booted via NOLO and reached rescue SSH with the same initramfs as
-the 7.4 build. The host received USB `1d6b:0104` 31 seconds after NOLO disconnected.
-Linux named the host interface `enp17s0u4` even though its MAC was `02:4e:39:00:00:02`.
-The existing `n9-harmattan-usb` static profile brought up `192.168.2.14/24` on
-that interface. Local artifacts in ignored `build/reference/` include `zImage-n9-reference`,
-`build.sh` (run in the existing Debian Docker image with the project at `/work`),
-`wait-nolo.sh` (watches USB path `8-4` and uses `0xFFFF -l -b`),
-`reference-boot.log`, and `pstore-after-mainline.log`.
+- **Cold start:** start the waiter, then power the phone off in Harmattan and unplug/replug USB
+  (port `8-4` on this host). NOLO shows up as `0421:0105` for about a second.
+  - `scripts/boot.sh [image]` (0xFFFF waits on any port), or
+  - `NOLO_WAIT=<s> build/reference/wait-nolo.sh [image]` (polls sysfs `8-4`, redacts the serial).
+  - `build/hw/chain.sh IMG` boots IMG at the next NOLO and the 6.18 reference at the one after
+    (for reading pstore after a crash).
+- **From the 6.18 reference**, `reboot` re-enters NOLO's USB mode, so a waiter can load the next
+  image without touching the phone. **From 7.4, `reboot` skips NOLO's USB stage and boots
+  Harmattan** (seen once, 21:06): every new 7.4 boot needs the owner's power cycle. Not yet
+  understood; compare what the reference kernel does at reboot (reboot mode / NOLO flags).
+- SSH to the rescue system:
+  `ssh -o UserKnownHostsFile=build/reference/known_hosts -o HostKeyAlias=n9-rescue root@192.168.2.15`
+  (the known_hosts entry is stored under the alias `n9-rescue`). Telnet fallback:
+  `ncat 192.168.2.15 23` (no `nc` on this host).
+- A hang shows as no `1d6b:0104` within ~60 s of NOLO. With `panic=10` and the watchdogs, a hang
+  after the watchdog driver loads should reset (warm, ramoops kept); a hang before it needs a power
+  cycle (ramoops retention across a power cycle unverified).
+- Before starting a background waiter, check none is left over (`pgrep -af wait-nolo`): two
+  waiters race for NOLO. Kill them by PID, not `pkill -f` with a pattern that matches your own shell.
 
-At 20:37, a warm reboot from reference Linux re-entered NOLO over USB.
-NOLO loaded the unchanged 7.4 image with `initcall_debug`, an explicit RAM root and rescue
-init, and `omap_wdt.early_enable=1`. No rescue USB device or automatic reset appeared within
-the next minute. At 20:39 another RAM boot used the same image and arguments plus
-`initcall_blacklist=__omap2_common_pm_late_init` to test the OMAP late power-management path.
-In 7.4 that path spins indefinitely with interrupts disabled if the HS ROM's secure RAM save
-returns a nonzero status. The reference port documents positive return values on the N9.
-The blacklist trial also produced no rescue USB device during the first minute.
-The 6.18 reference image booted again after a manual power cycle, with an empty pstore.
-That recovery cycle does not establish whether the 7.4 kernel reached ramoops, since
-retention across a manual power cycle has not been verified.
-After collecting logs, a reboot from the reference shell returned the phone to stock
-Harmattan at 20:42. The host saw the stock USB identity `0421:0518`.
+### Next steps
 
-### Next hardware checks
-
-Images ready in `build/` (ignored; rebuild with the commands given):
-
-| Image | What | Rebuild |
-|---|---|---|
-| `build/reference/zImage-n9-reference` | 6.18 reference, known good, `CMDLINE_FORCE` | `scripts/dev.sh build/reference/build.sh` |
-| `build/zImage-n9-gadget` | 7.4-rc7, our config with gadget-only MUSB, our DT; `7.4.0-rc7-n9+` | `scripts/dev.sh scripts/build-kernel.sh` |
-| `build/zImage-n9-refcfg` | 7.4-rc7 with the reference's `.config` carried over by `olddefconfig` (`CMDLINE_FORCE`, OMAP3 only, no MTD/MMC block), our DT; `7.4.0-rc7-n9-refcfg` | `scripts/dev.sh build/refcfg/build.sh` |
-| `build/zImage-n9-dualrole-old` | the image from the three failed boots, kept for comparison | — |
-
-All four have the same initramfs. The two new ones were checked for an appended DTB identical to
-the built one, 3 read-only OneNAND partitions, ramoops @0x8f000000, and the TWL BCI disabled.
-
-Our config vs. the reference, beyond MUSB: ours takes NOLO's ATAG cmdline (normally
-`init=/sbin/preinit root=/dev/mmcblk0p2 mtdparts=... console=tty0 ...`; what NOLO passes with
-`0xFFFF -b` is unverified), the reference forces its own. Ours is also multi-platform
-(ARMv6/ARM1176, OMAP4/5, AM33xx, PCI, SATA), has MTD + MMC block built in, `STRICT_KERNEL_RWX`,
-`VMAP_STACK`, `STACKPROTECTOR`, `HARDEN_BRANCH_PREDICTOR`, and lacks the reference's
-`OMAP3_L2_AUX_SECURE_SAVE_RESTORE`.
-
-Procedure:
-
-1. Validate ramoops retention. Boot the reference, write a unique marker to `/dev/kmsg`, arm
-   `boot.sh` with the reference again, warm-reboot with USB connected, and look for the marker in
-   `/sys/fs/pstore/console-ramoops-0`.
-2. From the reference shell, arm `zImage-n9-gadget` and warm-reboot into it. Check USB
-   enumeration (`1d6b:0104`) before diagnosing SSH or IP. If nothing appears in about 2 min, arm
-   the reference, and wait for a watchdog/panic reset (keeps RAM) before power-cycling, then read
-   pstore.
-3. Same with `zImage-n9-refcfg`. If refcfg works and gadget does not, bisect the config
-   difference. If neither works, the problem is in 7.4 code or our DT, not the config: next try
-   the reference DTB with the 7.4 refcfg kernel.
-4. Reinstall the MAC-matched `n9-usb` profile and verify it on the first rescue boot that
-   enumerates.
+1. **Cold-boot `build/zImage-n9-v3`** (`scripts/boot.sh build/zImage-n9-v3`, owner power-cycles)
+   and check `dmesg | grep n9-init` shows `set mmcblk1… read-only (hotplug)` for every eMMC
+   device, and all `/sys/block/mmcblk1*/ro` = 1, without manual help.
+2. **Phase 1b**: mmdebstrap the trixie armhf rootfs, NFS export on the host, rcS
+   `switch_root` (or a kernel `root=/dev/nfs`, set in `CONFIG_CMDLINE`, since NOLO can't pass
+   one), verify NAT through `n9-usb` for `apt update`.
+3. Optional: find out why reboot from 7.4 bypasses NOLO's USB mode (convenience: fewer power cycles).
+4. Rebase onto v7.4 when it is released.
+5. Prepare 0001–0004 for upstream: the owner adds `Signed-off-by`, checks the N950 for
+   0001/0002 (and whether it is HS and also wants the ROM RNG).
 
 ### Host
 
@@ -152,10 +146,14 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 ### Phone
 
-- Last seen in Harmattan's regular USB mode (`0421:0518`). In SDK mode (`0421:0519`), to bring
-  up the host address after reconnecting, run
+- At the end of the last session: running the 7.4 rescue system (v2) from RAM after the uptime
+  test. Rebooting it (`reboot` over SSH) returns it to stock Harmattan. Battery was about 30 %
+  before the hardware session: let it charge in Harmattan before long tests (none of our
+  kernels charge).
+- In Harmattan SDK mode (`0421:0519`), bring up the host address with
   `nmcli connection up n9-harmattan-usb ifname enp17s0u4`, if the temporary profile still exists.
   The phone is at `192.168.2.15`, with SSH login `user`.
+- The eMMC is `mmcblk0` under Harmattan's 2.6.32 but `mmcblk1` under mainline (it is on `mmc1`).
 - Known from survey: PR1.3 (`DFL61_HARMATTAN_40.2012.21-3_PR_001`), NOLO 2.3.6, OMAP3630
   ES1.2-hs, stock kernel 2012-04-02. Battery health not measured; no evidence of a community
   kernel or open mode, and p1/p3 read as blank/unformatted (worth asking the user whether this
@@ -290,8 +288,15 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 - Whether the `debug::sleep` LED (gpio92) is visible from outside, for a heartbeat.
 - The vibra part number, and the FM chip's driver status in mainline.
 - Whether NOLO R&D mode has side effects on the N9.
-- The L2 cache state after an unsigned RAM boot on this HS part. The reference port has PPA/L2
-  fixes.
+- ~~The L2 cache state after an unsigned RAM boot~~: on under 7.4 (latency measurement, 2026-12-16).
+- Why `0xFFFF -b "<cmdline>"` breaks booting on NOLO 2.3.6, and why a reboot from 7.4 skips NOLO's USB stage.
+- Whether ramoops survives a manual power cycle (it does survive a warm reboot).
+- Whether dual-role MUSB works with a bare `-b` boot (never tested).
+- Host NAT through `n9-usb` (`method=shared`) for the phone.
+- 7.4 logs `onenand_wait: controller error = 0x0400` once at OneNAND probe (3.7 s). Probably a read-ECC
+  report from the probe's reads, harmless with everything read-only, but check before ever writing OneNAND.
+- `ti-sysc 48318000.target-module: probe ... failed with error -16` (GPTIMER1, likely in use as the
+  clocksource; also seen with the refcfg build). `mtdoops` is built in but has no device configured.
 
 ## Key references
 
