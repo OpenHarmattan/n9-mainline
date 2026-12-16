@@ -1,0 +1,45 @@
+From 841ebb309238b4f3b86bfd016dd54d34cad6bafb Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 16 Dec 2026 23:00:05 +0100
+Subject: [PATCH 6/8] drm/panel: panel-dsi-cm: Add Nokia Pyrenees panel
+
+Add the Nokia N9's Pyrenees panel. Its frame is 480x864 like the N950's
+Himalaya panel, but only the first 854 rows are visible behind the N9's
+glass, which is what Nokia's own driver showed; use 480x854 so nothing
+is drawn off screen. The physical size is 48.24 mm x 86.83 mm.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ drivers/gpu/drm/panel/panel-dsi-cm.c | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/drivers/gpu/drm/panel/panel-dsi-cm.c b/drivers/gpu/drm/panel/panel-dsi-cm.c
+index ae6e9ffc46c..6697ee1122b 100644
+--- a/drivers/gpu/drm/panel/panel-dsi-cm.c
++++ b/drivers/gpu/drm/panel/panel-dsi-cm.c
+@@ -615,6 +615,17 @@ static const struct dsic_panel_data himalaya_data = {
+ 	.te_support = false,
+ };
+ 
++static const struct dsic_panel_data pyrenees_data = {
++	.xres = 480,
++	.yres = 854,
++	.refresh = 60,
++	.width_mm = 48,
++	.height_mm = 87,
++	.max_hs_rate = 300000000,
++	.max_lp_rate = 10000000,
++	.te_support = false,
++};
++
+ static const struct dsic_panel_data droid4_data = {
+ 	.xres = 540,
+ 	.yres = 960,
+@@ -629,6 +640,7 @@ static const struct dsic_panel_data droid4_data = {
+ static const struct of_device_id dsicm_of_match[] = {
+ 	{ .compatible = "tpo,taal", .data = &taal_data },
+ 	{ .compatible = "nokia,himalaya", &himalaya_data },
++	{ .compatible = "nokia,pyrenees", &pyrenees_data },
+ 	{ .compatible = "motorola,droid4-panel", &droid4_data },
+ 	{},
+ };

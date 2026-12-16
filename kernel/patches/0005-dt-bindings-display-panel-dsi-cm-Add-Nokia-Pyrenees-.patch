@@ -1,0 +1,27 @@
+From 83f1ee5a5ffb7deee0660321bf670955b8a4d449 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 16 Dec 2026 23:00:05 +0100
+Subject: [PATCH 5/8] dt-bindings: display: panel-dsi-cm: Add Nokia Pyrenees
+ panel
+
+The Nokia N9 uses a 480x854 DSI command mode panel, named Pyrenees by
+Nokia. It is the N9's counterpart of the N950's Himalaya panel and is
+driven by the same generic DSI command mode driver.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../devicetree/bindings/display/panel/panel-dsi-cm.yaml          | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/Documentation/devicetree/bindings/display/panel/panel-dsi-cm.yaml b/Documentation/devicetree/bindings/display/panel/panel-dsi-cm.yaml
+index f8dc9929e83..fc3cd9c9ecb 100644
+--- a/Documentation/devicetree/bindings/display/panel/panel-dsi-cm.yaml
++++ b/Documentation/devicetree/bindings/display/panel/panel-dsi-cm.yaml
+@@ -29,6 +29,7 @@ properties:
+       - enum:
+           - motorola,droid4-panel        # Panel from Motorola Droid4 phone
+           - nokia,himalaya               # Panel from Nokia N950 phone
++          - nokia,pyrenees               # Panel from Nokia N9 phone
+           - tpo,taal                     # Panel from OMAP4 SDP board
+       - const: panel-dsi-cm              # Generic DSI command mode panel compatible fallback
+ 

@@ -1,0 +1,99 @@
+From dcf0efe8ab7fdb9c094e874bb80cec124b70c334 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 16 Dec 2026 23:00:05 +0100
+Subject: [PATCH 7/8] ARM: dts: ti: omap3-n9: Add the display
+
+Describe the N9's DSI command mode panel, as omap3-n950.dts does for the
+N950. The supplies and the reset and TE GPIOs are the N950's; the panel
+is the Pyrenees, and its DSI lanes are in a different order
+(2 3 4 5 0 1, from the earlier out-of-tree N9 display support).
+
+Without this the panel keeps showing the bootloader's last picture for
+as long as the system runs.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ arch/arm/boot/dts/ti/omap/omap3-n9.dts | 66 ++++++++++++++++++++++++++
+ 1 file changed, 66 insertions(+)
+
+diff --git a/arch/arm/boot/dts/ti/omap/omap3-n9.dts b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+index b9a2f994f9f..b986a750058 100644
+--- a/arch/arm/boot/dts/ti/omap/omap3-n9.dts
++++ b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+@@ -35,6 +35,26 @@ rom_rng: rng {
+ 	};
+ };
+ 
++&omap3_pmx_core {
++	dsi_pins: dsi-pins {
++		pinctrl-single,pins = <
++			OMAP3_CORE1_IOPAD(0x20dc, PIN_OUTPUT | MUX_MODE1) /* dsi_dx0 */
++			OMAP3_CORE1_IOPAD(0x20de, PIN_OUTPUT | MUX_MODE1) /* dsi_dy0 */
++			OMAP3_CORE1_IOPAD(0x20e0, PIN_OUTPUT | MUX_MODE1) /* dsi_dx1 */
++			OMAP3_CORE1_IOPAD(0x20e2, PIN_OUTPUT | MUX_MODE1) /* dsi_dy1 */
++			OMAP3_CORE1_IOPAD(0x20e4, PIN_OUTPUT | MUX_MODE1) /* dsi_dx2 */
++			OMAP3_CORE1_IOPAD(0x20e6, PIN_OUTPUT | MUX_MODE1) /* dsi_dy2 */
++		>;
++	};
++
++	display_pins: display-pins {
++		pinctrl-single,pins = <
++			OMAP3_CORE1_IOPAD(0x20ca, PIN_INPUT | MUX_MODE4) /* gpio 62 - te */
++			OMAP3_CORE1_IOPAD(0x20fe, PIN_OUTPUT | MUX_MODE4) /* gpio 87 - reset */
++		>;
++	};
++};
++
+ &i2c2 {
+ 	smia_1: camera@10 {
+ 		compatible = "nokia,smia";
+@@ -105,3 +125,49 @@ &twl_keypad {
+ 			 MATRIX_KEY(7, 8, KEY_VOLUMEDOWN)
+ 			 >;
+ };
++
++&dss {
++	status = "okay";
++
++	vdda_video-supply = <&vdac>;
++};
++
++&dsi {
++	status = "okay";
++
++	pinctrl-names = "default";
++	pinctrl-0 = <&dsi_pins>;
++
++	vdd-supply = <&vpll2>;
++
++	port {
++		dsi_out_ep: endpoint {
++			remote-endpoint = <&lcd0_in>;
++			lanes = <2 3 4 5 0 1>;
++		};
++	};
++
++	lcd0: panel@0 {
++		compatible = "nokia,pyrenees", "panel-dsi-cm";
++		reg = <0>;
++		label = "lcd0";
++
++		pinctrl-names = "default";
++		pinctrl-0 = <&display_pins>;
++
++		vpnl-supply = <&vmmc2>;
++		vddi-supply = <&vio>;
++
++		reset-gpios = <&gpio3 23 GPIO_ACTIVE_HIGH>;	/* 87 */
++		te-gpios = <&gpio2 30 GPIO_ACTIVE_HIGH>;	/* 62 */
++
++		width-mm = <48>;	/* 48.240 mm */
++		height-mm = <87>;	/* 86.832 mm */
++
++		port {
++			lcd0_in: endpoint {
++				remote-endpoint = <&dsi_out_ep>;
++			};
++		};
++	};
++};

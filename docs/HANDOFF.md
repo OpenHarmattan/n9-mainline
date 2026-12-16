@@ -31,6 +31,7 @@ Nokia N9 (RM-696, TI OMAP3630 HS, 1 GB RAM, stock MeeGo Harmattan PR1.3 on 2.6.3
 | 2026-12-16 | **NFS root is mounted by the initramfs `/init`, not the kernel** (`n9.nfsroot=` in `CONFIG_CMDLINE`): the gadget needs configfs from userspace, so kernel `ip=`/`root=/dev/nfs` can't work. NFSv4.1 over TCP (no rpcbind/mountd). Any failure falls back to the rescue system. Export `/srv/n9-rootfs`, rw, `no_root_squash`, to 192.168.2.15 only. | Claude, Phase 1b |
 | 2026-12-16 | Watchdogs in Debian: `n9-watchdog@watchdog{0,1}` units running Debian's busybox `watchdog`; the initramfs feeders stop (magic close) just before `switch_root`. systemd's `RuntimeWatchdogSec` handles only one device; revisit later. | Claude, Phase 1b |
 | 2026-12-16 | `MTD_BLOCK` off: omap2plus builds it in, and only NOLO/CAL are read-only in the DT. | Claude, Phase 1b |
+| 2026-12-16 | **Accelerometer deferred to a much later phase, on another N9.** The accelerometer on this unit is broken (owner), so the `WhoAmI mismatch (0x3b)` below can't be judged here. Don't spend time on it with this phone. | user |
 | 2026-12-16 | MUSB gadget-only (`USB_MUSB_GADGET`) for now, like the reference. Dual-role was never tested with a bare `-b` boot, so it is not known to be broken; revisit when USB host mode matters. | Claude |
 
 The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Phase 1a (the mainline kernel and rescue initramfs) passed its hardware exit checks on 2026-12-16. MyDocs (eMMC p1) was omitted from the backup at the owner's direction.
@@ -81,7 +82,7 @@ The local draft `scripts/backup-phone.sh` was not used for the verified backup. 
 | Step | Status |
 |---|---|
 | Kernel tree | **Done.** `external/linux` = mainline **v7.4-rc7** (`kernel/BASE`; rebase onto v7.4 when it ships) + `kernel/patches/` on branch `n9`. `scripts/kernel-prepare.sh` recreates it from scratch. After changing the tree, re-export: `rm kernel/patches/*.patch; git -C external/linux format-patch --no-signature -o ../../kernel/patches $(cat kernel/BASE)`. Keep the LOCAL patch last. |
-| DT patches | **Done.** 0001 disables the TWL BCI `&charger` (N950/N9 dtsi: both are TWL5031). 0002 marks OneNAND `bootloader` + `config` read-only. 0003 adds ramoops @0x8f000000 to the N9 dts. 0004 adds the secure ROM RNG (`nokia,n900-rom-rng`, same node as the N900) to the N9 dts; without it the kernel has no entropy source and dropbear blocks in `getrandom()`. 0005 **LOCAL** (not upstream): the whole-chip `omap2-onenand` partition read-only too, since it spans NOLO and CAL. `dtbs_check W=1`: no new warnings vs v7.4-rc7 (0004 rechecked on the N9). checkpatch: clean except for the missing `Signed-off-by` (the user must add it before sending; an AI may not) and the casing of the AI-attribution trailer. |
+| DT patches | **Done.** 0001 disables the TWL BCI `&charger` (N950/N9 dtsi: both are TWL5031). 0002 marks OneNAND `bootloader` + `config` read-only. 0003 adds ramoops @0x8f000000 to the N9 dts. 0004 adds the secure ROM RNG (`nokia,n900-rom-rng`, same node as the N900) to the N9 dts; without it the kernel has no entropy source and dropbear blocks in `getrandom()`. **LOCAL** (not upstream, now 0008): the whole-chip `omap2-onenand` partition read-only too, since it spans NOLO and CAL. `dtbs_check W=1`: no new warnings vs v7.4-rc7 (0004 rechecked on the N9). checkpatch: clean except for the missing `Signed-off-by` (the user must add it before sending; an AI may not) and the casing of the AI-attribution trailer. |
 | Config | **Done.** `kernel/n9.config` on `omap2plus_defconfig`. `ARCH_OMAP2PLUS_TYPICAL` off (it selects HIGHMEM), its other selects set by hand. Forced built-in cmdline `console=tty0 loglevel=7 printk.devkmsg=on panic=10`; `MTD_CMDLINE_PARTS` off; MUSB gadget-only; `HW_RANDOM` + `HW_RANDOM_OMAP3_ROM` built in. `scripts/check-config.sh` fails the build if any fragment line is lost. Still a broad multi-platform build (ARMv6, OMAP4/5, AM33xx, PCI, SATA come from omap2plus_defconfig); trimming is optional. |
 | Initramfs | **Verified on 7.4.** `initramfs/` + `scripts/build-initramfs.sh`: static busybox, Debian's dropbear + libs, ~4.3 MB. rcS: watchdog feeders on `/dev/watchdog0` (OMAP) and `watchdog1` (TWL), then `mdev -d` + `etc/mdev.conf` run `/sbin/n9-setro` for every `mmcblk*` device as it appears, heartbeat LED, ECM gadget (`1d6b:0104`, host MAC `02:4e:39:00:00:02`) at `192.168.2.15/24`, key-only dropbear, telnet fallback (`telnetd`, no password) on the USB IP. Host key persists in `build/keys/`. |
 | Image | **Built and booted.** `scripts/dev.sh scripts/build-kernel.sh` → `build/zImage-n9` (zImage + omap3-n9.dtb, ~7.9 MB). `build/zImage-n9-v2` is the image that passed the checks. `build/zImage-n9-v3` = v2 + the mdev hook in rcS: **built, not yet booted** (the hook itself was tested live on v2). |
@@ -167,24 +168,48 @@ Journal items seen in Debian (none block milestone 1):
 - `nokia-bluetooth: Direct firmware load for nokia/ti1273.bin failed`: Phase 2 (the harvested
   firmware is under `firmware/`).
 - `st-accel-i2c 2-001d: lis3lv02dl_accel: WhoAmI mismatch (0x3b)`: the N9's part answers 0x3b
-  (that is LIS302DL's ID); Phase 2.
+  (that is LIS302DL's ID). **This unit's accelerometer is broken (owner)**, so the ID may be
+  garbage from the faulty part; deferred to a later phase on the owner's second N9.
 - `mtdblock` devices existed under v4 (built in); set read-only by hand on the live system, gone
   in v5.
 - Modules in `/usr/lib/modules/…/build` point to `/work/build/kernel` (container path; harmless).
 - After replacing modules over NFS while udevd runs, `.nfs*` placeholders stay until it restarts.
 
+### Phase 2 display: built, not yet booted (2026-12-16)
+
+The screen shows NOLO's "device modified" disclaimer for the whole mainline session (burn-in risk).
+First step towards omapdrm + panel-dsi-cm:
+
+- Patches 0005–0007 (before the LOCAL patch, now 0008): dt-binding `nokia,pyrenees`; a
+  `pyrenees_data` entry in DRM `panel-dsi-cm` (480x**854**, 48x87 mm, no TE yet); the N9 display
+  in `omap3-n9.dts` (as the N950's, lanes `<2 3 4 5 0 1>` and the pyrenees compatible, both from
+  the reference port, which drives the panel with a heavily patched omapfb instead).
+  `dtbs_check`: only `ti,omap3-venc` has no schema, which the N950 shows too. `dt_binding_check`
+  is clean. checkpatch: only the usual Signed-off-by and trailer-casing items.
+- `n9.config`: `DRM`, `DRM_OMAP`, `DRM_PANEL_DSI_CM`, fbdev emulation and fbcon, all built in
+  (the rescue initramfs has no modules). `consoleblank=60` in `CONFIG_CMDLINE`: the console
+  turns the panel off after 60 s idle.
+- **`build/zImage-n9-v6`: built, not booted.** Expected: the panel resets at probe (the
+  disclaimer goes away), the kernel console shows up, then blanks after 60 s. Then check
+  `dmesg | grep -i -E 'dsi|panel|omapdrm'` for `panel revision`. The NFS root still has v5's
+  modules (DRM was `=m` there): push the new ones over SSH (workflow below) before trusting udev.
+- Not done yet: the 10 hidden rows (the reference uses DCS partial mode; check whether rows
+  854–863 show), TE, rotation to landscape, backlight/brightness behaviour, and the
+  reference's ULPS, L3-hold and low-power-mode handling.
+
 ### Next steps
 
 1. **Display first, or at least blank it.** There is no display driver yet, so the OLED may
    hold a static image for the whole session; the owner stopped the long test to avoid
-   burn-in. Ask the owner what the screen shows during a mainline boot. Before any long run,
+   burn-in. During a mainline boot the screen keeps showing NOLO's static "device modified"
+   disclaimer (owner, 2026-12-16): the bootloader's image is never cleared. Before any long run,
    get the panel off (Phase 2 display work: omapdrm + panel-dsi-cm `nokia,pyrenees`, then
    blanking; or find out whether the panel's supply can simply be switched off). Keep
    hardware sessions short until then.
 2. The deferred 1 h Debian uptime test, once the screen can be blanked (loop in the
    [workflow](#hardware-workflow-that-works) section).
 3. **Phase 2** (see the outline below). Natural first items: the BT firmware (`ti1273.bin` from the harvest), the
-   accelerometer ID, then display (panel-dsi-cm `nokia,pyrenees`) and battery/charging
+   display (panel-dsi-cm `nokia,pyrenees`) and battery/charging
    (bq24153/bq27200), since charging gates flashing anything (safety rule 2).
 4. Optional: find out why reboot from 7.4 bypasses NOLO's USB mode (less important now:
    `systemctl poweroff` from Debian + replug USB goes straight to NOLO).
@@ -237,7 +262,7 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
    reference port disables it too.
 5. Keep eMMC read-only from test kernels until Debian-on-eMMC is deliberately started.
    Enforced by the initramfs rcS (`blockdev --setro`); OneNAND is read-only in our DT (patches
-   0002 + LOCAL 0004).
+   0002 + LOCAL 0008).
 6. Nokia firmware is harvested from the user's own phone and never redistributed.
 
 ## Milestone-1 design (approved 2026-12-16; deviations noted in the Phase 1a status)
@@ -305,7 +330,7 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
    - Wi-Fi: wlcore SDIO on mmc1 (survey shows wl1271 on `mmc1`) with linux-firmware wl127x-fw-5
      + NVS from CAL or the stock `wl1271-nvs.bin` (unproven on the N9);
    - Bluetooth: hci_nokia;
-   - accelerometer and magnetometer; cpufreq/cpuidle;
+   - magnetometer; cpufreq/cpuidle;
    - start sending patches upstream.
 2. **Phase 3:**
    - audio (twl4030 codec, tlv320dac33, tpa6130a2; sound card in DT);
@@ -316,6 +341,7 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
    - pick a UI.
 3. **Phase 4:**
    - camera;
+   - accelerometer (lis3lv02d @3-1d), **on the owner's second N9**: this unit's sensor is broken;
    - optional SGX (openpvrsgx + TI blobs);
    - the boot decision (Debian-only flashed kernel vs. a kexec loader for dual boot);
    - flash-kernel/postinst writing the OneNAND `kernel` partition;
