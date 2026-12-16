@@ -14,5 +14,5 @@ echo "image:   $IMG ($(stat -c %s "$IMG") bytes, sha256 $(sha256sum "$IMG" | cut
 echo "cmdline: $CMDLINE"
 echo "Power the phone off, then plug in USB. Waiting for NOLO..."
 "$FLASHER" -m kernel:"$IMG" -l -b "$CMDLINE"
-echo "Booted. Expect enx024e39000002 on the host, then: ssh root@192.168.2.15"
+echo "Booted. Expect USB 1d6b:0104 (gadget MAC 02:4e:39:00:00:02) on the host, then: ssh root@192.168.2.15"
 echo "(fallback: telnet 192.168.2.15; no reply in ~1 min = see docs/HANDOFF.md, Phase 1a)"

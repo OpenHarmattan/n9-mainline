@@ -1,15 +1,17 @@
-# NetworkManager profile for the N9 rescue/Debian USB gadget (ECM, host MAC fixed by the
-# initramfs, so the interface is always enx024e39000002). Host = 192.168.2.14, phone = .15.
+# NetworkManager profile for the N9 rescue/Debian USB gadget (ECM). Matched by the host-side
+# MAC the initramfs fixes, 02:4e:39:00:00:02, not by name: udev named it enp17s0u4 on this
+# host, not enx024e39000002. Harmattan SDK mode uses a random MAC and does not match.
+# Host = 192.168.2.14, phone = .15.
 # "shared" also NATs the phone to the internet (needed for apt in Phase 1b).
 # Install: sudo install -m600 host/n9-usb.nmconnection /etc/NetworkManager/system-connections/
 #          sudo nmcli connection reload
 [connection]
 id=n9-usb
 type=ethernet
-interface-name=enx024e39000002
 autoconnect=true
 
 [ethernet]
+mac-address=02:4E:39:00:00:02
 
 [ipv4]
 method=shared

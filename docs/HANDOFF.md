@@ -70,10 +70,10 @@ The local draft `scripts/backup-phone.sh` was not used for the verified backup. 
 |---|---|
 | Kernel tree | **Done.** `external/linux` = mainline **v7.4-rc7** (`kernel/BASE`; 7.4 final not out on 2026-12-16, rebase when it is) + `kernel/patches/` on branch `n9`. `scripts/kernel-prepare.sh` recreates it from scratch. After changing the tree, re-export: `git -C external/linux format-patch --no-signature -o ../../kernel/patches $(cat kernel/BASE)`. |
 | DT patches | **Done.** 0001 disables the TWL BCI `&charger` (in the N950/N9 dtsi: both are TWL5031). 0002 marks OneNAND `bootloader` + `config` read-only. 0003 adds ramoops @0x8f000000 to the N9 dts. 0004 **LOCAL** (not upstream): the whole-chip `omap2-onenand` partition read-only too, since it spans NOLO and CAL. `dtbs_check W=1`: no new warnings vs v7.4-rc7 (N9 and N950). checkpatch: clean except for the missing `Signed-off-by` (the user must add it before sending; kernel rule: an AI may not add one) and the casing of the AI-attribution trailer. |
-| Config | **Done.** `kernel/n9.config` on `omap2plus_defconfig`. `ARCH_OMAP2PLUS_TYPICAL` is off because it selects HIGHMEM; what else it selects is set by hand. `scripts/check-config.sh` fails the build if any fragment line is lost. |
+| Config | **Done.** `kernel/n9.config` on `omap2plus_defconfig`. `ARCH_OMAP2PLUS_TYPICAL` is off because it selects HIGHMEM; what else it selects is set by hand. `scripts/check-config.sh` fails the build if any fragment line is lost. MUSB is gadget-only (`CONFIG_USB_MUSB_GADGET=y`) since 2026-12-16, matching the working reference; dual-role was in use for all three failed 7.4 boots. |
 | Initramfs | **Rescue SSH verified on 6.18.** `initramfs/` (inittab, rcS, etc) + `scripts/build-initramfs.sh`: static busybox and Debian's dropbear + libs (armhf packages in the image), ~4.3 MB. The rcS attempts to feed every `/dev/watchdogN`, sets eMMC read-only when present, sets the heartbeat LED, starts an ECM gadget (`1d6b:0104`, host MAC `02:4e:39:00:00:02`) at `192.168.2.15/24`, then starts key-only dropbear and a telnet fallback on the USB IP. The reference log confirms feeding the OMAP watchdog. The TWL watchdog appeared in sysfs, and feeding it remains unverified. Host key persists in `build/keys/`. |
 | Image | **Built.** `scripts/dev.sh scripts/build-kernel.sh` → `build/zImage-n9` (zImage + omap3-n9.dtb, ~7.9 MB, `7.4.0-rc7-n9+`). Verified: appended DTB, charger disabled, partitions read-only, ramoops present, initramfs files owned by root. |
-| Host network | The installed `host/n9-usb.nmconnection` profile expects `enx024e39000002` and provides NAT for Phase 1b. This host used `enp17s0u4` for the rescue gadget. The existing `n9-harmattan-usb` static profile worked for rescue SSH after manual activation on that interface. NAT remains pending. |
+| Host network | `host/n9-usb.nmconnection` now matches the gadget by MAC `02:4E:39:00:00:02` instead of the name `enx024e39000002` (this host named it `enp17s0u4`). It provides NAT (`method=shared`) for Phase 1b. **The installed copy is still the old name-matched one**: reinstall it (command in the file header), then verify it activates on the next rescue boot. The `n9-harmattan-usb` static profile worked for rescue SSH after manual activation. |
 | Boot test | **Three 7.4 RAM loads, no rescue USB enumeration.** The first at 20:22 used `scripts/boot.sh`. The screen stayed black, and the owner power-cycled back to Harmattan and verified the stock `2.6.32.54-dfl61-20121301` kernel over USB SSH. The two diagnostic attempts below narrowed the comparison to the kernel and boot path. The exact failure point remains unknown. |
 
 Image build changes to the container: `build-essential` (the kernel needs a host gcc;
@@ -112,14 +112,39 @@ Harmattan at 20:42. The host saw the stock USB identity `0421:0518`.
 
 ### Next hardware checks
 
-1. Validate ramoops retention. From the working 6.18 rescue shell, write a unique marker to
-   `/dev/kmsg`, arm the same reference image for NOLO, then warm-reboot with USB connected.
-   Read `/sys/fs/pstore/console-ramoops-0` for the marker after reconnecting over SSH.
-2. Compare 7.4 with `CONFIG_USB_MUSB_GADGET=y` in place of dual-role MUSB, matching the
-   working reference configuration. Keep the rescue initramfs, device tree, and other settings
-   fixed. Check USB enumeration before diagnosing SSH or the host IP.
-3. Before Phase 1b, match the host NAT profile by the rescue gadget's MAC
-   `02:4e:39:00:00:02` and verify it activates on the actual interface.
+Images ready in `build/` (ignored; rebuild with the commands given):
+
+| Image | What | Rebuild |
+|---|---|---|
+| `build/reference/zImage-n9-reference` | 6.18 reference, known good, `CMDLINE_FORCE` | `scripts/dev.sh build/reference/build.sh` |
+| `build/zImage-n9-gadget` | 7.4-rc7, our config with gadget-only MUSB, our DT; `7.4.0-rc7-n9+` | `scripts/dev.sh scripts/build-kernel.sh` |
+| `build/zImage-n9-refcfg` | 7.4-rc7 with the reference's `.config` carried over by `olddefconfig` (`CMDLINE_FORCE`, OMAP3 only, no MTD/MMC block), our DT; `7.4.0-rc7-n9-refcfg` | `scripts/dev.sh build/refcfg/build.sh` |
+| `build/zImage-n9-dualrole-old` | the image from the three failed boots, kept for comparison | — |
+
+All four have the same initramfs. The two new ones were checked for an appended DTB identical to
+the built one, 3 read-only OneNAND partitions, ramoops @0x8f000000, and the TWL BCI disabled.
+
+Our config vs. the reference, beyond MUSB: ours takes NOLO's ATAG cmdline (normally
+`init=/sbin/preinit root=/dev/mmcblk0p2 mtdparts=... console=tty0 ...`; what NOLO passes with
+`0xFFFF -b` is unverified), the reference forces its own. Ours is also multi-platform
+(ARMv6/ARM1176, OMAP4/5, AM33xx, PCI, SATA), has MTD + MMC block built in, `STRICT_KERNEL_RWX`,
+`VMAP_STACK`, `STACKPROTECTOR`, `HARDEN_BRANCH_PREDICTOR`, and lacks the reference's
+`OMAP3_L2_AUX_SECURE_SAVE_RESTORE`.
+
+Procedure:
+
+1. Validate ramoops retention. Boot the reference, write a unique marker to `/dev/kmsg`, arm
+   `boot.sh` with the reference again, warm-reboot with USB connected, and look for the marker in
+   `/sys/fs/pstore/console-ramoops-0`.
+2. From the reference shell, arm `zImage-n9-gadget` and warm-reboot into it. Check USB
+   enumeration (`1d6b:0104`) before diagnosing SSH or IP. If nothing appears in about 2 min, arm
+   the reference, and wait for a watchdog/panic reset (keeps RAM) before power-cycling, then read
+   pstore.
+3. Same with `zImage-n9-refcfg`. If refcfg works and gadget does not, bisect the config
+   difference. If neither works, the problem is in 7.4 code or our DT, not the config: next try
+   the reference DTB with the 7.4 refcfg kernel.
+4. Reinstall the MAC-matched `n9-usb` profile and verify it on the first rescue boot that
+   enumerates.
 
 ### Host
 
