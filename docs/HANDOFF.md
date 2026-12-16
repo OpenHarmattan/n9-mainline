@@ -24,6 +24,8 @@ Nokia N9 (RM-696, TI OMAP3630 HS, 1 GB RAM, stock MeeGo Harmattan PR1.3 on 2.6.3
 | approved | Latest mainline (7.4 is due within days; stable is 7.3.9; 6.18 LTS stays as a fallback). Config = `omap2plus_defconfig` + a small `n9.config` fragment. | Claude, user approved 2026-12-16 |
 | approved | omapdrm + DRM panel-dsi-cm for the display, not omapfb. Mainline drivers only. Every patch written to go upstream. | Claude, user approved 2026-12-16 |
 | approved | Build in a Debian 13 Docker container on the host. Rootfs via `mmdebstrap --arch=armhf`. | Claude, user approved 2026-12-16 |
+| 2026-12-16 | Kernel base **v7.4-rc7** (7.4 final not released yet); rebase onto v7.4 when it ships. | Claude, following the approved "latest mainline" |
+| 2026-12-16 | `ARCH_OMAP2PLUS_TYPICAL` off (it selects HIGHMEM); ECM only in the initramfs (RNDIS built, unused); whole-chip OneNAND partition read-only via a LOCAL DT patch. | Claude, Phase 1a |
 | approved | Early Debian root over NFS via USB networking, so nothing is written to the phone. The eMMC location is decided later. | Claude, user approved 2026-12-16 |
 
 The milestone-1 design below was approved on 2026-12-16. Phase 0 host side and Phase 1a host side are done; both wait for the phone.
@@ -89,9 +91,11 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
    it through `twl4030.dtsi`, but the N9's TWL5031 has a different charger block (BCC). The
    reference port disables it too.
 5. Keep eMMC read-only from test kernels until Debian-on-eMMC is deliberately started.
+   Enforced by the initramfs rcS (`blockdev --setro`); OneNAND is read-only in our DT (patches
+   0002 + LOCAL 0004).
 6. Nokia firmware is harvested from the user's own phone and never redistributed.
 
-## Proposed milestone-1 design (awaiting go-ahead)
+## Milestone-1 design (approved 2026-12-16; deviations noted in the Phase 1a status)
 
 ### Phase 0: prep
 
