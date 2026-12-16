@@ -26,7 +26,7 @@ Nokia N9 (RM-696, TI OMAP3630 HS, 1 GB RAM, stock MeeGo Harmattan PR1.3 on 2.6.3
 | approved | Build in a Debian 13 Docker container on the host. Rootfs via `mmdebstrap --arch=armhf`. | Claude, user approved 2026-12-16 |
 | approved | Early Debian root over NFS via USB networking, so nothing is written to the phone. The eMMC location is decided later. | Claude, user approved 2026-12-16 |
 
-The milestone-1 design below was approved on 2026-12-16. Phase 0 is in progress.
+The milestone-1 design below was approved on 2026-12-16. Phase 0 host side and Phase 1a host side are done; both wait for the phone.
 
 ## Current state
 
@@ -43,10 +43,26 @@ Last session: 2026-12-16. Git repo, branch `main`.
 
 `.gitignore` keeps `phone-data/`, `backups/`, `firmware/`, `external/` and `build/` out of git.
 
-### Phase 1a can start without the phone
+### Phase 1a status: image built, boot test needs the phone
 
-Kernel clone, `n9.config`, the DT changes, the initramfs and `boot.sh` can all be built and checked
-on the host. Only the boot test needs the phone.
+| Step | Status |
+|---|---|
+| Kernel tree | **Done.** `external/linux` = mainline **v7.4-rc7** (`kernel/BASE`; 7.4 final not out on 2026-12-16, rebase when it is) + `kernel/patches/` on branch `n9`. `scripts/kernel-prepare.sh` recreates it from scratch. After changing the tree, re-export: `git -C external/linux format-patch --no-signature -o ../../kernel/patches $(cat kernel/BASE)`. |
+| DT patches | **Done.** 0001 disables the TWL BCI `&charger` (in the N950/N9 dtsi: both are TWL5031). 0002 marks OneNAND `bootloader` + `config` read-only. 0003 adds ramoops @0x8f000000 to the N9 dts. 0004 **LOCAL** (not upstream): the whole-chip `omap2-onenand` partition read-only too, since it spans NOLO and CAL. `dtbs_check W=1`: no new warnings vs v7.4-rc7 (N9 and N950). checkpatch: clean except for the missing `Signed-off-by` (the user must add it before sending; kernel rule: an AI may not add one) and the casing of the AI-attribution trailer. |
+| Config | **Done.** `kernel/n9.config` on `omap2plus_defconfig`. `ARCH_OMAP2PLUS_TYPICAL` is off because it selects HIGHMEM; what else it selects is set by hand. `scripts/check-config.sh` fails the build if any fragment line is lost. |
+| Initramfs | **Done.** `initramfs/` (inittab, rcS, etc) + `scripts/build-initramfs.sh`: static busybox and Debian's dropbear + libs (armhf packages in the image), ~4.3 MB. The rcS feeds every `/dev/watchdogN`, makes eMMC read-only, sets the heartbeat LED, starts an ECM gadget (1d6b:0104, fixed MACs, so the host iface is `enx024e39000002`) at 192.168.2.15/24, then dropbear (key only, `build/authorized_keys` = host `~/.ssh/*.pub`) and a telnetd fallback on the USB IP. Host key persists in `build/keys/`. RNDIS is built in the kernel but not used: the host is Linux. |
+| Image | **Built.** `scripts/dev.sh scripts/build-kernel.sh` → `build/zImage-n9` (zImage + omap3-n9.dtb, ~7.9 MB, `7.4.0-rc7-n9+`). Verified: appended DTB, charger disabled, partitions read-only, ramoops present, initramfs files owned by root. |
+| Host network | `host/n9-usb.nmconnection` (NetworkManager, 192.168.2.14, `shared` = NAT for Phase 1b). **Not installed yet: needs sudo** (command in the file). |
+| Boot test | **Not started: needs the phone.** `scripts/boot.sh` runs `0xFFFF -m kernel:build/zImage-n9 -l -b "console=tty0 loglevel=7 printk.devkmsg=on panic=10"`. Do Phase 0.3 (survey + backups) first. |
+
+Image build changes to the container: `build-essential` (the kernel needs a host gcc;
+`crossbuild-essential-armhf` doesn't pull one in), armhf `busybox-static` + `dropbear-bin`,
+and dt-schema in `/opt/dtschema` for `dtbs_check`.
+
+If the first boot shows no USB network, wait about a minute. If the phone then resets, RAM-boot
+our kernel again and, if it comes up, read `/sys/fs/pstore` (Harmattan's 2.6.32 can't read
+ramoops). A reset loop with nothing on USB points at the watchdogs; the fallback is the NOLO R&D
+flags (ask the user first).
 
 ### Host
 

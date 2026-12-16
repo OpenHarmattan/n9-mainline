@@ -1,0 +1,38 @@
+From b8d128f8647f638bc42de137549724d858d2b6d3 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 16 Dec 2026 08:57:46 +0100
+Subject: [PATCH 1/4] ARM: dts: ti: omap3-n950-n9: Disable the TWL4030 BCI
+ charger
+
+twl4030.dtsi enables a "ti,twl4030-bci" charger node for every TWL4030
+family PMIC. The N950 and N9 use a TWL5031, whose charger block (BCC) is
+not compatible with the TWL4030 BCI; on the N9 the battery is charged by
+a separate bq24153. Letting twl4030_charger probe would program BCI
+registers that this PMIC does not have in that form.
+
+Disable the node.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ arch/arm/boot/dts/ti/omap/omap3-n950-n9.dtsi | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/arch/arm/boot/dts/ti/omap/omap3-n950-n9.dtsi b/arch/arm/boot/dts/ti/omap/omap3-n950-n9.dtsi
+index 519f7b42a59..717063fa966 100644
+--- a/arch/arm/boot/dts/ti/omap/omap3-n950-n9.dtsi
++++ b/arch/arm/boot/dts/ti/omap/omap3-n950-n9.dtsi
+@@ -161,6 +161,14 @@ twl_power: power {
+ 	};
+ };
+ 
++/*
++ * The TWL5031 has a BCC charger block, which is not compatible with the
++ * TWL4030 BCI that twl4030.dtsi describes.
++ */
++&charger {
++	status = "disabled";
++};
++
+ &twl_gpio {
+ 	ti,pullups = <0x000001>; /* BIT(0) */
+ 	ti,pulldowns = <0x008106>; /* BIT(1) | BIT(2) | BIT(8) | BIT(15) */

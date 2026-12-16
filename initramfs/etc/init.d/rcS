@@ -1,0 +1,68 @@
+#!/bin/sh
+# N9 rescue initramfs. Brings up: watchdog feeders, USB ECM gadget at 192.168.2.15/24,
+# heartbeat LED, pstore. Never writes eMMC or OneNAND.
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin
+log() { echo "n9-init: $*" >/dev/kmsg; }
+
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev 2>/dev/null
+mkdir -p /dev/pts /dev/shm
+mount -t devpts devpts /dev/pts
+mount -t tmpfs tmpfs /tmp
+mount -t configfs configfs /sys/kernel/config
+mount -t pstore pstore /sys/fs/pstore
+mount -t debugfs debugfs /sys/kernel/debug
+hostname -F /etc/hostname
+log "rcS start, $(uname -r)"
+
+# 1. Watchdogs first: NOLO leaves the OMAP WDT and the TWL watchdog running.
+for w in /dev/watchdog[0-9]*; do
+    [ -c "$w" ] || continue
+    watchdog -T 30 -t 5 "$w" && log "feeding $w ($(cat /sys/class/watchdog/${w#/dev/}/identity 2>/dev/null))"
+done
+
+# 2. eMMC read-only (safety rule 5). OneNAND bootloader/config are read-only in the DT.
+for b in /sys/block/mmcblk*; do
+    [ -e "$b" ] || continue
+    for d in /dev/${b##*/} /dev/${b##*/}p*; do [ -b "$d" ] && blockdev --setro "$d"; done
+    log "set ${b##*/} read-only"
+done
+
+# 3. "Alive" LED.
+for l in /sys/class/leds/*; do
+    [ -e "$l/trigger" ] && echo heartbeat >"$l/trigger" 2>/dev/null
+done
+
+# 4. USB gadget: one ECM function. Fixed MACs so the host interface is enx024e39000002.
+G=/sys/kernel/config/usb_gadget/n9
+mkdir -p $G $G/strings/0x409 $G/configs/c.1/strings/0x409 $G/functions/ecm.usb0
+echo 0x1d6b >$G/idVendor        # Linux Foundation
+echo 0x0104 >$G/idProduct       # Multifunction Composite Gadget
+echo 0x0100 >$G/bcdDevice
+echo "Nokia"           >$G/strings/0x409/manufacturer
+echo "N9 mainline rescue" >$G/strings/0x409/product
+echo "n9-rescue"       >$G/strings/0x409/serialnumber
+echo "ECM"             >$G/configs/c.1/strings/0x409/configuration
+echo 500               >$G/configs/c.1/MaxPower
+echo 02:4e:39:00:00:01 >$G/functions/ecm.usb0/dev_addr
+echo 02:4e:39:00:00:02 >$G/functions/ecm.usb0/host_addr
+ln -s $G/functions/ecm.usb0 $G/configs/c.1/
+i=0
+while [ -z "$(ls /sys/class/udc 2>/dev/null)" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done
+UDC=$(ls /sys/class/udc | head -n1)
+if [ -n "$UDC" ]; then
+    echo "$UDC" >$G/UDC && log "gadget bound to $UDC"
+else
+    log "no UDC found"
+fi
+IF=$(cat $G/functions/ecm.usb0/ifname 2>/dev/null)
+IF=${IF:-usb0}
+ip link set lo up
+ip link set "$IF" up
+ip addr add 192.168.2.15/24 dev "$IF"
+ip route add default via 192.168.2.14 2>/dev/null
+log "network $IF 192.168.2.15/24"
+
+[ -n "$(ls /sys/fs/pstore 2>/dev/null)" ] && log "pstore has records: $(ls /sys/fs/pstore | tr '\n' ' ')"
+log "rcS done"

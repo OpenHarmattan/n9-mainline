@@ -1,0 +1,19 @@
+# NetworkManager profile for the N9 rescue/Debian USB gadget (ECM, host MAC fixed by the
+# initramfs, so the interface is always enx024e39000002). Host = 192.168.2.14, phone = .15.
+# "shared" also NATs the phone to the internet (needed for apt in Phase 1b).
+# Install: sudo install -m600 host/n9-usb.nmconnection /etc/NetworkManager/system-connections/
+#          sudo nmcli connection reload
+[connection]
+id=n9-usb
+type=ethernet
+interface-name=enx024e39000002
+autoconnect=true
+
+[ethernet]
+
+[ipv4]
+method=shared
+address1=192.168.2.14/24
+
+[ipv6]
+method=disabled

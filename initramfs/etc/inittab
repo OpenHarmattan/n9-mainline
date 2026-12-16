@@ -1,0 +1,5 @@
+# busybox init, rescue initramfs (Phase 1a)
+::sysinit:/etc/init.d/rcS
+::respawn:/usr/sbin/dropbear -F -E -s -p 22 -r /etc/dropbear/dropbear_ed25519_host_key
+::respawn:/usr/sbin/telnetd -F -b 192.168.2.15 -l /bin/sh
+::restart:/sbin/init

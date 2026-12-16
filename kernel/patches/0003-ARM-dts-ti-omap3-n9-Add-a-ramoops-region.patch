@@ -1,0 +1,39 @@
+From d7aca81a4fede6b793559ae574082354ad810af9 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 16 Dec 2026 08:57:46 +0100
+Subject: [PATCH 3/4] ARM: dts: ti: omap3-n9: Add a ramoops region
+
+The N9 has no accessible serial console, so a crash log kept in RAM
+across a warm reset is the main way to debug a kernel that does not come
+up. Reserve 512 KiB at 0x8f000000 for ramoops: 256 KiB of console log
+and two 128 KiB oops/panic records.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ arch/arm/boot/dts/ti/omap/omap3-n9.dts | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/arch/arm/boot/dts/ti/omap/omap3-n9.dts b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+index 2edc1933449..86bf7b0a0cc 100644
+--- a/arch/arm/boot/dts/ti/omap/omap3-n9.dts
++++ b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+@@ -13,6 +13,19 @@
+ / {
+ 	model = "Nokia N9";
+ 	compatible = "nokia,omap3-n9", "ti,omap3630", "ti,omap3";
++
++	reserved-memory {
++		#address-cells = <1>;
++		#size-cells = <1>;
++		ranges;
++
++		ramoops@8f000000 {
++			compatible = "ramoops";
++			reg = <0x8f000000 0x80000>;	/* 512 KiB */
++			console-size = <0x40000>;	/* 256 KiB */
++			record-size = <0x20000>;	/* 128 KiB */
++		};
++	};
+ };
+ 
+ &i2c2 {
