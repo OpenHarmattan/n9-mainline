@@ -158,7 +158,7 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 ## Open questions for the user
 
-1. Go-ahead on the milestone-1 design above, and on the proposed calls (latest mainline,
+1. ~~Go-ahead on the milestone-1 design~~ (approved 2026-12-16; latest mainline,
    container build, NFS root first).
 2. Phone state (see "Current state"). When can it be plugged into this PC with SSH enabled?
 3. Later: keep Harmattan (dual boot), or Debian only? Not needed for milestone 1.
