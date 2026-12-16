@@ -37,7 +37,7 @@ The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Ph
 
 ## Current state
 
-Last session: 2026-12-16 (late evening). Git repo, branch `main`.
+Last session: 2026-12-16 (late evening, ended 22:55). Git repo, branch `main`.
 
 **Phase 1b is done: Debian 13 armhf runs on the N9 over NFS (milestone 1 reached).**
 `build/zImage-n9-v4` booted at 22:31 with a power cycle, mounted `192.168.2.14:/srv/n9-rootfs` at 6 s,
@@ -125,6 +125,17 @@ and dt-schema in `/opt/dtschema` for `dtbs_check`
   image without touching the phone. **From 7.4, `reboot` skips NOLO's USB stage and boots
   Harmattan** (seen once, 21:06): every new 7.4 boot needs the owner's power cycle. Not yet
   understood; compare what the reference kernel does at reboot (reboot mode / NOLO flags).
+- **Fastest cycle from Debian:** start the waiter, `ssh … root@192.168.2.15 systemctl poweroff`
+  (the phone really powers off and drops off the bus), then the owner unplugs and replugs USB:
+  NOLO comes up and the waiter loads the image, with no Harmattan boot in between. Debian on
+  NFS needs ~55 s from NOLO to SSH.
+- Rebuild loop: `scripts/dev.sh scripts/build-kernel.sh` (kernel + modules + initramfs), then
+  `cp build/zImage-n9 build/zImage-n9-vN`. Rootfs changes go in `rootfs/overlay/` and
+  `scripts/build-rootfs.sh` (`FORCE=1 scripts/build-rootfs.sh install` wipes `/srv/n9-rootfs`),
+  or straight into the live root over SSH as root on the phone (`no_root_squash`). New modules:
+  `tar -C build/modules/lib/modules -cf - . | ssh … 'tar --no-same-owner -C /usr/lib/modules -xf -'`.
+- Uptime check loop (one line a minute):
+  `for i in $(seq 62); do echo "$(date +%T) $(ssh … 'uptime; systemctl is-system-running' | tr '\n' ' ')" >>build/hw/LOG; sleep 60; done`
 - SSH to the rescue system:
   `ssh -o UserKnownHostsFile=build/reference/known_hosts -o HostKeyAlias=n9-rescue root@192.168.2.15`
   (the known_hosts entry is stored under the alias `n9-rescue`). Telnet fallback:
@@ -141,9 +152,9 @@ and dt-schema in `/opt/dtschema` for `dtbs_check`
 |---|---|
 | Boot flow | **Verified.** `initramfs/init` is PID 1. It runs rcS, reads `n9.nfsroot=` from `/proc/cmdline`, waits for `mmcblk1` and refuses to go on unless every `mmcblk*` `ro` = 1, retries the NFSv4.1 mount for 60 s, then kills the busybox `watchdog` and `mdev` daemons, moves `/dev /proc /sys` and `switch_root`s. Any failure, a missing `/sbin/init`, or a file `/etc/n9-rescue` in the NFS root, means `exec busybox init` (the rescue system, `inittab` without `sysinit`). `build/zImage-n9-v4` passed (it also contains v3's mdev hook, which worked: every device was set read-only by hotplug). |
 | Rootfs | **Built and in use.** `scripts/build-rootfs.sh [build\|install\|all]`: mmdebstrap trixie armhf minbase in a privileged root container → `build/rootfs/trixie-armhf.tar` (194 MB, ~2.5 min), then unpacks it to `/srv/n9-rootfs` (refuses a non-empty target without `FORCE=1`) and copies `build/modules`. Overlay `rootfs/overlay/`: watchdog units, a udev rule making every `mmcblk*` read-only, `systemd-gpt-auto-generator` masked, empty fstab, `resolv.conf` → 192.168.2.14, no-recommends, `C.UTF-8` locale. Root: SSH key only (`build/authorized_keys`), password locked. |
-| Kernel | `build-kernel.sh` now builds and installs modules to `build/modules` (828 modules; udev loads them). Added `AUTOFS_FS`, `BPF_SYSCALL`, `CGROUP_BPF`, `RTC_DRV_TWL4030`, `net.ifnames=0`. `build/zImage-n9-v5` = v4 without `MTD_BLOCK`: **built, not yet booted**; its modules are already in the NFS root. |
+| Kernel | `build-kernel.sh` now builds and installs modules to `build/modules` (828 modules; udev loads them). Added `AUTOFS_FS`, `BPF_SYSCALL`, `CGROUP_BPF`, `RTC_DRV_TWL4030`, `net.ifnames=0`. **`build/zImage-n9-v5` (= `build/zImage-n9`, build #6, commit a411fc8) is the current image**: v4 without `MTD_BLOCK`. Booted 22:48: no `/dev/mtdblock*`, all eMMC `ro` = 1, `running`, 0 failed, 36 s to userspace. Its modules are in the NFS root. |
 | Host | `sudo host/n9-nfs-setup.sh` (re-runnable): export, `nfs-server`, and the NM dispatcher `host/90-n9-docker-forward`. **Docker's iptables `FORWARD` policy DROP blocked NM's shared-mode NAT** (its accept rules are in another nftables table and can't override a drop). The dispatcher adds two `DOCKER-USER` accepts for 192.168.2.0/24 on the `n9-usb` interface at every "up". |
-| Exit checks | multi-user (`running`, 0 failed): ✅. SSH: ✅. `apt update` through NAT: ✅ (643 kB/s; 0 upgrades pending). Journal: no N9-basics errors; the known items are below. Watchdog handover: the phone ran >5 min in Debian with no reset. |
+| Exit checks | multi-user (`running`, 0 failed): ✅. SSH: ✅. `apt update` through NAT: ✅ (643 kB/s; 0 upgrades pending). Journal: no N9-basics errors; the known items are below. Watchdog handover: v4 ran ~22 min and v5 ~6 min in Debian with no reset (`build/hw/07-uptime-debian.log`). **The 1 h Debian uptime test was stopped at 6 min on purpose** (OLED burn-in worry, see [Phone](#phone)); the watchdog path is the same busybox applet that passed 1 h in Phase 1a, so it is deferred, not failed. |
 
 Debian SSH (own host key, stored under the alias `n9-debian`):
 `ssh -o UserKnownHostsFile=build/reference/known_hosts_debian -o HostKeyAlias=n9-debian root@192.168.2.15`.
@@ -164,14 +175,21 @@ Journal items seen in Debian (none block milestone 1):
 
 ### Next steps
 
-1. **Boot `build/zImage-n9-v5`** and check there are no `/dev/mtdblock*`, then a 1 h uptime
-   in Debian (watchdog units; `systemctl status n9-watchdog@*`).
-2. **Phase 2** (see the outline below). Natural first items: the BT firmware (`ti1273.bin` from the harvest), the
+1. **Display first, or at least blank it.** There is no display driver yet, so the OLED may
+   hold a static image for the whole session; the owner stopped the long test to avoid
+   burn-in. Ask the owner what the screen shows during a mainline boot. Before any long run,
+   get the panel off (Phase 2 display work: omapdrm + panel-dsi-cm `nokia,pyrenees`, then
+   blanking; or find out whether the panel's supply can simply be switched off). Keep
+   hardware sessions short until then.
+2. The deferred 1 h Debian uptime test, once the screen can be blanked (loop in the
+   [workflow](#hardware-workflow-that-works) section).
+3. **Phase 2** (see the outline below). Natural first items: the BT firmware (`ti1273.bin` from the harvest), the
    accelerometer ID, then display (panel-dsi-cm `nokia,pyrenees`) and battery/charging
    (bq24153/bq27200), since charging gates flashing anything (safety rule 2).
-3. Optional: find out why reboot from 7.4 bypasses NOLO's USB mode (convenience: fewer power cycles).
-4. Rebase onto v7.4 when it is released.
-5. Prepare 0001–0004 for upstream: the owner adds `Signed-off-by`, checks the N950 for
+4. Optional: find out why reboot from 7.4 bypasses NOLO's USB mode (less important now:
+   `systemctl poweroff` from Debian + replug USB goes straight to NOLO).
+5. Rebase onto v7.4 when it is released.
+6. Prepare 0001–0004 for upstream: the owner adds `Signed-off-by`, checks the N950 for
    0001/0002 (and whether it is HS and also wants the ROM RNG).
 
 ### Host
@@ -180,9 +198,13 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 ### Phone
 
-- At the end of the last session: running Debian over NFS (v4) from RAM. Rebooting it
-  (`reboot` over SSH) returns it to stock Harmattan. The battery was almost full before the boot
-  (charged in Harmattan); none of our kernels charge.
+- At the end of the last session: **powered off** (from Debian v5 with `systemctl poweroff`).
+  The battery was almost full at ~22:25 (charged in Harmattan); about 30 min on our kernels
+  since, and none of them charge. Charge in Harmattan before long sessions.
+- **OLED burn-in concern (owner, 2026-12-16):** with no display driver the panel is not
+  blanked during mainline boots. Keep sessions short until the panel can be turned off.
+- Host state: `nfs-server` enabled, export `/srv/n9-rootfs` (Debian rootfs installed,
+  root-owned, ~234 MB), NM dispatcher `/etc/NetworkManager/dispatcher.d/90-n9-docker-forward`.
 - In Harmattan SDK mode (`0421:0519`), bring up the host address with
   `nmcli connection up n9-harmattan-usb ifname enp17s0u4`, if the temporary profile still exists.
   The phone is at `192.168.2.15`, with SSH login `user`.
