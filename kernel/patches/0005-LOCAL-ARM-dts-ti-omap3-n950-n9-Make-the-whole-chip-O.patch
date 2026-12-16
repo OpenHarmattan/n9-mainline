@@ -1,7 +1,7 @@
-From 3c20c67a455bcd3c19e4b575c068eae420e28427 Mon Sep 17 00:00:00 2001
+From 01b844c0c59589e654b3f8e77d5aac3816f16279 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 16 Dec 2026 08:57:46 +0100
-Subject: [PATCH 4/4] LOCAL: ARM: dts: ti: omap3-n950-n9: Make the whole-chip
+Subject: [PATCH 5/5] LOCAL: ARM: dts: ti: omap3-n950-n9: Make the whole-chip
  OneNAND partition read-only
 
 Not for upstream. "omap2-onenand" spans the whole chip, NOLO and CAL

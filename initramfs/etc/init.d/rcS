@@ -23,9 +23,13 @@ for w in /dev/watchdog[0-9]*; do
 done
 
 # 2. eMMC read-only (safety rule 5). OneNAND bootloader/config are read-only in the DT.
+# The card may probe after this point, so first start mdev on netlink, which runs
+# /sbin/n9-setro for every mmcblk* device that appears (etc/mdev.conf), then handle the ones
+# already present.
+mdev -d && log "mdev hotplug daemon started"
 for b in /sys/block/mmcblk*; do
     [ -e "$b" ] || continue
-    for d in /dev/${b##*/} /dev/${b##*/}p*; do [ -b "$d" ] && blockdev --setro "$d"; done
+    for d in /dev/${b##*/} /dev/${b##*/}p* /dev/${b##*/}boot*; do [ -b "$d" ] && blockdev --setro "$d"; done
     log "set ${b##*/} read-only"
 done
 
@@ -34,7 +38,7 @@ for l in /sys/class/leds/*; do
     [ -e "$l/trigger" ] && echo heartbeat >"$l/trigger" 2>/dev/null
 done
 
-# 4. USB gadget: one ECM function. Fixed MACs so the host interface is enx024e39000002.
+# 4. USB gadget: one ECM function. Fixed MACs (the host profile matches 02:4e:39:00:00:02).
 G=/sys/kernel/config/usb_gadget/n9
 mkdir -p $G $G/strings/0x409 $G/configs/c.1/strings/0x409 $G/functions/ecm.usb0
 echo 0x1d6b >$G/idVendor        # Linux Foundation

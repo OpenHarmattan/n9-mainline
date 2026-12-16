@@ -1,0 +1,37 @@
+From 90359426e1b059aac908bdcee9951bbf8fd93119 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 16 Dec 2026 21:04:55 +0100
+Subject: [PATCH 4/5] ARM: dts: ti: omap3-n9: Add the secure ROM RNG
+
+The N9 is a high-security OMAP3630, like the N900: the RNG is not
+directly accessible and the kernel must go through the secure ROM
+service that omap3-rom-rng already drives on the N900. Without it the
+N9 has no hardware entropy source, and early userspace that needs
+getrandom() (an SSH server in an initramfs, for example) blocks until
+the crng is seeded, which can take minutes.
+
+Add the same node the N900 uses.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ arch/arm/boot/dts/ti/omap/omap3-n9.dts | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/arch/arm/boot/dts/ti/omap/omap3-n9.dts b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+index 86bf7b0a0cc..b9a2f994f9f 100644
+--- a/arch/arm/boot/dts/ti/omap/omap3-n9.dts
++++ b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+@@ -26,6 +26,13 @@ ramoops@8f000000 {
+ 			record-size = <0x20000>;	/* 128 KiB */
+ 		};
+ 	};
++
++	/* RNG not directly accessible on the N9 (HS), see omap3-rom-rng instead */
++	rom_rng: rng {
++		compatible = "nokia,n900-rom-rng";
++		clocks = <&rng_ick>;
++		clock-names = "ick";
++	};
+ };
+ 
+ &i2c2 {

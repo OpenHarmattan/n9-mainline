@@ -1,0 +1,9 @@
+#!/bin/sh
+# mdev hook (etc/mdev.conf): make the block device $MDEV read-only.
+[ "$ACTION" = remove ] && exit 0
+[ -b "/dev/$MDEV" ] || exit 0
+if blockdev --setro "/dev/$MDEV"; then
+    echo "n9-init: set $MDEV read-only (hotplug)" >/dev/kmsg
+else
+    echo "n9-init: FAILED to set $MDEV read-only" >/dev/kmsg
+fi
