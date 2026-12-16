@@ -28,24 +28,39 @@ Nokia N9 (RM-696, TI OMAP3630 HS, 1 GB RAM, stock MeeGo Harmattan PR1.3 on 2.6.3
 | 2026-12-16 | `ARCH_OMAP2PLUS_TYPICAL` off (it selects HIGHMEM); ECM only in the initramfs (RNDIS built, unused); whole-chip OneNAND partition read-only via a LOCAL DT patch. | Claude, Phase 1a |
 | approved | Early Debian root over NFS via USB networking, so nothing is written to the phone. The eMMC location is decided later. | Claude, user approved 2026-12-16 |
 
-The milestone-1 design below was approved on 2026-12-16. Phase 0 host side and Phase 1a host side are done; both wait for the phone.
+The milestone-1 design below was approved on 2026-12-16. The host setup, Phase 1a image build and Phase 0.3 backup are done. MyDocs (eMMC p1) was omitted at the owner's direction.
 
 ## Current state
 
 Last session: 2026-12-16. Git repo, branch `main`.
 
-### Phase 0 status: host side done, phone side not started
+### Phase 0 status: survey, backups and firmware harvest done
 
 | Step | Status |
 |---|---|
 | 0.1 Host build env | **Done.** `docker/Dockerfile` → image `n9-build` (Debian trixie: arm-linux-gnueabihf-gcc 14.2, dtc 1.7.2, mmdebstrap 1.5.7, qemu-user-static). `scripts/dev.sh [cmd]` runs in it with the project at `/work`. Host ARM binfmt via Arch `qemu-user-static` + `qemu-user-static-binfmt` (flags PF); an armv7 container runs. |
-| 0.2 0xFFFF + udev | **Done, untested on hardware.** 0xFFFF v0.10 (git 9c60802) built natively at `external/0xFFFF/src/0xFFFF` (host libusb-compat). `host/60-nokia-n9.rules` installed; the host also already had `70-nokia-flasher.rules` (0421 + OMAP boot ROM, ModemManager ignore). |
-| 0.3 Phone survey, backups, firmware harvest | **Not started: needs the phone.** `scripts/phone-survey.sh` (read-only, saves to `phone-data/`) is written but has never run. Still to write: the backup script (nanddump of all OneNAND partitions, eMMC p2/p3 images, p1 contents, checksums) once the survey shows which tools the phone has. |
-| 0.4 Optional baseline RAM boot | **Not started: needs the phone.** |
+| 0.2 0xFFFF + udev | **Verified on hardware.** 0xFFFF v0.10 (git 9c60802) at `external/0xFFFF/src/0xFFFF` opened NOLO as the logged-in user and sent the RAM image. `host/60-nokia-n9.rules` is installed and sets `ENV{MTP_NO_PROBE}="1"` for 0421. The host already had `70-nokia-flasher.rules`. |
+| 0.3 Phone survey, backups, firmware harvest | **Done.** Survey is in `phone-data/survey-20261216-193816/`. Backup is in `backups/n9-20261216-200141/`. All six OneNAND partition dumps, the eMMC MBR and p2/p3 matched their expected sizes and passed the SHA-256 manifest. The owner opted out of p1 (MyDocs). The entire p3 image is zero. p2 was read live, and a disposable copy passed `e2fsck -fn` after journal recovery and metadata repair. The stock firmware archive, including the maXTouch configs, is under `firmware/n9-20261216-200141/` as well. |
+| 0.4 Optional baseline RAM boot | **Not started.** |
 
 `.gitignore` keeps `phone-data/`, `backups/`, `firmware/`, `external/` and `build/` out of git.
 
-### Phase 1a status: image built, boot test needs the phone
+The local draft `scripts/backup-phone.sh` was not used for the verified backup. Its remote pipeline can mask a read failure. The completed run used a temporary host-side helper with read-status and exact-size checks.
+
+**Phone / connectivity:**
+
+- The original Wi-Fi survey used **192.168.1.191**. Harmattan developer mode has SSH enabled as `user` (OpenSSH 5.1p1), and `devel-su` works. Credentials are with the owner. Harmattan's SSH needs legacy algorithms: `HostKeyAlgorithms=+ssh-rsa`, `KexAlgorithms=+diffie-hellman-group1-sha1,diffie-hellman-group14-sha1,diffie-hellman-group-exchange-sha1`, `Ciphers=+aes128-cbc,3des-cbc,aes256-cbc`, `MACs=+hmac-sha1`.
+- USB SDK mode (`0421:0519`) works after reconnecting the phone. `cdc_ether` provides `enp17s0u4` at USB path `8-4`. The temporary NetworkManager profile `n9-harmattan-usb` sets the host to `192.168.2.14/24`. SSH to `192.168.2.15` checks the same stock host key as Wi-Fi. Earlier, both `cdc_ether` and `rndis_host` unbound immediately and the interfaces ended up under `usbfs`. The first persistent binding coincided with VirtualBox releasing a VM, but the cause of the earlier unbinds was not verified. The rescue initramfs uses its separate `n9-usb` profile for `enx024e39000002`.
+- Survey findings (saved in `phone-data/`):
+  - NOLO **2.3.6**, firmware **DFL61_HARMATTAN_40.2012.21-3_PR_001**, stock kernel `2.6.32.54-dfl61-20121301` (2012-04-02).
+  - SoC **OMAP3630 ES1.2-hs** (IDCODE `2b89102f`); Cortex-A8 rev 2, VFPv3/NEON.
+  - OneNAND `mtd0..mtd5` = bootloader 1M, config 2.75M, kernel 16M, log 2M, var 458M, moslo 32M; mtd6 = whole 512M chip (`omap2-onenand`). `mtdparts` in NOLO cmdline matches. `nanddump` 1.30 is at `/usr/sbin/nanddump` (not in default PATH); `md5sum` present, no `sha256sum`; `dd`/`tar`/`gzip` present; no `fdisk`, `/sbin/sfdisk` exists; no `/proc/atags`; no `sudo`.
+  - eMMC `/dev/mmcblk0`: p1 9231872 KiB (9 GB, fstab FAT32 `/home/user/MyDocs`, noauto), p2 4194304 KiB (4 GB ext4 root `/`), p3 2097152 KiB (2 GB ext4, fstab `/home`, **not mounted**; `/home` is on rootfs). Surveyed p1 and p3 samples read as all zeros; p1 first 4 MB all zero, `dosfsck` says logical sector size zero — likely blank/unformatted partitions. Verify full-partition hashes before relying on that.
+  - `/lib/firmware` has `RM-696_Pyrenees_SMD_ES40_V1_6.bin`, `ti1273*.bin`, `wl1271-fw.bin`, `wl1271-nvs.bin`, `radio-wl1273-fw.bin`, `et8en2-*.bin`, OMAP3 PA blobs; mxt configs also in `/usr/share/mxt-config/configs/`.
+  - I2C: TWL5031 @1-48/49/4a/4b; ad58xx @2-0e; smiapp @2-10/37; tlv320dac33 @2-19; as3645a @2-30; lp5521 @2-32 (i2c2, not i2c1); apds990x @2-39; atmel_mxt @2-4b; **tpa6130a2 @2-60** (not tpa6140a2); ak8975 @3-0f; lis3lv02d @3-1d; wl1273-fm @3-22; pn544 @3-2b; bcm4751-gps @3-1fa. Wi-Fi is wl1271 on `mmc1` (SDIO), not mmc3 as previously guessed from the DT outline.
+  - Battery power_supply only exposes `usb` (500 mA, present) and `vac` (0, absent); no `bq24153` power_supply node visible.
+
+### Phase 1a status: NOLO loaded the image, rescue networking absent
 
 | Step | Status |
 |---|---|
@@ -54,8 +69,8 @@ Last session: 2026-12-16. Git repo, branch `main`.
 | Config | **Done.** `kernel/n9.config` on `omap2plus_defconfig`. `ARCH_OMAP2PLUS_TYPICAL` is off because it selects HIGHMEM; what else it selects is set by hand. `scripts/check-config.sh` fails the build if any fragment line is lost. |
 | Initramfs | **Done.** `initramfs/` (inittab, rcS, etc) + `scripts/build-initramfs.sh`: static busybox and Debian's dropbear + libs (armhf packages in the image), ~4.3 MB. The rcS feeds every `/dev/watchdogN`, makes eMMC read-only, sets the heartbeat LED, starts an ECM gadget (1d6b:0104, fixed MACs, so the host iface is `enx024e39000002`) at 192.168.2.15/24, then dropbear (key only, `build/authorized_keys` = host `~/.ssh/*.pub`) and a telnetd fallback on the USB IP. Host key persists in `build/keys/`. RNDIS is built in the kernel but not used: the host is Linux. |
 | Image | **Built.** `scripts/dev.sh scripts/build-kernel.sh` → `build/zImage-n9` (zImage + omap3-n9.dtb, ~7.9 MB, `7.4.0-rc7-n9+`). Verified: appended DTB, charger disabled, partitions read-only, ramoops present, initramfs files owned by root. |
-| Host network | `host/n9-usb.nmconnection` (NetworkManager, 192.168.2.14, `shared` = NAT for Phase 1b). **Not installed yet: needs sudo** (command in the file). |
-| Boot test | **Not started: needs the phone.** `scripts/boot.sh` runs `0xFFFF -m kernel:build/zImage-n9 -l -b "console=tty0 loglevel=7 printk.devkmsg=on panic=10"`. Do Phase 0.3 (survey + backups) first. |
+| Host network | `host/n9-usb.nmconnection` (NetworkManager, 192.168.2.14, `shared` = NAT for Phase 1b). **Installed** by the user; it matches `enx024e39000002` (fixed MAC of our initramfs ECM gadget), not Harmattan's random SDK-mode MAC. |
+| Boot test | **First attempt did not reach rescue networking.** At 20:22 on 2026-12-16, `scripts/boot.sh` loaded `build/zImage-n9` via NOLO 2.3.6 on HW rev 1603 and the boot command succeeded. The screen stayed black and the host saw no rescue ECM interface after waiting over a minute. Boot progress before USB is unknown. After the owner power-cycled the N9, stock Harmattan booted and USB SSH confirmed `2.6.32.54-dfl61-20121301`. |
 
 Image build changes to the container: `build-essential` (the kernel needs a host gcc;
 `crossbuild-essential-armhf` doesn't pull one in), armhf `busybox-static` + `dropbear-bin`,
@@ -66,16 +81,29 @@ our kernel again and, if it comes up, read `/sys/fs/pstore` (Harmattan's 2.6.32 
 ramoops). A reset loop with nothing on USB points at the watchdogs; the fallback is the NOLO R&D
 flags (ask the user first).
 
+For the first attempt, USB showed no spontaneous re-enumeration before the owner's power cycle.
+The next diagnostic is a known-good read-only reference image, if available, so the bootloader
+flow can be checked independently and any retained ramoops logs can be collected.
+
 ### Host
 
 Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 ### Phone
 
-- **Not connected yet.** The user offered SSH/USB access, a Harmattan Qt SDK with sysroot and a
-  Scratchbox VM. Only the phone is needed; the SDK and VM are irrelevant with Harmattan deferred.
-- Unknown, to ask or check: PR1.3? Developer mode? Root via `devel-su`? Ever had a community
-  kernel or open mode? NOLO version? Battery health?
+- Connected in Harmattan USB SDK mode. To bring up the host address after reconnecting, run
+  `nmcli connection up n9-harmattan-usb ifname enp17s0u4`, if the temporary profile still exists.
+  The phone is at `192.168.2.15`, with SSH login `user`.
+- Known from survey: PR1.3 (`DFL61_HARMATTAN_40.2012.21-3_PR_001`), NOLO 2.3.6, OMAP3630
+  ES1.2-hs, stock kernel 2012-04-02. Battery health not measured; no evidence of a community
+  kernel or open mode, and p1/p3 read as blank/unformatted (worth asking the user whether this
+  phone was ever configured/flashed differently).
+- USB SDK mode carried the backup. Wi-Fi worked for the survey at about 1 MB/s.
+- The user supplied the stock PR1.3 FIASCO
+  image from `/mnt/storage/N9/firmwares/`. A copy is in the backup's `restore/` directory and
+  its SHA-256 matches the source. `0xFFFF -i` rejects an image type mismatch on this bundle.
+  Identification with `-n -i` reports the expected PR1.3 release and RM-696 images, with
+  checksum and type checking disabled. Restore capability has not been tested.
 
 ## Safety rules (non-negotiable)
 
@@ -83,10 +111,12 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
    partitions.
 2. **The stock kernel stays flashed and we only RAM-boot** (`0xFFFF ... -l -b`) until charging
    works on our kernel. The battery is not removable, so charge in Harmattan.
-3. **Full backups before anything else:** all OneNAND partitions (nanddump), eMMC p2/p3 images,
-   p1 contents. Keep the stock FIASCO
+3. **Backups before any RAM boot:** all OneNAND partitions (nanddump), eMMC p2/p3 images,
+   and usually p1 contents. The owner opted out of p1 (MyDocs) for this phone on 2026-12-16.
+   Keep the stock FIASCO
    `DFL61_HARMATTAN_40.2012.21-3.480.04.1_PR_LEGACY_480_ARM_RM-696_PRD_signed.bin` for a
-   full restore.
+   full restore. (`scripts/backup-phone.sh` dumps p1 as a raw image too: `devel-su` on
+   Harmattan has uid 0 but no capabilities, so the phone cannot mount p1 read-only to tar it.)
 4. **Disable the `ti,twl4030-bci` charger node** in our DT from the first build. Upstream enables
    it through `twl4030.dtsi`, but the N9's TWL5031 has a different charger block (BCC). The
    reference port disables it too.
@@ -156,13 +186,13 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
    - touchscreen: `atmel,maxtouch` @ i2c2 0x4b, irq `gpio2 29`, reset `gpio3 17`;
    - keys;
    - bq24153 via bq2415x + TWL MADC battery, maybe by adapting rx51_battery;
-   - Wi-Fi: wlcore SDIO on mmc3 with linux-firmware wl127x-fw-5 + NVS from CAL (unproven on
-     the N9);
+   - Wi-Fi: wlcore SDIO on mmc1 (survey shows wl1271 on `mmc1`) with linux-firmware wl127x-fw-5
+     + NVS from CAL or the stock `wl1271-nvs.bin` (unproven on the N9);
    - Bluetooth: hci_nokia;
    - accelerometer and magnetometer; cpufreq/cpuidle;
    - start sending patches upstream.
 2. **Phase 3:**
-   - audio (twl4030 codec, tlv320dac33, tpa6140a2; sound card in DT);
+   - audio (twl4030 codec, tlv320dac33, tpa6130a2; sound card in DT);
    - modem (nokia-modem/HSI + oFono);
    - LP5521 LED, vibra;
    - APDS-990x as a new IIO driver (the old one was removed from mainline on 2026-04-27);
@@ -180,12 +210,18 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 1. ~~Go-ahead on the milestone-1 design~~ (approved 2026-12-16; latest mainline,
    container build, NFS root first).
-2. Phone state (see "Current state"). When can it be plugged into this PC with SSH enabled?
+2. ~~Phone state / access~~ (answered 2026-12-16: developer mode + SSH on Wi-Fi at
+   192.168.1.191; survey done). The stock FIASCO file is in `/mnt/storage/N9/firmwares/`.
 3. Later: keep Harmattan (dual boot), or Debian only? Not needed for milestone 1.
 4. Opening the phone to look for UART pads: assumed **no**.
+5. Was this phone ever flashed/reset/opened before? p1 (MyDocs FAT32) and p3 (fstab `/home`)
+   read as blank/unformatted, and `/home` currently lives on p2 rootfs — confirm that is
+   expected before relying on the backup story.
 
 ## Unverified items to check as we go
 
+- What caused the earlier USB SDK-mode unbinds. The link stayed up after reconnecting the phone.
+- Whether p1 is completely empty. The surveyed samples were zero and the owner opted out of a full read. The complete p3 image was verified to be zero.
 - Whether mainline `wlcore` works on the N9 with a CAL-derived NVS. The reference port used
   Nokia's old wl1271 driver.
 - flash-kernel's exact db fields for writing an MTD kernel partition with the DTB appended.
