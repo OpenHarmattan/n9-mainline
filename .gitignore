@@ -1,0 +1,7 @@
+# Per-device data: backups, calibration, Nokia firmware. Never commit or redistribute.
+phone-data/
+backups/
+firmware/
+# Third-party sources and build output
+external/
+build/

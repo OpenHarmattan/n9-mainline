@@ -1,0 +1,4 @@
+# Nokia N9: let the logged-in user talk to NOLO (0421:0105) and the other Nokia USB modes
+# without root, so 0xFFFF runs unprivileged. Install: sudo cp to /etc/udev/rules.d/ &&
+# sudo udevadm control --reload
+SUBSYSTEM=="usb", ATTRS{idVendor}=="0421", TAG+="uaccess", MODE="0660"
