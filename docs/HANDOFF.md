@@ -175,7 +175,7 @@ Journal items seen in Debian (none block milestone 1):
 - Modules in `/usr/lib/modules/…/build` point to `/work/build/kernel` (container path; harmless).
 - After replacing modules over NFS while udevd runs, `.nfs*` placeholders stay until it restarts.
 
-### Phase 2 display: built, not yet booted (2026-12-16)
+### Phase 2 display: panel answers, frame updates fail (2026-12-16)
 
 The screen shows NOLO's "device modified" disclaimer for the whole mainline session (burn-in risk).
 First step towards omapdrm + panel-dsi-cm:
@@ -189,10 +189,31 @@ First step towards omapdrm + panel-dsi-cm:
 - `n9.config`: `DRM`, `DRM_OMAP`, `DRM_PANEL_DSI_CM`, fbdev emulation and fbcon, all built in
   (the rescue initramfs has no modules). `consoleblank=60` in `CONFIG_CMDLINE`: the console
   turns the panel off after 60 s idle.
-- **`build/zImage-n9-v6`: built, not booted.** Expected: the panel resets at probe (the
-  disclaimer goes away), the kernel console shows up, then blanks after 60 s. Then check
-  `dmesg | grep -i -E 'dsi|panel|omapdrm'` for `panel revision`. The NFS root still has v5's
-  modules (DRM was `=m` there): push the new ones over SSH (workflow below) before trusting udev.
+- **Hardware results (23:00–23:15):**
+  - **v6** (all built in): the disclaimer blinked to black (panel reset), then no USB, then a
+    reset into Harmattan. **v7** (display as modules, `modprobe.blacklist=omapdrm`, NFS root):
+    also reset before Debian wrote its journal, probably udev loading v5's stale modules
+    from the NFS root. Neither left a log (reset from 7.4 boots Harmattan, pstore lost).
+  - **v8** = v7 without `n9.nfsroot=` (`build/zImage-n9-v8-rescue`, rescue only): stable. Modules
+    copied in over SSH, `netconsole` to the host (`ncat -u -l -k 6666`; interface `usb0`),
+    then `modprobe omapdrm` + `panel-dsi-cm` by hand. Log: `build/hw/10-netconsole-v8.log`.
+  - The DSI encoder first sat in `devices_deferred` (no reason shown); writing it to
+    `/sys/bus/platform/drivers_probe` bound it.
+  - **The panel answers over DSI: `panel revision fe.91.96`** (stock's ID). Supplies, reset,
+    lane order and LP commands are right.
+  - **Frame updates fail:** a WARN in `drm_atomic_helper_commit_hw_done` at the first fbcon
+    commit, then `vblank wait timed out`, `flip_done timed out` (10 s each) and
+    `omapdss_dsi: Framedone not received for 250ms!` on every update. Built in, these
+    10 s waits sit in the boot path, which is why v6 never reached userspace and the
+    watchdog reset it.
+  - Regulator cleanup at 34 s turns off the unused `vpll2` and `vmmc2` (DSI PHY, panel) while
+    NOLO's picture is still up; the drivers enable them again at probe.
+  - Debug state: `build/hw/10-v8-dss-debug.txt`. `poweroff` from rescue took ~20 s
+    (stuck DRM work); `poweroff -f` finished it.
+- **Next:** find why FRAMEDONE never arrives (HS mode or DISPC side; the N950 works upstream
+  with the same driver, so compare its DSI clocks/config with ours, check whether
+  `te_support`/TE or the 854-row frame matters, and check upstream for OMAP3 DSI command
+  mode regressions). Keep the display modular and blacklisted until updates work.
 - Not done yet: the 10 hidden rows (the reference uses DCS partial mode; check whether rows
   854–863 show), TE, rotation to landscape, backlight/brightness behaviour, and the
   reference's ULPS, L3-hold and low-power-mode handling.
