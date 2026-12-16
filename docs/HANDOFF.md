@@ -38,7 +38,15 @@ The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Ph
 
 ## Current state
 
-Last session: 2026-12-16 (late evening, ended 22:55). Git repo, branch `main`.
+Last session: 2026-12-16 (late evening, ended 23:16). Git repo, branch `main`.
+
+**Phase 2 display, in progress:** the N9 panel answers over DSI on mainline (omapdrm +
+`panel-dsi-cm` `nokia,pyrenees`), but every frame update times out (FRAMEDONE never arrives).
+The display stays modular and blacklisted at boot until updates work. See the
+[display status](#phase-2-display-panel-answers-frame-updates-fail-2026-12-16).
+**The current `kernel/n9.config` has not been booted with the NFS root:** the last image that
+reached Debian is v5. Before the next Debian boot, install the current modules into
+`/srv/n9-rootfs` (the root there still holds v5's).
 
 **Phase 1b is done: Debian 13 armhf runs on the N9 over NFS (milestone 1 reached).**
 `build/zImage-n9-v4` booted at 22:31 with a power cycle, mounted `192.168.2.14:/srv/n9-rootfs` at 6 s,
@@ -208,6 +216,8 @@ First step towards omapdrm + panel-dsi-cm:
     watchdog reset it.
   - Regulator cleanup at 34 s turns off the unused `vpll2` and `vmmc2` (DSI PHY, panel) while
     NOLO's picture is still up; the drivers enable them again at probe.
+  - What the screen showed after the panel driver loaded was not noticed (owner). Watch it
+    next time: black, garbage, a stripe, or still the disclaimer tells HS-side vs DISPC-side.
   - Debug state: `build/hw/10-v8-dss-debug.txt`. `poweroff` from rescue took ~20 s
     (stuck DRM work); `poweroff -f` finished it.
 - **Next:** find why FRAMEDONE never arrives (HS mode or DISPC side; the N950 works upstream
@@ -220,13 +230,13 @@ First step towards omapdrm + panel-dsi-cm:
 
 ### Next steps
 
-1. **Display first, or at least blank it.** There is no display driver yet, so the OLED may
-   hold a static image for the whole session; the owner stopped the long test to avoid
-   burn-in. During a mainline boot the screen keeps showing NOLO's static "device modified"
-   disclaimer (owner, 2026-12-16): the bootloader's image is never cleared. Before any long run,
-   get the panel off (Phase 2 display work: omapdrm + panel-dsi-cm `nokia,pyrenees`, then
-   blanking; or find out whether the panel's supply can simply be switched off). Keep
-   hardware sessions short until then.
+1. **Display: fix the FRAMEDONE timeouts** (details and leads in the
+   [display status](#phase-2-display-panel-answers-frame-updates-fail-2026-12-16)). Until then
+   every mainline boot keeps NOLO's static "device modified" disclaimer on the OLED (burn-in
+   risk): keep hardware sessions short. Debug on the rescue image (no `n9.nfsroot=`, so no
+   stale modules), copy `build/modules` in over SSH, start netconsole, load the modules by hand
+   (the recipe is in the display status). A stopgap if the fix takes long: once the panel
+   driver probes, `display off` + sleep-in would already blank it.
 2. The deferred 1 h Debian uptime test, once the screen can be blanked (loop in the
    [workflow](#hardware-workflow-that-works) section).
 3. **Phase 2** (see the outline below). Natural first items: the BT firmware (`ti1273.bin` from the harvest), the
@@ -244,9 +254,9 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 ### Phone
 
-- At the end of the last session: **powered off** (from Debian v5 with `systemctl poweroff`).
-  The battery was almost full at ~22:25 (charged in Harmattan); about 30 min on our kernels
-  since, and none of them charge. Charge in Harmattan before long sessions.
+- At the end of the last session (23:15): **powered off** (from the v8 rescue system with
+  `poweroff -f`). Since the ~22:25 charge in Harmattan: ~45 min on our kernels (which don't
+  charge) and a few minutes in Harmattan. Charge in Harmattan before long sessions.
 - **OLED burn-in concern (owner, 2026-12-16):** with no display driver the panel is not
   blanked during mainline boots. Keep sessions short until the panel can be turned off.
 - Host state: `nfs-server` enabled, export `/srv/n9-rootfs` (Debian rootfs installed,
