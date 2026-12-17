@@ -1,6 +1,6 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-17 (~21:15: **the N9 charges on our kernel** (v17); Task 5, then Bluetooth, next). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
+Last updated: 2026-12-17 (~21:30: battery plan done, **the N9 charges on our kernel** (v17); Bluetooth is next). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
 for the full findings, hardware table, risks and sources.
 
 ## Goal
@@ -36,11 +36,31 @@ Nokia N9 (RM-696, TI OMAP3630 HS, 1 GB RAM, stock MeeGo Harmattan PR1.3 on 2.6.3
 | 2026-12-17 | omapdrm + panel-dsi-cm **built in** (v14), `modprobe.blacklist=omapdrm` dropped: every boot replaces NOLO's disclaimer early, the rescue initramfs needs no modules, and installed modules can't fall out of step. | Claude, user approved |
 | 2026-12-17 | **Landscape console**: `fbcon=rotate:1` in `CONFIG_CMDLINE` (upright with the USB port on the left, volume keys on top; checked on v14-rescue at run time). In v15 onwards. TE deferred. | user |
 | 2026-12-17 | **Battery/charging: our own rewrite**, based on the findings of Sebastian Matkovich's N950 Maemo Leste patches and Nokia's GPL `twl5031-bcc.c`, credited in commit messages; his code is not carried (no Signed-off-by obtainable). Design and plan approved. | user |
+| 2026-12-17 | **Charging limits**: 500 mA USB input, 4.20 V, 650 mA charge, 100 mA termination; the BCC guard stops at 0-45 degC / 4.30 V. Below what Harmattan used (VOREG 4.32 V, safety register 4.34 V / 950 mA, locked by NOLO). bq2415x fixes as four separate patches (units, safety register, LOW_CHG, VOREG re-assert). | Claude, plan approved by user |
 | 2026-12-16 | MUSB gadget-only (`USB_MUSB_GADGET`) for now, like the reference. Dual-role was never tested with a bare `-b` boot, so it is not known to be broken; revisit when USB host mode matters. | Claude |
 
 The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Phase 1a (the mainline kernel and rescue initramfs) passed its hardware exit checks on 2026-12-16. MyDocs (eMMC p1) was omitted from the backup at the owner's direction.
 
 ## Current state
+
+**At a glance (2026-12-17 ~21:30).** Kernel v17 = mainline v7.4-rc7 + 23 patches, RAM-booted with a
+bare `0xFFFF -b` (`build/reference/wait-nolo.sh build/zImage-n9-v17`), Debian 13 armhf on an
+NFS root over USB ECM (`root@192.168.2.15`).
+
+| Works on hardware | Since |
+|---|---|
+| Boot, rescue initramfs, Debian over NFS, watchdogs, ROM RNG | 2026-12-16 (Phase 1a/1b) |
+| Display: console on the built-in panel, blanks after 60 s, landscape | v14 / v15 |
+| Battery gauge (bq27521, OCV-based capacity) | v15 |
+| USB charging: TWL5031 BCC switch + guard, bq24153 at our limits | v16 / v17 |
+
+Not yet: Bluetooth (next; fails on the missing `nokia/ti1273.bin`), Wi-Fi, touchscreen, keys,
+audio, modem, sensors, suspend. Accelerometer: broken on this unit (deferred).
+
+Patch stack (`kernel/patches/`): 0001-0004 DT basics (BCI off, NOLO/CAL read-only, ramoops,
+ROM RNG); 0005-0011 display; 0012-0013 gauge; 0014-0017 TWL5031 BCC; 0018-0022 bq2415x + charger
+DT; **0023 LOCAL** (whole-chip OneNAND read-only, never upstream, always last). None sent
+upstream yet: the owner adds `Signed-off-by` first.
 
 **2026-12-17 21:01-21:09 (hardware, v17 into Debian): USB charging works (Task 4 passed).**
 - Log `build/hw/charge-test-20261217-2102/`. `bq24153-0` "Charging", mode `auto (host)`;
@@ -52,8 +72,10 @@ The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Ph
   between, or the estimate reads high under charge current. Not blocking.
 - Not done: a charge to full (termination at 100 mA) - **only when the owner asks**; safety
   rule 2 (RAM-boot only, stock kernel flashed) unchanged.
-- ~8 min on v17, `systemctl poweroff` at 21:09:43. Journal errors: known items plus mtdoops
-  (no device given), st-accel IRQ trigger note, one ti-sysc -16; none charging-related.
+- ~8 min on v17, `systemctl poweroff` at 21:09:43. Journal errors: all known (BT firmware,
+  `/etc/default/locale`, mtdoops without a device, ti-sysc -16 on GPTIMER1, st-accel IRQ
+  note on the broken accelerometer).
+- Plan ledger: Tasks 1-4 complete; Task 5 = this handoff. Bluetooth gets its own design/plan.
 
 **2026-12-17 ~21:30 (no hardware): v17 built, the bq24153 charger (Task 4 code).**
 - Patches 0018 CURRENT_MAX in uA (bq2415x reads uA; isp1704 reports uA, so the N900 keeps its
@@ -67,11 +89,8 @@ The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Ph
 - Build clean, W=1 clean, `dtbs_check W=1` nothing for the new nodes, checkpatch only the usual
   items (strict-only CHECKs follow the file's style). Images `build/zImage-n9-v17`,
   `-v17-rescue`; modules in `/srv/n9-rootfs`.
-- **Hardware check next** (owner present, charge in Harmattan first if low):
-  `build/reference/wait-nolo.sh build/zImage-n9-v17`, then `scripts/charge-test.sh` (~5 min,
-  reads only). Expect a "safety limit register locked at 0x47" warning. Then the owner unplugs
-  ~15 s and replugs; `scripts/charge-test.sh after`. Power off. Pass criteria in the script
-  header (plan Task 4 step 4); also reg 1 = 0x48 (500 mA, TE on, CE on, HZ off) while charging.
+- Hardware check: **passed** 21:01-21:09 (entry above). To repeat it: `scripts/charge-test.sh`
+  (~5 min, reads only), owner unplugs ~15 s, `scripts/charge-test.sh after`.
 
 **2026-12-17 20:46-20:51 (hardware, v16 into Debian): the BCC driver works; the phone does not charge yet.**
 - Log `build/hw/bcc-test-20261217-2047/`. About 5 min on v16; `systemctl poweroff` at 20:51:38,
@@ -333,8 +352,8 @@ The local draft `scripts/backup-phone.sh` was not used for the verified backup. 
 
 | Step | Status |
 |---|---|
-| Kernel tree | **Done.** `external/linux` = mainline **v7.4-rc7** (`kernel/BASE`; rebase onto v7.4 when it ships) + `kernel/patches/` on branch `n9`. `scripts/kernel-prepare.sh` recreates it from scratch. After changing the tree, re-export: `rm kernel/patches/*.patch; git -C external/linux format-patch --no-signature -o ../../kernel/patches $(cat kernel/BASE)`. Keep the LOCAL patch last (0012 OneNAND; the 0012 DSI debug switch was dropped for v12). |
-| DT patches | **Done.** 0001 disables the TWL BCI `&charger` (N950/N9 dtsi: both are TWL5031). 0002 marks OneNAND `bootloader` + `config` read-only. 0003 adds ramoops @0x8f000000 to the N9 dts. 0004 adds the secure ROM RNG (`nokia,n900-rom-rng`, same node as the N900) to the N9 dts; without it the kernel has no entropy source and dropbear blocks in `getrandom()`. **LOCAL** (not upstream, now 0012): the whole-chip `omap2-onenand` partition read-only too, since it spans NOLO and CAL. `dtbs_check W=1`: no new warnings vs v7.4-rc7 (0004 rechecked on the N9). checkpatch: clean except for the missing `Signed-off-by` (the user must add it before sending; an AI may not) and the casing of the AI-attribution trailer. |
+| Kernel tree | **Done.** `external/linux` = mainline **v7.4-rc7** (`kernel/BASE`; rebase onto v7.4 when it ships) + `kernel/patches/` on branch `n9`. `scripts/kernel-prepare.sh` recreates it from scratch. After changing the tree, re-export: `rm kernel/patches/*.patch; git -C external/linux format-patch --no-signature -o ../../kernel/patches $(cat kernel/BASE)`. Keep the LOCAL patch last (OneNAND, 0023 as of v17; the DSI debug switch was dropped for v12). |
+| DT patches | **Done.** 0001 disables the TWL BCI `&charger` (N950/N9 dtsi: both are TWL5031). 0002 marks OneNAND `bootloader` + `config` read-only. 0003 adds ramoops @0x8f000000 to the N9 dts. 0004 adds the secure ROM RNG (`nokia,n900-rom-rng`, same node as the N900) to the N9 dts; without it the kernel has no entropy source and dropbear blocks in `getrandom()`. **LOCAL** (not upstream, last in the stack: 0023 as of v17): the whole-chip `omap2-onenand` partition read-only too, since it spans NOLO and CAL. `dtbs_check W=1`: no new warnings vs v7.4-rc7 (0004 rechecked on the N9). checkpatch: clean except for the missing `Signed-off-by` (the user must add it before sending; an AI may not) and the casing of the AI-attribution trailer. |
 | Config | **Done.** `kernel/n9.config` on `omap2plus_defconfig`. `ARCH_OMAP2PLUS_TYPICAL` off (it selects HIGHMEM), its other selects set by hand. Forced built-in cmdline `console=tty0 loglevel=7 printk.devkmsg=on panic=10`; `MTD_CMDLINE_PARTS` off; MUSB gadget-only; `HW_RANDOM` + `HW_RANDOM_OMAP3_ROM` built in. `scripts/check-config.sh` fails the build if any fragment line is lost. Still a broad multi-platform build (ARMv6, OMAP4/5, AM33xx, PCI, SATA come from omap2plus_defconfig); trimming is optional. |
 | Initramfs | **Verified on 7.4.** `initramfs/` + `scripts/build-initramfs.sh`: static busybox, Debian's dropbear + libs, ~4.3 MB. rcS: watchdog feeders on `/dev/watchdog0` (OMAP) and `watchdog1` (TWL), then `mdev -d` + `etc/mdev.conf` run `/sbin/n9-setro` for every `mmcblk*` device as it appears, heartbeat LED, ECM gadget (`1d6b:0104`, host MAC `02:4e:39:00:00:02`) at `192.168.2.15/24`, key-only dropbear, telnet fallback (`telnetd`, no password) on the USB IP. Host key persists in `build/keys/`. |
 | Image | **Built and booted.** `scripts/dev.sh scripts/build-kernel.sh` → `build/zImage-n9` (zImage + omap3-n9.dtb, ~7.9 MB). `build/zImage-n9-v2` is the image that passed the checks. `build/zImage-n9-v3` = v2 + the mdev hook in rcS: **built, not yet booted** (the hook itself was tested live on v2). |
@@ -628,14 +647,17 @@ fix the vblank wait, and blank + poweroff.
 
 ### Next steps
 
-1. **Battery and charging: follow the plan**
-   (`docs/superpowers/plans/2026-12-17-n9-battery-charging.md`, ledger
-   `.superpowers/sdd/2026-12-17-n9-battery-charging/progress.md`). Tasks 1-3 done on hardware
-   (v15, v16, v17): **the phone charges from USB on our kernel.** Remaining: Task 5 (handoff,
-   next plan); a full charge to termination only when the owner asks; then send 0012-0022
-   upstream (owner adds `Signed-off-by`).
-2. **Bluetooth** after charging (`nokia/ti1273.bin` from the harvest, `hci_nokia`): its own
-   design and plan.
+1. **Bluetooth** (next): `hci_nokia` with `nokia/ti1273.bin` from the firmware harvest (the
+   driver probes; the journal shows only the missing firmware file). Its own design and plan first
+   (superpowers brainstorming -> spec -> plan), like the battery work.
+2. Battery follow-ups, none blocking:
+   - a charge to full (termination at 100 mA, ~1 h with the display off): **only when the owner
+     asks**;
+   - check the OCV capacity under charge (read 75 % at the start of v17 vs 55 % at the end of
+     v16; Harmattan charge in between, or the estimate reads high with current flowing);
+   - the unknown device at i2c-1 0x60 (answers, no DT node);
+   - send 0012-0022 upstream (the owner adds `Signed-off-by`; 0018 touches the N900's isp1704,
+     untested here).
 3. Display extras, none blocking: TE (deferred by the owner), ULPS/low-power (with suspend),
    then send 0005-0011 upstream. `scripts/display-test.sh` still runs the full display checks.
 4. The deferred 1 h Debian uptime test: **only when the owner asks**.
@@ -652,32 +674,12 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 - At the end of the 2026-12-17 v17 session (21:09:43): **powered off** (`systemctl poweroff`;
   about 8 min on v17, charged from 4.02 to 4.10 V on our kernel).
-- At the end of the 2026-12-17 v16 session (20:51:38): **powered off** (`systemctl poweroff`;
-  about 5 min on v16, battery at 55 %).
-- At the end of the 2026-12-17 v15 session (17:53:43): **powered off** (`systemctl poweroff`;
-  about 4 min on v15, battery at 56 %).
-- At the end of the 2026-12-17 evening battery session (17:38): **not booted into our kernel**;
-  stuck cycling in boot-ROM cold-flash mode (`0421:0106`) with no NOLO, see Current state.
-  Owner to recover it. Charged in Harmattan just before 17:31.
-- At the end of the 2026-12-17 landscape session (17:16:53): **powered off** (`poweroff -f`
-  from v14-rescue; ~65 s on v14). Since the last Harmattan charge (before ~16:29): ~4.5 min on
-  v14. Charge in Harmattan before the Task 1 session.
-- At the end of the 2026-12-17 v14 Debian session (16:40:47): **powered off** (`systemctl
-  poweroff`; ~1.7 min on v14).
-- At the end of the 2026-12-17 v14-rescue session (~16:31): **powered off** (`poweroff -f`;
-  ~1.5 min on v14). Charged in Harmattan just before.
-- At the end of the 2026-12-17 v13 session (~16:13): **powered off** (`poweroff -f`; ~2 min on
-  v13).
-- At the end of the 2026-12-17 v12 session (~16:10): powered off (`poweroff -f`). Charged
-  in Harmattan just before; ~5 min on v12.
-- At the end of the 2026-12-17 evening session (~16:07): powered off (`poweroff -f` from the
-  v11 rescue system). Not charged since the afternoon: ~10 min on v9, ~5 min on v10, ~3 min on
-  v11. Charge in Harmattan before the next long session.
-- At the end of the 2026-12-17 afternoon session (~15:30): powered off (after a kernel crash
-  reset; charged in Harmattan before it).
-- At the end of the 2026-12-16 session (23:15): powered off (from the v8 rescue system with
-  `poweroff -f`). Since the ~22:25 charge in Harmattan: ~45 min on our kernels (which don't
-  charge) and a few minutes in Harmattan. Charge in Harmattan before long sessions.
+- Earlier sessions (2026-12-16 evening to 2026-12-17 v16): all ended powered off, a few minutes
+  each; the one exception (17:38, stuck in `0421:0106` with a low battery) was recovered with a
+  Harmattan charge.
+- Charging: our kernel charges from USB since v17, so short sessions no longer drain the
+  battery. NOLO still needs enough charge to come up: a flat battery keeps the boot ROM in
+  `0421:0106`, so charge in Harmattan if it gets low.
 - **OLED burn-in concern (owner, 2026-12-16):** mainline boots used to leave NOLO's disclaimer
   on the panel. Since v14 the built-in display replaces it ~4 s into every boot, and
   `consoleblank=60` turns the panel off when idle. Still power the phone off as soon as a check
@@ -704,7 +706,9 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 1. **Never write** the OneNAND `bootloader` (NOLO) or `config` (CAL, per-device calibration)
    partitions.
 2. **The stock kernel stays flashed and we only RAM-boot** (`0xFFFF ... -l -b`) until charging
-   works on our kernel. The battery is not removable, so charge in Harmattan.
+   works on our kernel. The battery is not removable, so charge in Harmattan. *Charging works
+   since v17 (2026-12-17), but the rule stands until the owner decides otherwise (open
+   question 6); nothing is flashed without that decision.*
 3. **Backups before any RAM boot:** all OneNAND partitions (nanddump), eMMC p2/p3 images,
    and usually p1 contents. The owner opted out of p1 (MyDocs) for this phone on 2026-12-16.
    Keep the stock FIASCO
@@ -716,7 +720,7 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
    reference port disables it too.
 5. Keep eMMC read-only from test kernels until Debian-on-eMMC is deliberately started.
    Enforced by the initramfs rcS (`blockdev --setro`); OneNAND is read-only in our DT (patches
-   0002 + LOCAL 0012).
+   0002 + LOCAL 0023).
 6. Nokia firmware is harvested from the user's own phone and never redistributed.
 
 ## Milestone-1 design (approved 2026-12-16; deviations noted in the Phase 1a status)
@@ -780,11 +784,11 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
      for console use, v14; landscape console from v15); left: DRM rotation for a UI, TE, ULPS/low-power;
    - touchscreen: `atmel,maxtouch` @ i2c2 0x4b, irq `gpio2 29`, reset `gpio3 17`;
    - keys;
-   - battery and charging: bq27521 gauge + bq24153 + a new TWL5031 BCC driver (planned, see
+   - ~~battery and charging: bq27521 gauge + bq24153 + a new TWL5031 BCC driver~~ (done, v17;
      `docs/superpowers/plans/2026-12-17-n9-battery-charging.md`);
    - Wi-Fi: wlcore SDIO on mmc1 (survey shows wl1271 on `mmc1`) with linux-firmware wl127x-fw-5
      + NVS from CAL or the stock `wl1271-nvs.bin` (unproven on the N9);
-   - Bluetooth: hci_nokia;
+   - Bluetooth: hci_nokia (next);
    - magnetometer; cpufreq/cpuidle;
    - start sending patches upstream.
 2. **Phase 3:**
@@ -814,6 +818,9 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 5. Was this phone ever flashed/reset/opened before? p1 (MyDocs FAT32) and p3 (fstab `/home`)
    read as blank/unformatted, and `/home` currently lives on p2 rootfs — confirm that is
    expected before relying on the backup story.
+6. Safety rule 2: charging works on our kernel now (v17). Keep RAM-boot-only with the stock
+   kernel flashed, or start planning a flashed kernel (OneNAND `kernel` partition)? No rush:
+   RAM boot works well for development.
 
 ## Unverified items to check as we go
 
@@ -831,6 +838,9 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 - Whether dual-role MUSB works with a bare `-b` boot (never tested).
 - 7.4 logs `onenand_wait: controller error = 0x0400` once at OneNAND probe (3.7 s). Probably a read-ECC
   report from the probe's reads, harmless with everything read-only, but check before ever writing OneNAND.
+- The device at i2c-1 0x60 (next to the gauge and charger), no DT node.
+- Whether the bq24155 has the LOW_CHG bit (0020 leaves it out to be safe).
+- bq2415x on the N900 after 0018 (isp1704 now reports uA): untested, no N900 here.
 - `ti-sysc 48318000.target-module: probe ... failed with error -16` (GPTIMER1, likely in use as the
   clocksource; also seen with the refcfg build). `mtdoops` is built in but has no device configured.
 
