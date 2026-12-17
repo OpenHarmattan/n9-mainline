@@ -1,6 +1,6 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-17 (~21:30: battery plan done, **the N9 charges on our kernel** (v17); Bluetooth is next). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
+Last updated: 2026-12-17 (~22:00: Bluetooth design approved and its Stage 1 plan written, branch `n9-bluetooth`; nothing built yet. Before that: battery plan done, **the N9 charges on our kernel** (v17)). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
 for the full findings, hardware table, risks and sources.
 
 ## Goal
@@ -37,6 +37,8 @@ Nokia N9 (RM-696, TI OMAP3630 HS, 1 GB RAM, stock MeeGo Harmattan PR1.3 on 2.6.3
 | 2026-12-17 | **Landscape console**: `fbcon=rotate:1` in `CONFIG_CMDLINE` (upright with the USB port on the left, volume keys on top; checked on v14-rescue at run time). In v15 onwards. TE deferred. | user |
 | 2026-12-17 | **Battery/charging: our own rewrite**, based on the findings of Sebastian Matkovich's N950 Maemo Leste patches and Nokia's GPL `twl5031-bcc.c`, credited in commit messages; his code is not carried (no Signed-off-by obtainable). Design and plan approved. | user |
 | 2026-12-17 | **Charging limits**: 500 mA USB input, 4.20 V, 650 mA charge, 100 mA termination; the BCC guard stops at 0-45 degC / 4.30 V. Below what Harmattan used (VOREG 4.32 V, safety register 4.34 V / 950 mA, locked by NOLO). bq2415x fixes as four separate patches (units, safety register, LOW_CHG, VOREG re-assert). | Claude, plan approved by user |
+| 2026-12-17 | **Bluetooth: staged on mainline** (bring-up, then speed/robustness, then power), our own code on v7.4; the reference port's Bluetooth commits are notes, credited. Design approved; one plan with Stage 1 firm, Stages 2-3 re-planned from Stage 1's logs. The PC's adapter is the scripted peer; the owner's mouse, keyboard, headphones and speaker for the rest. SCO voice and FM go to later phases. | user (design), Claude (plan) |
+| 2026-12-17 | **Phone user `n9`** (uid 1000, SSH key only, lingering) for PipeWire, WirePlumber and obexd, whose user units skip root; WirePlumber's BlueZ seat monitoring off (SSH sessions have no seat). PAN with static addresses 10.77.0.x. | Claude, in the Bluetooth plan |
 | 2026-12-16 | MUSB gadget-only (`USB_MUSB_GADGET`) for now, like the reference. Dual-role was never tested with a bare `-b` boot, so it is not known to be broken; revisit when USB host mode matters. | Claude |
 
 The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Phase 1a (the mainline kernel and rescue initramfs) passed its hardware exit checks on 2026-12-16. MyDocs (eMMC p1) was omitted from the backup at the owner's direction.
@@ -54,7 +56,7 @@ NFS root over USB ECM (`root@192.168.2.15`).
 | Battery gauge (bq27521, OCV-based capacity) | v15 |
 | USB charging: TWL5031 BCC switch + guard, bq24153 at our limits | v16 / v17 |
 
-Not yet: Bluetooth (next; fails on the missing `nokia/ti1273.bin`), Wi-Fi, touchscreen, keys,
+Not yet: Bluetooth (next, planned: see below; fails on the missing `nokia/ti1273.bin`), Wi-Fi, touchscreen, keys,
 audio, modem, sensors, suspend. Accelerometer: broken on this unit (deferred).
 
 Patch stack (`kernel/patches/`): 0001-0004 DT basics (BCI off, NOLO/CAL read-only, ramoops,
@@ -647,9 +649,19 @@ fix the vblank wait, and blank + poweroff.
 
 ### Next steps
 
-1. **Bluetooth** (next): `hci_nokia` with `nokia/ti1273.bin` from the firmware harvest (the
-   driver probes; the journal shows only the missing firmware file). Its own design and plan first
-   (superpowers brainstorming -> spec -> plan), like the battery work.
+1. **Bluetooth** (next, on branch `n9-bluetooth`): design
+   `docs/superpowers/specs/2026-12-17-n9-bluetooth-design.md` (approved), plan
+   `docs/superpowers/plans/2026-12-17-n9-bluetooth.md` (written, awaiting the owner's review and
+   choice of execution: native or subagent-driven). Stage 1 = v18:
+   - Task 1 (no phone): `scripts/build-rootfs.sh firmware`, BlueZ/PipeWire/bluez-tools, user `n9`,
+     locale fix, `scripts/bt-test.sh`.
+   - Task 2 (v17 on the phone): update the live root, log the chip's `ver_id` (expect 0xd1/0xf1;
+     **anything else: stop and ask**), try plain `ti1273.bin` and the LE file under that name.
+   - Task 3: `hci_nokia` patches 0023 (firmware by chip version) and 0024 (LE states quirk),
+     `CONFIG_UHID=m`; LOCAL OneNAND becomes 0025.
+   - Tasks 4-5: bring-up, power/rfkill cycles, then every HCI profile (`host/bt-peer.py` on the
+     PC as peer, then the owner's devices). Task 6: this handoff and the Stage 2 plan.
+   - Firmware and BD addresses never in the repo or this file: logs stay in `build/hw/bt-*/`.
 2. Battery follow-ups, none blocking:
    - a charge to full (termination at 100 mA, ~1 h with the display off): **only when the owner
      asks**;
