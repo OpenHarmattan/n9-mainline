@@ -42,6 +42,29 @@ The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Ph
 
 ## Current state
 
+**2026-12-17 ~18:05 (no hardware): v16 built, the TWL5031 BCC driver (Task 3).**
+- Patches 0014 binding, 0015 `TWL5031_MODULE_BCC` (= the existing `TWL4030_MODULE_PRECHARGE`,
+  slave 0x4a base 0xaa), 0016 driver `twl5031_bcc`, 0017 N9 DT node; LOCAL OneNAND is now 0018.
+  `n9.config`: `CHARGER_TWL5031_BCC=y`, HDQ off (removes the dead `bq27000-battery`).
+- How it works: every 5 s it reads BCC_STS. With VBUS and a battery present and the gauge at
+  0-45 degC and <= 4.30 V, it sets CTRL2 `CHGMODE_SW|SW_USBCHRG_EN` and kicks CTRL1 bit 1.
+  Otherwise it opens the switch, and resumes 2 degC / 100 mV inside. Two STS misses in a row =
+  cable removed. Supply `twl5031-bcc-usb`: `online` and `current_max` (500000) report the
+  closed path.
+- Plan deviations (rulings in the ledger): **no USB PHY notifier** (mainline
+  `phy-twl4030-usb` never calls it), so it polls; no FSM charger detection (it would drive D+/D-
+  under our gadget link; NOLO already leaves CTRL2 = 0x03).
+- For Task 4: bq2415x reads CURRENT_MAX as mA (500/1800 thresholds), but the ABI is µA, so it
+  would take our 500000 as a dedicated charger. Fix bq2415x's units there.
+- Build clean, W=1 clean, `dt_binding_check` clean, `dtbs_check` nothing new, checkpatch only
+  the usual items. Images `build/zImage-n9-v16`, `-v16-rescue`; modules in `/srv/n9-rootfs`.
+- **Hardware check next:** boot v16 (`build/reference/wait-nolo.sh build/zImage-n9-v16`),
+  then `scripts/bcc-test.sh`. It reads only, except that it unbinds and rebinds the gauge.
+  Then the owner unplugs USB for ~15 s and replugs it, and `scripts/bcc-test.sh after` shows the
+  journal. Pass: probe closes the path (`online` 1, CTRL2 bit 1), charging continues past 60 s
+  (charger reg 0 STAT = 01), unbind opens it within 5 s with a warning, rebind closes it, and
+  unplug is noticed within 10 s.
+
 **2026-12-17 17:48-17:53 (hardware, v15 into Debian): the gauge works (Task 2 step 4 passed).**
 - The cold-flash loop is gone. The owner thinks the battery was too low: the boot ROM falls back to
   flashing mode (`0421:0106`) and never reaches NOLO. After a Harmattan charge, NOLO came up normally.
