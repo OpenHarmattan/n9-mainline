@@ -237,24 +237,26 @@ Code reading of v7.4-rc7 omapdrm against the reference port (`external/rm696_mai
 whose omapfb drives this panel), and the v8 log. Three suspects, all OMAP3 command-mode paths
 that upstream probably hasn't run lately (Droid 4, the main DSI CM user, is OMAP4):
 
-1. **The first frame's event is lost (a bug, fixed in patch 0008, upstream candidate).** On OMAP3,
+1. **The first frame's event is lost (bug confirmed from log + code; fix in patch 0008, upstream
+   candidate, untested on hardware).** The v8 WARN is `drm_atomic_helper.c:2758`,
+   `WARN_ON(new_crtc_state->event)` (checked). On OMAP3,
    `omap_atomic_commit_tail()` commits planes *before* the modeset enables (fc5cc9678e13, 2017,
    against sync losts). The CRTC isn't enabled yet at `omap_crtc_atomic_flush()`, so for a
    manually updated display no update starts and the event is never armed: that is the WARN in
    `drm_atomic_helper_commit_hw_done` (event not consumed) and then every `flip_done timed out`
    (10 s each). 0008 defers the flush + event to `omap_crtc_set_enabled()`. This explains the
    DRM-side timeouts, not necessarily the missing FRAMEDONE.
-2. **No NOP before each frame since `20207f78382`** (2026-08, "avoid sending bta sync all the time
+2. **Hypothesis: no NOP before each frame since `20207f78382`** (2026-08, "avoid sending bta sync all the time
    in writes", tested on video mode only). The update used to send DCS NOP + BTA on VC_CMD; now a
    BTA only. The old comment says updates stop working without something sent between frames.
-3. **No update window per frame.** omapfb's panel-dsi-cm sends DCS column/page address before
+3. **Hypothesis: no update window per frame.** omapfb's panel-dsi-cm sends DCS column/page address before
    every frame ("XXX no need to send this every frame, but dsi break if not done"); DRM
    panel-dsi-cm sends it once at enable.
 
 Patch **0010 (LOCAL, debug)**: `omapdrm.n9_cm_preframe` (sysfs, read at every update): 0 = BTA
 (mainline), bit 0 = NOP+BTA (pre-20207f78382), bit 1 = DCS window + BTA (omapfb), 3 = both.
 Config: `OMAP2_DSS_DEBUGFS`, `OMAP2_DSS_COLLECT_IRQ_STATS`, `DYNAMIC_DEBUG` (the v8 dump had no
-DSS registers). Ruled out for now: lane order (the reference port drives pixels with the same
+DSS registers). Set aside by reasoning, not measured (the debugfs dumps should confirm): lane order (the reference port drives pixels with the same
 `<2 3 4 5 0 1>`), clocks (pck 24.6 MHz × 1.5 → ~221 MHz DDR on 2 lanes, as the reference's
 221.76), and the GO bit (omapfb doesn't set it for manual updates either). Noticed in passing
 (upstream, harmless with `te_support = false`): `dsi.c` and `panel-dsi-cm.c` look up GPIO
