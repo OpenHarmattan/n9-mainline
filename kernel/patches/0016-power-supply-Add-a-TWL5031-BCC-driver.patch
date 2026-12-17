@@ -1,0 +1,381 @@
+From 6fec4e436d709ab6472787162f03ee1fd1cac3a8 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Thu, 17 Dec 2026 18:02:55 +0100
+Subject: [PATCH 16/18] power: supply: Add a TWL5031 BCC driver
+
+The TWL5031 battery charge control (BCC) block, used in the Nokia N9
+and N950, sits between VBUS and an external charger (a bq24153). It
+passes VBUS through while its software charge enable is set, and it has
+a watchdog: unless software kicks it every few seconds, it raises the
+charger's CD pin 10-20 s later and charging stops. In Nokia's kernel a
+closed user-space daemon kept it going; mainline has no driver, so
+these phones do not charge.
+
+Close the switch while VBUS and a battery are present and the battery's
+fuel gauge reports 0-45 degC and at most 4.30 V; open it otherwise, and
+keep it open until the readings are 2 degC and 100 mV back inside. Kick
+the watchdog every 5 s while the switch is closed. The TWL4030 USB PHY
+driver sends no VBUS events, so poll the BCC status register on the same
+5 s tick; two misses in a row count as a removal. The result is a USB
+power supply with CURRENT_MAX 500 mA while the switch is closed, for
+the charger driver to follow.
+
+Do not run the BCC's charger detection: it drives D+ and D- and would
+disturb a USB gadget link, and the charger driver sets the input limit
+anyway.
+
+Register layout from Nokia's twl5031-bcc.c (Harmattan, Linux 2.6.32);
+the watchdog behaviour is based on findings by Sebastian Matkovich
+(n950-maemo-leste).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ drivers/power/supply/Kconfig       |   9 +
+ drivers/power/supply/Makefile      |   1 +
+ drivers/power/supply/twl5031_bcc.c | 305 +++++++++++++++++++++++++++++
+ 3 files changed, 315 insertions(+)
+ create mode 100644 drivers/power/supply/twl5031_bcc.c
+
+diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
+index ee7dc5f2617..139193fdcae 100644
+--- a/drivers/power/supply/Kconfig
++++ b/drivers/power/supply/Kconfig
+@@ -546,6 +546,15 @@ config CHARGER_TWL4030
+ 	help
+ 	  Say Y here to enable support for TWL4030 Battery Charge Interface.
+ 
++config CHARGER_TWL5031_BCC
++	tristate "TWL5031 battery charge control (BCC) driver"
++	depends on TWL4030_CORE && OF
++	help
++	  Say Y here to enable the battery charge control block of the
++	  TWL5031, as used in the Nokia N9 and N950. It passes VBUS to an
++	  external charger, keeps its watchdog fed and stops charging when
++	  the battery's fuel gauge reports it outside safe limits.
++
+ config CHARGER_TWL6030
+ 	tristate "OMAP TWL6030 BCI charger driver"
+ 	depends on IIO && TWL4030_CORE
+diff --git a/drivers/power/supply/Makefile b/drivers/power/supply/Makefile
+index f3c0d1006c1..6db17673cf8 100644
+--- a/drivers/power/supply/Makefile
++++ b/drivers/power/supply/Makefile
+@@ -75,6 +75,7 @@ obj-$(CONFIG_CHARGER_CPCAP)	+= cpcap-charger.o
+ obj-$(CONFIG_CHARGER_ISP1704)	+= isp1704_charger.o
+ obj-$(CONFIG_CHARGER_MAX8903)	+= max8903_charger.o
+ obj-$(CONFIG_CHARGER_TWL4030)	+= twl4030_charger.o
++obj-$(CONFIG_CHARGER_TWL5031_BCC)	+= twl5031_bcc.o
+ obj-$(CONFIG_CHARGER_TWL6030)	+= twl6030_charger.o
+ obj-$(CONFIG_CHARGER_LP8727)	+= lp8727_charger.o
+ obj-$(CONFIG_CHARGER_LP8788)	+= lp8788-charger.o
+diff --git a/drivers/power/supply/twl5031_bcc.c b/drivers/power/supply/twl5031_bcc.c
+new file mode 100644
+index 00000000000..55367c46dfc
+--- /dev/null
++++ b/drivers/power/supply/twl5031_bcc.c
+@@ -0,0 +1,305 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * TWL5031 battery charge control (BCC)
++ *
++ * The BCC sits between VBUS and an external charger (a bq24153 on the
++ * Nokia N9 and N950) and passes VBUS through while its software charge
++ * enable is set. It also has a watchdog: without a kick for 10-20 s it
++ * raises the charger's CD pin and charging stops.
++ *
++ * This driver closes the switch while VBUS and a battery are present and
++ * the battery's fuel gauge reports a temperature and voltage inside safe
++ * limits, kicks the watchdog every 5 s while the switch is closed, and
++ * publishes the result as a USB power supply for the charger driver.
++ *
++ * Register layout from Nokia's twl5031-bcc.c (Harmattan, Linux 2.6.32); the
++ * watchdog behaviour is based on findings by Sebastian Matkovich
++ * (n950-maemo-leste).
++ */
++
++#include <asm/byteorder.h>
++#include <linux/bits.h>
++#include <linux/mfd/twl.h>
++#include <linux/module.h>
++#include <linux/mod_devicetable.h>
++#include <linux/platform_device.h>
++#include <linux/power_supply.h>
++#include <linux/property.h>
++#include <linux/workqueue.h>
++
++#define TWL5031_BCC_CTRL1		0x00
++#define TWL5031_BCC_WDT_KICK		BIT(1)	/* self-clearing */
++
++#define TWL5031_BCC_CTRL2		0x01
++#define TWL5031_BCC_CHGMODE_SW		BIT(0)
++#define TWL5031_BCC_SW_USBCHRG_EN	BIT(1)
++#define TWL5031_BCC_PATH_MASK		(TWL5031_BCC_CHGMODE_SW | \
++					 TWL5031_BCC_SW_USBCHRG_EN)
++
++#define TWL5031_BCC_STS			0x02
++#define TWL5031_BCC_USB_P_STS		BIT(2)
++#define TWL5031_BCC_BATTERY_STS		BIT(4)
++
++#define TWL5031_BCC_POLL_MS		5000
++#define TWL5031_BCC_USB_CURRENT_UA	500000
++
++/*
++ * Charge only between 0 and 45 degC (in 0.1 degC) and up to 4.30 V. Once
++ * outside, resume only 2 degC and 100 mV inside the limits.
++ */
++#define TWL5031_BCC_TEMP_MIN		0
++#define TWL5031_BCC_TEMP_MAX		450
++#define TWL5031_BCC_TEMP_HYST		20
++#define TWL5031_BCC_VOLTAGE_MAX_UV	4300000
++#define TWL5031_BCC_VOLTAGE_HYST_UV	100000
++
++struct twl5031_bcc {
++	struct device *dev;
++	struct power_supply *psy;
++	struct delayed_work work;
++	bool closed;
++	bool guard_tripped;
++	unsigned int vbus_misses;
++};
++
++static int twl5031_bcc_read(u8 reg, u8 *val)
++{
++	return twl_i2c_read_u8(TWL5031_MODULE_BCC, val, reg);
++}
++
++static int twl5031_bcc_write(u8 reg, u8 val)
++{
++	return twl_i2c_write_u8(TWL5031_MODULE_BCC, val, reg);
++}
++
++static void twl5031_bcc_trip(struct twl5031_bcc *bcc, const char *why, int err,
++			     int temp, int uv)
++{
++	if (bcc->guard_tripped)
++		return;
++
++	bcc->guard_tripped = true;
++	if (err)
++		dev_warn(bcc->dev, "charging stopped: %s (%d)\n", why, err);
++	else
++		dev_warn(bcc->dev,
++			 "charging stopped: %s (battery %d mV, %d.%d degC)\n",
++			 why, uv / 1000, temp / 10, abs(temp % 10));
++}
++
++/* Is the battery inside the charging limits? Any gauge failure means no. */
++static bool twl5031_bcc_guard_ok(struct twl5031_bcc *bcc)
++{
++	int temp_hyst = bcc->guard_tripped ? TWL5031_BCC_TEMP_HYST : 0;
++	int uv_hyst = bcc->guard_tripped ? TWL5031_BCC_VOLTAGE_HYST_UV : 0;
++	union power_supply_propval temp, volt;
++	struct power_supply *gauge;
++	int ret;
++
++	gauge = power_supply_get_by_reference(dev_fwnode(bcc->dev),
++					      "ti,fuel-gauge");
++	if (IS_ERR_OR_NULL(gauge)) {
++		twl5031_bcc_trip(bcc, "no fuel gauge",
++				 gauge ? PTR_ERR(gauge) : -ENODEV, 0, 0);
++		return false;
++	}
++
++	ret = power_supply_get_property(gauge, POWER_SUPPLY_PROP_TEMP, &temp);
++	if (!ret)
++		ret = power_supply_get_property(gauge,
++						POWER_SUPPLY_PROP_VOLTAGE_NOW,
++						&volt);
++	power_supply_put(gauge);
++	if (ret) {
++		twl5031_bcc_trip(bcc, "fuel gauge read failed", ret, 0, 0);
++		return false;
++	}
++
++	if (temp.intval < TWL5031_BCC_TEMP_MIN + temp_hyst ||
++	    temp.intval > TWL5031_BCC_TEMP_MAX - temp_hyst ||
++	    volt.intval > TWL5031_BCC_VOLTAGE_MAX_UV - uv_hyst) {
++		twl5031_bcc_trip(bcc, "battery outside limits", 0, temp.intval,
++				 volt.intval);
++		return false;
++	}
++
++	if (bcc->guard_tripped) {
++		bcc->guard_tripped = false;
++		dev_info(bcc->dev, "battery back inside limits (%d mV, %d.%d degC)\n",
++			 volt.intval / 1000, temp.intval / 10,
++			 abs(temp.intval % 10));
++	}
++
++	return true;
++}
++
++/* Close or open the VBUS-to-charger switch; kick the watchdog when closed. */
++static int twl5031_bcc_set_path(bool close)
++{
++	u8 ctrl, want;
++	int ret;
++
++	ret = twl5031_bcc_read(TWL5031_BCC_CTRL2, &ctrl);
++	if (ret)
++		return ret;
++
++	want = close ? ctrl | TWL5031_BCC_PATH_MASK :
++		       ctrl & ~TWL5031_BCC_SW_USBCHRG_EN;
++	if (want != ctrl) {
++		ret = twl5031_bcc_write(TWL5031_BCC_CTRL2, want);
++		if (ret)
++			return ret;
++	}
++
++	if (!close)
++		return 0;
++
++	ret = twl5031_bcc_read(TWL5031_BCC_CTRL1, &ctrl);
++	if (ret)
++		return ret;
++
++	return twl5031_bcc_write(TWL5031_BCC_CTRL1,
++				 ctrl | TWL5031_BCC_WDT_KICK);
++}
++
++static void twl5031_bcc_update(struct twl5031_bcc *bcc)
++{
++	bool vbus = false, close;
++	u8 sts;
++	int ret;
++
++	ret = twl5031_bcc_read(TWL5031_BCC_STS, &sts);
++	if (!ret && (sts & TWL5031_BCC_USB_P_STS) &&
++	    (sts & TWL5031_BCC_BATTERY_STS)) {
++		vbus = true;
++		bcc->vbus_misses = 0;
++	} else if (bcc->closed && ++bcc->vbus_misses < 2) {
++		/* A single miss is not a removal. */
++		vbus = true;
++	}
++
++	close = vbus && twl5031_bcc_guard_ok(bcc);
++
++	ret = twl5031_bcc_set_path(close);
++	if (ret) {
++		dev_err_ratelimited(bcc->dev, "BCC access failed: %d\n", ret);
++		close = false;
++	}
++
++	if (close != bcc->closed) {
++		WRITE_ONCE(bcc->closed, close);
++		dev_info(bcc->dev, "charge path %s\n", close ? "closed" : "open");
++		power_supply_changed(bcc->psy);
++	}
++}
++
++static void twl5031_bcc_work(struct work_struct *work)
++{
++	struct twl5031_bcc *bcc = container_of(to_delayed_work(work),
++					       struct twl5031_bcc, work);
++
++	twl5031_bcc_update(bcc);
++	queue_delayed_work(system_freezable_wq, &bcc->work,
++			   msecs_to_jiffies(TWL5031_BCC_POLL_MS));
++}
++
++static int twl5031_bcc_get_property(struct power_supply *psy,
++				    enum power_supply_property psp,
++				    union power_supply_propval *val)
++{
++	struct twl5031_bcc *bcc = power_supply_get_drvdata(psy);
++	bool closed = READ_ONCE(bcc->closed);
++
++	switch (psp) {
++	case POWER_SUPPLY_PROP_ONLINE:
++		val->intval = closed;
++		break;
++	case POWER_SUPPLY_PROP_CURRENT_MAX:
++		val->intval = closed ? TWL5031_BCC_USB_CURRENT_UA : 0;
++		break;
++	default:
++		return -EINVAL;
++	}
++
++	return 0;
++}
++
++static const enum power_supply_property twl5031_bcc_props[] = {
++	POWER_SUPPLY_PROP_ONLINE,
++	POWER_SUPPLY_PROP_CURRENT_MAX,
++};
++
++static const struct power_supply_desc twl5031_bcc_desc = {
++	.name		= "twl5031-bcc-usb",
++	.type		= POWER_SUPPLY_TYPE_USB,
++	.properties	= twl5031_bcc_props,
++	.num_properties	= ARRAY_SIZE(twl5031_bcc_props),
++	.get_property	= twl5031_bcc_get_property,
++};
++
++static void twl5031_bcc_stop(void *data)
++{
++	struct twl5031_bcc *bcc = data;
++
++	cancel_delayed_work_sync(&bcc->work);
++	twl5031_bcc_set_path(false);
++}
++
++static int twl5031_bcc_probe(struct platform_device *pdev)
++{
++	struct power_supply_config cfg = {};
++	struct device *dev = &pdev->dev;
++	struct power_supply *gauge;
++	struct twl5031_bcc *bcc;
++	int ret;
++
++	/* Never charge unguarded: wait for the fuel gauge. */
++	gauge = power_supply_get_by_reference(dev_fwnode(dev), "ti,fuel-gauge");
++	if (IS_ERR(gauge))
++		return dev_err_probe(dev, PTR_ERR(gauge), "no fuel gauge\n");
++	if (!gauge)
++		return dev_err_probe(dev, -EPROBE_DEFER,
++				     "waiting for the fuel gauge\n");
++	power_supply_put(gauge);
++
++	bcc = devm_kzalloc(dev, sizeof(*bcc), GFP_KERNEL);
++	if (!bcc)
++		return -ENOMEM;
++
++	bcc->dev = dev;
++	INIT_DELAYED_WORK(&bcc->work, twl5031_bcc_work);
++
++	cfg.fwnode = dev_fwnode(dev);
++	cfg.drv_data = bcc;
++	bcc->psy = devm_power_supply_register(dev, &twl5031_bcc_desc, &cfg);
++	if (IS_ERR(bcc->psy))
++		return dev_err_probe(dev, PTR_ERR(bcc->psy),
++				     "failed to register the power supply\n");
++
++	ret = devm_add_action_or_reset(dev, twl5031_bcc_stop, bcc);
++	if (ret)
++		return ret;
++
++	/* VBUS may already be present (booting from USB): check now. */
++	queue_delayed_work(system_freezable_wq, &bcc->work, 0);
++
++	return 0;
++}
++
++static const struct of_device_id twl5031_bcc_of_match[] = {
++	{ .compatible = "ti,twl5031-bcc" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, twl5031_bcc_of_match);
++
++static struct platform_driver twl5031_bcc_driver = {
++	.probe = twl5031_bcc_probe,
++	.driver = {
++		.name = "twl5031_bcc",
++		.of_match_table = twl5031_bcc_of_match,
++	},
++};
++module_platform_driver(twl5031_bcc_driver);
++
++MODULE_DESCRIPTION("TWL5031 battery charge control driver");
++MODULE_LICENSE("GPL");

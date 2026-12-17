@@ -1,0 +1,28 @@
+From e68909c20b0388cb87e09a399944d249420c2fcd Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Thu, 17 Dec 2026 18:02:55 +0100
+Subject: [PATCH 15/18] mfd: twl: Name the TWL5031 BCC module
+
+The TWL5031 has its battery charge control (BCC) block at the address
+where the TWL4030 has its PRECHARGE block (I2C address 0x4a, base 0xaa).
+Give it a name for drivers that access it.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ include/linux/mfd/twl.h | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/include/linux/mfd/twl.h b/include/linux/mfd/twl.h
+index 238d9dcefc3..acff94155bf 100644
+--- a/include/linux/mfd/twl.h
++++ b/include/linux/mfd/twl.h
+@@ -77,6 +77,9 @@ enum twl6030_module_ids {
+ /* Until the clients has been converted to use TWL_MODULE_LED */
+ #define TWL4030_MODULE_LED	TWL_MODULE_LED
+ 
++/* The TWL5031 has its battery charge control (BCC) where the TWL4030 has PRECHARGE */
++#define TWL5031_MODULE_BCC	TWL4030_MODULE_PRECHARGE
++
+ #define GPIO_INTR_OFFSET	0
+ #define KEYPAD_INTR_OFFSET	1
+ #define BCI_INTR_OFFSET		2

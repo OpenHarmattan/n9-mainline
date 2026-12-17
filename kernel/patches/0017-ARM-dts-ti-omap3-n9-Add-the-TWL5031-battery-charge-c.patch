@@ -1,0 +1,32 @@
+From 2834b5a51a3e9dc4236e9451f1051e7439220fe9 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Thu, 17 Dec 2026 18:02:55 +0100
+Subject: [PATCH 17/18] ARM: dts: ti: omap3-n9: Add the TWL5031 battery charge
+ control
+
+Add the TWL5031 BCC, which passes VBUS to the bq24153 charger, with the
+bq27521 fuel gauge that guards it.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ arch/arm/boot/dts/ti/omap/omap3-n9.dts | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/arch/arm/boot/dts/ti/omap/omap3-n9.dts b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+index 59038f21fcd..ce64aa59750 100644
+--- a/arch/arm/boot/dts/ti/omap/omap3-n9.dts
++++ b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+@@ -110,6 +110,13 @@ bq27521: fuel-gauge@55 {
+ 	};
+ };
+ 
++&twl {
++	twl_bcc: bcc {
++		compatible = "ti,twl5031-bcc";
++		ti,fuel-gauge = <&bq27521>;
++	};
++};
++
+ &i2c3 {
+ 	ak8975@f {
+ 		compatible = "asahi-kasei,ak8975";
