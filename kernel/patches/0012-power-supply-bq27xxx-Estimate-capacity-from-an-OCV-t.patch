@@ -1,0 +1,170 @@
+From ade5364fd4aa512338c91637aad3420b58918f20 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Thu, 17 Dec 2026 17:28:11 +0100
+Subject: [PATCH 12/14] power: supply: bq27xxx: Estimate capacity from an OCV
+ table
+
+Some gauges this driver supports, the bq27521 for one, have no
+state-of-charge register: they report voltage, current and temperature
+only, and the host keeps its own account of the charge. On the Nokia N9
+that host was a closed user-space daemon, so a mainline kernel reports
+no capacity at all.
+
+When such a gauge has a monitored battery that describes an OCV table,
+report POWER_SUPPLY_PROP_CAPACITY from it. The open-circuit voltage is
+the measured voltage less the drop over the battery's factory internal
+resistance at the measured current. The estimate is coarse, and only
+meant to stand in for the missing register.
+
+Gauges with a state-of-charge register, and batteries without an OCV
+table, are unchanged. Do not warn that data memory updates are not
+supported when the battery information is used only for the OCV table.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ drivers/power/supply/bq27xxx_battery.c | 90 +++++++++++++++++++++++++-
+ 1 file changed, 89 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/power/supply/bq27xxx_battery.c b/drivers/power/supply/bq27xxx_battery.c
+index b6110940f8a..a54731f777a 100644
+--- a/drivers/power/supply/bq27xxx_battery.c
++++ b/drivers/power/supply/bq27xxx_battery.c
+@@ -54,6 +54,7 @@
+ #include <linux/delay.h>
+ #include <linux/platform_device.h>
+ #include <linux/power_supply.h>
++#include <linux/property.h>
+ #include <linux/slab.h>
+ #include <linux/of.h>
+ 
+@@ -1526,6 +1527,22 @@ static void bq27xxx_battery_set_config(struct bq27xxx_device_info *di,
+ 	/* assume bq27xxx_battery_update() is called hereafter */
+ }
+ 
++/*
++ * Gauges without a state-of-charge register report a capacity estimated
++ * from the open-circuit voltage, when the monitored battery has an OCV table.
++ */
++static bool bq27xxx_battery_soc_from_ocv(struct bq27xxx_device_info *di)
++{
++	struct power_supply_battery_info *info;
++
++	if (di->regs[BQ27XXX_REG_SOC] != INVALID_REG_ADDR || !di->bat)
++		return false;
++
++	info = di->bat->battery_info;
++
++	return info && info->ocv_table_size[0] > 0;
++}
++
+ static void bq27xxx_battery_settings(struct bq27xxx_device_info *di)
+ {
+ 	struct power_supply_battery_info *info;
+@@ -1535,7 +1552,9 @@ static void bq27xxx_battery_settings(struct bq27xxx_device_info *di)
+ 		return;
+ 
+ 	if (!di->dm_regs) {
+-		dev_warn(di->dev, "data memory update not supported for chip\n");
++		/* An OCV table alone is used by the driver, not the gauge */
++		if (!bq27xxx_battery_soc_from_ocv(di))
++			dev_warn(di->dev, "data memory update not supported for chip\n");
+ 		return;
+ 	}
+ 
+@@ -1578,6 +1597,38 @@ static void bq27xxx_battery_settings(struct bq27xxx_device_info *di)
+ 		bq27xxx_battery_set_config(di, info);
+ }
+ 
++/*
++ * Estimate the State-of-Charge from the OCV table: the open-circuit voltage
++ * is the terminal voltage less the drop over the internal resistance.
++ * Return < 0 if something fails.
++ */
++static int bq27xxx_battery_read_soc_ocv(struct bq27xxx_device_info *di)
++{
++	struct power_supply_battery_info *info = di->bat->battery_info;
++	int volt, curr, ocv, soc;
++	s64 drop = 0;
++
++	volt = bq27xxx_read(di, BQ27XXX_REG_VOLT, false);
++	if (volt < 0)
++		return volt;
++
++	curr = bq27xxx_read(di, BQ27XXX_REG_AI, false);
++	if (curr < 0)
++		return curr;
++
++	/* Signed current in mA, positive while charging */
++	if (info->factory_internal_resistance_uohm > 0)
++		drop = div_s64((s64)(s16)curr * 1000 *
++			       info->factory_internal_resistance_uohm, 1000000);
++
++	ocv = volt * 1000 - (int)drop;
++	soc = power_supply_batinfo_ocv2cap(info, ocv, 25);
++	if (soc < 0)
++		return soc;
++
++	return clamp(soc, 0, 100);
++}
++
+ /*
+  * Return the battery State-of-Charge
+  * Or < 0 if something fails.
+@@ -1586,6 +1637,9 @@ static int bq27xxx_battery_read_soc(struct bq27xxx_device_info *di)
+ {
+ 	int soc;
+ 
++	if (bq27xxx_battery_soc_from_ocv(di))
++		return bq27xxx_battery_read_soc_ocv(di);
++
+ 	if (di->opts & BQ27XXX_O_SOC_SI)
+ 		soc = bq27xxx_read(di, BQ27XXX_REG_SOC, true);
+ 	else
+@@ -2237,6 +2291,25 @@ static void bq27xxx_external_power_changed(struct power_supply *psy)
+ 	mod_delayed_work(system_percpu_wq, &di->work, HZ / 2);
+ }
+ 
++/* Whether the monitored battery, if any, describes an OCV table */
++static bool bq27xxx_battery_has_ocv_table(struct bq27xxx_device_info *di)
++{
++	struct fwnode_handle *battery;
++	bool ret;
++
++	if (di->regs[BQ27XXX_REG_SOC] != INVALID_REG_ADDR)
++		return false;
++
++	battery = fwnode_find_reference(dev_fwnode(di->dev), "monitored-battery", 0);
++	if (IS_ERR(battery))
++		return false;
++
++	ret = fwnode_property_present(battery, "ocv-capacity-table-0");
++	fwnode_handle_put(battery);
++
++	return ret;
++}
++
+ int bq27xxx_battery_setup(struct bq27xxx_device_info *di)
+ {
+ 	struct power_supply_desc *psy_desc;
+@@ -2264,6 +2337,21 @@ int bq27xxx_battery_setup(struct bq27xxx_device_info *di)
+ 	psy_desc->type = POWER_SUPPLY_TYPE_BATTERY;
+ 	psy_desc->properties = bq27xxx_chip_data[di->chip].props;
+ 	psy_desc->num_properties = bq27xxx_chip_data[di->chip].props_size;
++
++	/* Room for the capacity estimated from a monitored battery's OCV table */
++	if (bq27xxx_battery_has_ocv_table(di)) {
++		size_t n = psy_desc->num_properties;
++		enum power_supply_property *props;
++
++		props = devm_kcalloc(di->dev, n + 1, sizeof(*props), GFP_KERNEL);
++		if (!props)
++			return -ENOMEM;
++
++		memcpy(props, psy_desc->properties, n * sizeof(*props));
++		props[n] = POWER_SUPPLY_PROP_CAPACITY;
++		psy_desc->properties = props;
++		psy_desc->num_properties = n + 1;
++	}
+ 	psy_desc->get_property = bq27xxx_battery_get_property;
+ 	psy_desc->external_power_changed = bq27xxx_external_power_changed;
+ 

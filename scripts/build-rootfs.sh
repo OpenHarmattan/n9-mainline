@@ -25,7 +25,7 @@ in_root_container() {
 if [ "$STEP" = inner-build ]; then
     mkdir -p build/rootfs
     mmdebstrap --arch=armhf --variant=minbase --mode=root --format=tar \
-        --include=systemd-sysv,udev,dbus,systemd-timesyncd,openssh-server,busybox,kmod,iproute2,iputils-ping,netbase,ca-certificates,procps,less,nano,psmisc,util-linux \
+        --include=systemd-sysv,udev,dbus,systemd-timesyncd,openssh-server,busybox,kmod,iproute2,iputils-ping,netbase,ca-certificates,procps,less,nano,psmisc,util-linux,i2c-tools \
         --customize-hook='/work/scripts/build-rootfs.sh inner-customize "$1"' \
         trixie "$TAR.tmp" \
         "deb http://deb.debian.org/debian trixie main" \

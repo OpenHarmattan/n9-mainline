@@ -1,0 +1,68 @@
+From 24890c4a7c9ccba2eeb068300edd263981da76e0 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Thu, 17 Dec 2026 17:28:11 +0100
+Subject: [PATCH 13/14] ARM: dts: ti: omap3-n9: Add the battery fuel gauge
+
+The N9 has a bq27521 fuel gauge on the second I2C bus at 0x55. Add it,
+with its BV-5JW battery (1450 mAh, 4.2 V Li-ion). The bq27521 has no
+state-of-charge register, so give the battery a generic 4.2 V Li-ion
+OCV table, from which the driver estimates the capacity.
+
+The gauge address is based on findings by Sebastian Matkovich
+(n950-maemo-leste).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ arch/arm/boot/dts/ti/omap/omap3-n9.dts | 32 ++++++++++++++++++++++++++
+ 1 file changed, 32 insertions(+)
+
+diff --git a/arch/arm/boot/dts/ti/omap/omap3-n9.dts b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+index b986a750058..59038f21fcd 100644
+--- a/arch/arm/boot/dts/ti/omap/omap3-n9.dts
++++ b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+@@ -27,6 +27,32 @@ ramoops@8f000000 {
+ 		};
+ 	};
+ 
++	/*
++	 * BV-5JW, 1450 mAh. Generic 4.2 V Li-ion OCV table: the cell's own
++	 * table is not public.
++	 */
++	battery: battery {
++		compatible = "simple-battery";
++		device-chemistry = "lithium-ion";
++		charge-full-design-microamp-hours = <1450000>;
++		voltage-max-design-microvolt = <4200000>;
++		factory-internal-resistance-micro-ohms = <200000>;
++		operating-range-celsius = <0 45>;
++
++		ocv-capacity-celsius = <25>;
++		ocv-capacity-table-0 =
++			<4186000 100>, <4126000 95>, <4078000 90>,
++			<4036000 85>, <3997000 80>, <3962000 75>,
++			<3932000 70>, <3904000 65>, <3874000 60>,
++			<3839000 55>, <3809000 50>, <3792000 45>,
++			<3780000 40>, <3772000 35>, <3764000 30>,
++			<3752000 25>, <3731000 20>, <3704000 16>,
++			<3677000 13>, <3670000 11>, <3668000 10>,
++			<3666000 9>, <3662000 8>, <3658000 7>, <3648000 6>,
++			<3624000 5>, <3580000 4>, <3518000 3>, <3434000 2>,
++			<3310000 1>, <3000000 0>;
++	};
++
+ 	/* RNG not directly accessible on the N9 (HS), see omap3-rom-rng instead */
+ 	rom_rng: rng {
+ 		compatible = "nokia,n900-rom-rng";
+@@ -76,6 +102,12 @@ smia_1_1: endpoint {
+ 			};
+ 		};
+ 	};
++
++	bq27521: fuel-gauge@55 {
++		compatible = "ti,bq27521";
++		reg = <0x55>;
++		monitored-battery = <&battery>;
++	};
+ };
+ 
+ &i2c3 {
