@@ -1,6 +1,6 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-17 (evening, after the v13 boot). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
+Last updated: 2026-12-17 (evening, v14 built: display built in, not yet booted). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
 for the full findings, hardware table, risks and sources.
 
 ## Goal
@@ -32,11 +32,24 @@ Nokia N9 (RM-696, TI OMAP3630 HS, 1 GB RAM, stock MeeGo Harmattan PR1.3 on 2.6.3
 | 2026-12-16 | Watchdogs in Debian: `n9-watchdog@watchdog{0,1}` units running Debian's busybox `watchdog`; the initramfs feeders stop (magic close) just before `switch_root`. systemd's `RuntimeWatchdogSec` handles only one device; revisit later. | Claude, Phase 1b |
 | 2026-12-16 | `MTD_BLOCK` off: omap2plus builds it in, and only NOLO/CAL are read-only in the DT. | Claude, Phase 1b |
 | 2026-12-16 | **Accelerometer deferred to a much later phase, on another N9.** The accelerometer on this unit is broken (owner), so the `WhoAmI mismatch (0x3b)` below can't be judged here. Don't spend time on it with this phone. | user |
+| 2026-12-17 | **The 1 h Debian uptime test waits for the owner's go-ahead**, even once the display blanks itself. Don't run it until asked. | user |
+| 2026-12-17 | omapdrm + panel-dsi-cm **built in** (v14), `modprobe.blacklist=omapdrm` dropped: every boot replaces NOLO's disclaimer early, the rescue initramfs needs no modules, and installed modules can't fall out of step. | Claude, user approved |
 | 2026-12-16 | MUSB gadget-only (`USB_MUSB_GADGET`) for now, like the reference. Dual-role was never tested with a bare `-b` boot, so it is not known to be broken; revisit when USB host mode matters. | Claude |
 
 The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Phase 1a (the mainline kernel and rescue initramfs) passed its hardware exit checks on 2026-12-16. MyDocs (eMMC p1) was omitted from the backup at the owner's direction.
 
 ## Current state
+
+**2026-12-17 ~16:20 (no hardware): v14 built, display built in** (`build/zImage-n9-v14`,
+`build/zImage-n9-v14-rescue`; patches unchanged since v13). `n9.config`: `DRM`, `DRM_OMAP`,
+`DRM_PANEL_DSI_CM` = y, `modprobe.blacklist=omapdrm` removed from `CONFIG_CMDLINE`. The DSI
+encoder defers until the panel driver binds (`omapdss_device_init_output()` →
+`drm_of_find_panel_or_bridge()`); built in, the deferred-probe retry at `late_initcall` should
+bind it with no kick (unverified). `/srv/n9-rootfs` now holds v14's modules (new
+`scripts/build-rootfs.sh modules`: replaces only the modules; omapdrm/panel-dsi-cm are in
+`modules.builtin`). `scripts/display-test.sh` now checks a built-in display instead of loading
+it. The risk is v6's failure mode (a hang in the boot path, watchdog reset, no log): the
+timeouts behind it are fixed, but boot the **rescue** image first.
 
 **2026-12-17 ~16:12 (hardware, v13-rescue): the bottom rows are black. The display is
 complete for portrait use.** Load clean (`panel revision fe.91.96`, 0 WARNs, 0 vblank/Framedone
@@ -110,9 +123,8 @@ the 10 extra rows switched off. Still modular and blacklisted at boot
 (`modprobe.blacklist=omapdrm`), loaded by hand on the rescue image. Open: load it at every
 boot, rotation, TE. History: [display status](#phase-2-display-panel-answers-frame-updates-fail-2026-12-16)
 and the 2026-12-17 sections below it.
-The last image that reached Debian is v5. **`/srv/n9-rootfs` still holds v9's modules**; v10–v13
-changed omapdrm and panel-dsi-cm, so reinstall `build/modules` (privileged `n9-build` container,
-as `build-rootfs.sh install` does) before booting v13 into Debian.
+The last image that reached Debian is v5. `/srv/n9-rootfs` holds v14's modules (2026-12-17); after
+each kernel rebuild run `scripts/build-rootfs.sh modules` before a Debian boot.
 
 **Phase 1b is done: Debian 13 armhf runs on the N9 over NFS (milestone 1 reached).**
 `build/zImage-n9-v4` booted at 22:31 with a power cycle, mounted `192.168.2.14:/srv/n9-rootfs` at 6 s,
@@ -445,14 +457,19 @@ fix the vblank wait, and blank + poweroff.
 
 ### Next steps
 
-1. **Display (v13: no vblank WARN, unblank works, colours right, the extra rows black).** Next:
-   make the display built in / not blacklisted so every boot blanks the NOLO disclaimer
-   (burn-in); reinstall `build/modules` into
-   `/srv/n9-rootfs` before a Debian boot. Later: landscape rotation, TE.
-   `scripts/display-test.sh` runs the v12 checks (vblank WARNs, console speed, colour bars,
-   blank/unblank/blank) for later sessions.
-2. The deferred 1 h Debian uptime test, once the screen can be blanked (loop in the
-   [workflow](#hardware-workflow-that-works) section).
+1. **Display built in (v14, built, not booted).** Hardware session:
+   1. boot `build/zImage-n9-v14-rescue` (`scripts/boot.sh`, owner power cycle). Pass: USB
+      `1d6b:0104` and SSH come up, the disclaimer is replaced by the console within a few
+      seconds of the kernel start (owner watches), `dmesg` shows `panel revision fe.91.96`, no
+      WARN, no vblank/Framedone timeout, `4804fc00.encoder` not in `devices_deferred`. Then
+      `scripts/display-test.sh --keep` (or `consoleblank=60` blanks it after a minute).
+   2. if that holds, boot `build/zImage-n9-v14` into Debian (NFS root): `running`, 0 failed
+      units, console on the panel, blanked after 60 s. `systemctl poweroff` at the end.
+   If v14-rescue hangs (no USB within ~60 s), fall back to v13-rescue and use `build/hw/chain.sh`
+   to read pstore from the 6.18 reference.
+   Later: landscape rotation, TE.
+2. The deferred 1 h Debian uptime test: **only when the owner asks** (decision 2026-12-17; loop
+   in the [workflow](#hardware-workflow-that-works) section).
 3. **Phase 2** (see the outline below). Natural first items: the BT firmware (`ti1273.bin` from the harvest), the
    display (panel-dsi-cm `nokia,pyrenees`) and battery/charging
    (bq24153/bq27200), since charging gates flashing anything (safety rule 2).

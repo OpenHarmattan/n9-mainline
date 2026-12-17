@@ -1,11 +1,13 @@
 #!/bin/sh
 # Phase 1b: build the Debian 13 (trixie) armhf rootfs and install it as the N9's NFS root.
-# Run on the host as the normal user: scripts/build-rootfs.sh [build|install|all]  (default all)
+# Run on the host as the normal user: scripts/build-rootfs.sh [build|install|modules|all]  (default all)
 #   build    mmdebstrap -> build/rootfs/trixie-armhf.tar (root-owned files, so this runs in a
 #            privileged root container; the host's qemu binfmt (flag F) runs the armhf hooks)
 #   install  unpack the tarball into $NFSROOT (default /srv/n9-rootfs) and copy the kernel
 #            modules from build/modules. $NFSROOT must exist and be empty, unless FORCE=1,
 #            which wipes it first (any changes made on the phone are lost).
+#   modules  replace only the kernel modules in $NFSROOT with build/modules (after a kernel
+#            rebuild; keeps everything else in the NFS root).
 # The host side of NFS (directory, export, nfs-server) is host/n9-nfs-setup.sh, run with sudo.
 set -eu
 cd "$(dirname "$0")/.."
@@ -49,6 +51,19 @@ if [ "$STEP" = inner-customize ]; then
     exit 0
 fi
 
+if [ "$STEP" = inner-modules ]; then
+    [ -x /target/sbin/init ] || { echo "$NFSROOT holds no rootfs (run install first)" >&2; exit 1; }
+    for d in build/modules/lib/modules/*/; do
+        rel=$(basename "$d")
+        rm -rf "/target/usr/lib/modules/$rel"
+        mkdir -p /target/usr/lib/modules
+        cp -a "$d" "/target/usr/lib/modules/$rel"
+        chown -R root:root "/target/usr/lib/modules/$rel"
+        echo "modules: $rel ($(find "/target/usr/lib/modules/$rel" -name '*.ko*' | wc -l) modules)"
+    done
+    exit 0
+fi
+
 if [ "$STEP" = inner-install ]; then
     if [ -n "$(ls -A /target)" ]; then
         [ "${FORCE:-0}" = 1 ] || { echo "$NFSROOT is not empty (FORCE=1 wipes it)" >&2; exit 1; }
@@ -73,5 +88,7 @@ build)   mkdir -p build/rootfs; in_root_container n9-build scripts/build-rootfs.
 install) [ -d "$NFSROOT" ] || { echo "$NFSROOT missing: run sudo host/n9-nfs-setup.sh" >&2; exit 1; }
          in_root_container -v "$NFSROOT:/target" n9-build env FORCE="${FORCE:-0}" NFSROOT="$NFSROOT" scripts/build-rootfs.sh inner-install ;;
 all)     "$0" build && "$0" install ;;
-*)       echo "usage: $0 [build|install|all]" >&2; exit 1 ;;
+modules) [ -d build/modules/lib/modules ] || { echo "no build/modules (run scripts/dev.sh scripts/build-kernel.sh)" >&2; exit 1; }
+         in_root_container -v "$NFSROOT:/target" n9-build env NFSROOT="$NFSROOT" scripts/build-rootfs.sh inner-modules ;;
+*)       echo "usage: $0 [build|install|modules|all]" >&2; exit 1 ;;
 esac
