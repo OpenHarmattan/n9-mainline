@@ -64,6 +64,24 @@ ROM RNG); 0005-0011 display; 0012-0013 gauge; 0014-0017 TWL5031 BCC; 0018-0022 b
 DT; **0023 LOCAL** (whole-chip OneNAND read-only, never upstream, always last). None sent
 upstream yet: the owner adds `Signed-off-by` first.
 
+**2026-12-17 22:16-22:23 (hardware, v17 into Debian): Bluetooth baseline (BT plan Task 2).**
+- Log `build/hw/bt-20261217-2215/` (gitignored: holds the BD address). About 7 min on v17,
+  `systemctl poweroff` at 22:23.
+- Live NFS root updated in place (Task 1's packages via apt, user `n9`, `/etc/locale.conf`,
+  WirePlumber no-seat conf, linger): `systemctl --user is-active pipewire wireplumber` as `n9`
+  = active, active. The `/etc/default/locale` pam_env warning is gone (only before the update).
+- **Chip: `Negotiation received: baud=417:clk=38400:manu=49:vers=209` = ver_id 0xd1** (the LE
+  part, as the reference port's N9). On 7.4 `hci_nokia` is its own module: reload with
+  `modprobe -r hci_nokia; modprobe hci_nokia dyndbg=+p` (`hci_uart` alone is "in use").
+- Plain `nokia/ti1273.bin`: download completes, then `Opcode 0x0c03 failed: -110` (HCI Reset
+  never answered). LE file under the plain name: reset answers, then
+  `unexpected cc 0x201c length: 5 < 9` / `Opcode 0x201c failed: -38` (LE Read Supported States
+  short). Both as the reference port found: Task 3's two patches are needed.
+- **`/proc/tty/driver/serial` does not exist on v17** (ENOENT), so `bt-test.sh snap` has no
+  fe/pe/oe line yet; to check at the start of Task 4 (`/proc/tty/drivers`), then fix the snap.
+- Earlier rootfs tarballs packed every file as root:root (fixed in `build-rootfs.sh`); the live
+  root keeps those flattened owners until the next `FORCE=1` install.
+
 **2026-12-17 21:01-21:09 (hardware, v17 into Debian): USB charging works (Task 4 passed).**
 - Log `build/hw/charge-test-20261217-2102/`. `bq24153-0` "Charging", mode `auto (host)`;
   battery +355..366 mA for 5 min, 4.019 -> 4.104 V, 28.1 -> 30.5 degC. Registers steady:
