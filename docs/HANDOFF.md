@@ -61,6 +61,13 @@ The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Ph
   (`0421:0106`); 0xFFFF caught it 29 times, sent only the "OMAP memory boot" message (no
   writes), NOLO (`0421:0105`) never appeared. Cause unknown (the owner is looking at it); log
   `build/hw/v15-boot-*.log`.
+- **Second try (17:36-17:38) the same:** 19 cold-flash catches, once `usb_set_altinterface
+  failed: Numerical result out of range`, no NOLO. Waiter stopped at 17:38; the phone was still
+  showing `0421:0106` on USB. **Start of next session:** the owner gets the phone back to a
+  normal state (fully off, Harmattan boots); then try the waiter started only *after* the phone
+  is fully off, plugged in once. Untested idea: 0xFFFF answering the ROM on every power-up may
+  keep it looping; if so, stop the waiter and see whether the phone reaches NOLO/Harmattan alone.
+  Last Harmattan charge: just before 17:31.
 
 **2026-12-17 ~17:10–17:40: landscape console, then battery/charging designed.**
 - v14-rescue booted 17:15 (~65 s on v14, powered off 17:16:53 with `poweroff -f`).
@@ -548,6 +555,9 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 ### Phone
 
+- At the end of the 2026-12-17 evening battery session (17:38): **not booted into our kernel**;
+  stuck cycling in boot-ROM cold-flash mode (`0421:0106`) with no NOLO, see Current state.
+  Owner to recover it. Charged in Harmattan just before 17:31.
 - At the end of the 2026-12-17 landscape session (17:16:53): **powered off** (`poweroff -f`
   from v14-rescue; ~65 s on v14). Since the last Harmattan charge (before ~16:29): ~4.5 min on
   v14. Charge in Harmattan before the Task 1 session.
