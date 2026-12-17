@@ -1,6 +1,6 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-17 (evening, v15 on hardware: the battery gauge reports; next is Task 3, the BCC driver). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
+Last updated: 2026-12-17 (~18:10: v16 = TWL5031 BCC built, its hardware check is the first job of the next session). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
 for the full findings, hardware table, risks and sources.
 
 ## Goal
@@ -582,10 +582,16 @@ fix the vblank wait, and blank + poweroff.
 ### Next steps
 
 1. **Battery and charging: follow the plan**
-   (`docs/superpowers/plans/2026-12-17-n9-battery-charging.md`). Tasks 1+2 done on hardware
-   (v15, landscape console confirmed); next is v16 = TWL5031 BCC
-   driver, v17 = bq24153 at our limits. Charge the
-   phone in Harmattan before the session.
+   (`docs/superpowers/plans/2026-12-17-n9-battery-charging.md`, ledger
+   `.superpowers/sdd/2026-12-17-n9-battery-charging/progress.md`). Tasks 1-2 done on hardware
+   (v15). Task 3 code done (v16). **Start of next session: v16 hardware check**, owner present:
+   - Charge in Harmattan first: a flat battery keeps the boot ROM in `0421:0106` and NOLO never
+     comes up.
+   - `build/reference/wait-nolo.sh build/zImage-n9-v16`, owner powers off and replugs USB.
+   - `scripts/bcc-test.sh` (~2 min), then the owner unplugs ~15 s and replugs,
+     `scripts/bcc-test.sh after`. Power off. Pass criteria: Current state, v16 entry.
+   - If it passes, ledger `Task 3: complete`, then Task 4 (bq24153 at our limits, v17, includes
+     fixing bq2415x's mA/µA CURRENT_MAX units).
 2. **Bluetooth** after charging (`nokia/ti1273.bin` from the harvest, `hci_nokia`): its own
    design and plan.
 3. Display extras, none blocking: TE (deferred by the owner), ULPS/low-power (with suspend),
