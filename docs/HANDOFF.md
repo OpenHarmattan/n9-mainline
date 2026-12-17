@@ -1,6 +1,6 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-17. Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
+Last updated: 2026-12-17 (afternoon). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
 for the full findings, hardware table, risks and sources.
 
 ## Goal
@@ -38,8 +38,13 @@ The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Ph
 
 ## Current state
 
-Last session: 2026-12-17 morning, off the phone (source analysis, v9 built, unbooted). Before
+Last session: 2026-12-17 15:20–15:30, v9-rescue on the phone (display test, all switch values
+fail). Before that: 2026-12-17 morning, off the phone (source analysis, v9 built). Before
 that: 2026-12-16, ended 23:16. Git repo, branch `main`.
+
+**2026-12-17 afternoon (hardware):** v9 booted; FRAMEDONE still never arrives with any
+`n9_cm_preframe` value (0–3), so suspects 2 and 3 are ruled out. The transfer is stuck between
+DISPC and the DSI video port. See [v9 results](#2026-12-17-v9-on-hardware-all-preframe-values-fail).
 
 **2026-12-17 (no hardware):** three causes for the FRAMEDONE timeouts found in the source, a fix
 for the first and run-time switches for the other two in **v9** (`build/zImage-n9-v9`,
@@ -272,13 +277,56 @@ blanks and powers off. Results go to `build/hw/display-<time>/`. If FRAMEDONE st
 with any switch value, read `omapdss-*.txt`: DISPC_IRQSTATUS / DSI_IRQSTATUS / DSI_VC_CTRL(0),
 and the DSI PLL/HS clock lines.
 
+#### 2026-12-17: v9 on hardware, all preframe values fail
+
+15:24, `build/zImage-n9-v9-rescue`, steps of `display-test.sh` run by hand over SSH (its `read`
+prompts don't work from Claude's shell). Logs: `build/hw/display-20261217-152453/`
+(`netconsole.log` is the full kernel log; `omapdss-3-pre{1,2,3}.txt` are register dumps).
+
+- **No FRAMEDONE with `n9_cm_preframe` 0, 1, 2 or 3** (106 timeouts in all). Suspects 2 and 3
+  are ruled out. Screen: a short flash of stripes/garbage at panel enable (most likely the panel's
+  uninitialised GRAM, not our pixels), then black; nothing visibly changed in the preframe phases
+  (owner, not sure). The notification LED blinked.
+- **The transfer is stuck in hardware, and nothing reports an error:** `DSI_VC_TE(0)` =
+  `8012c56b` (TE_START still set; TE_SIZE 0x12c56b = 1229760 bytes + 427 DCS bytes, i.e.
+  2 lines per packet, as programmed), `DISPC_CONTROL` = `00018b09` (LCDENABLE still 1 in stall
+  mode: DISPC never finished its frame), DSI IRQ stats: VC0 0 interrupts, no HS_TX_TIMEOUT,
+  FIFO, sync-lost or CIO errors; VC1 (LP commands) works. So pixels most likely never move from
+  DISPC into the DSI video port, and once wedged every later update fails.
+- **Clocks were measured, and they match the reference:** DISPC fclk/lck 147.84 MHz,
+  **pck 49.28 MHz** (div 3; the earlier "24.6 MHz" was the panel mode clock, not pck; the
+  reference also ran 49.28 MHz before it moved to 36.96 MHz for Xv), DDR 221.76 MHz, TxByteClkHS
+  55.44 MHz, LP 9.24 MHz. Other registers: `DSI_CTRL` 0108609f, `DSI_VC_CTRL(0)` 20810383,
+  `DISPC_CONFIG` 00010204, `DISPC_DIVISOR` 00010003, `DSS_CONTROL` 0000001b.
+- **Side effect of 0008 (needs fixing before upstream):** the first frame now starts at CRTC
+  enable (28.41 s), *before* the panel driver has initialised the panel (revision read 28.85 s);
+  afterwards `Failed to set dsi_if_enable to 0`. Not the root cause (v8, without 0008, failed
+  the same way), but the first update must wait for the bridge/panel enable.
+- **Crash:** reading omapdss debugfs (`dsi1_clks`, `dsi_dump_dsi_clocks` → `dsi_runtime_get`)
+  after `fb0/blank` = 4 took a data abort in `_wait_softreset_complete` (DSI hwmod enable) and
+  reset the phone (it came up as `0421:0106`, then powered off). The blank itself hung > 30 s,
+  so whether the panel really went dark is unconfirmed. Don't dump debugfs after blanking.
+- `boot.sh` bug: started while Harmattan was up in mass-storage mode (`0421:0518`), 0xFFFF tried
+  `/dev/sda` (permission denied, nothing written), exited 0, and the script printed "Booted".
+  Power the phone off before starting the waiter; `boot.sh` should check the exit/USB state.
+
+**Next (off the phone):** compare register by register how omapfb (reference port, works with
+this panel) and omapdrm program the DISPC → DSI video-port path for command mode: `DSI_CTRL`
+(VP polarities, data width, line buffer, VP_CLK_RATIO), `DSI_VC_CTRL(0)`, `DISPC_CONFIG`/
+`CONTROL` stall mode and the GO/enable order, `DISPC_SIZE_LCD`, `DSI_TIMING*`. A dump from a
+working system would settle it: stock Harmattan via `/dev/mem` (needs root with CAP_SYS_RAWIO,
+which `devel-su` may lack) or the 6.18 reference kernel's omapfb (RAM boot it, dump
+`/sys/kernel/debug/omapdss`).
+
 - Not done yet: the 10 hidden rows (the reference uses DCS partial mode; check whether rows
   854–863 show), TE, rotation to landscape, backlight/brightness behaviour, and the
   reference's ULPS, L3-hold and low-power-mode handling.
 
 ### Next steps
 
-1. **Display: run `scripts/display-test.sh` on v9-rescue** (see the
+1. **Display:** v9 ran 2026-12-17 and all preframe values fail; next is the omapfb vs omapdrm
+   register comparison (see [v9 results](#2026-12-17-v9-on-hardware-all-preframe-values-fail)).
+   Earlier plan, done: run `scripts/display-test.sh` on v9-rescue (see the
    [2026-12-17 findings](#2026-12-17-findings-off-the-phone)); then make the winning
    `n9_cm_preframe` behaviour a proper patch, and drop 0010. Until then
    every mainline boot keeps NOLO's static "device modified" disclaimer on the OLED (burn-in
@@ -303,7 +351,9 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 ### Phone
 
-- At the end of the last session (23:15): **powered off** (from the v8 rescue system with
+- At the end of the 2026-12-17 session (~15:30): **powered off** (after a kernel crash reset;
+  charged in Harmattan before it, ~10 min on v9 since).
+- At the end of the 2026-12-16 session (23:15): powered off (from the v8 rescue system with
   `poweroff -f`). Since the ~22:25 charge in Harmattan: ~45 min on our kernels (which don't
   charge) and a few minutes in Harmattan. Charge in Harmattan before long sessions.
 - **OLED burn-in concern (owner, 2026-12-16):** with no display driver the panel is not
