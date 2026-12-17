@@ -1,6 +1,6 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-17 (~18:10: v16 = TWL5031 BCC built, its hardware check is the first job of the next session). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
+Last updated: 2026-12-17 (~20:55: v16 BCC passed on hardware; charging itself needs Task 4, the bq24153 is in Hi-Z). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
 for the full findings, hardware table, risks and sources.
 
 ## Goal
@@ -41,6 +41,23 @@ Nokia N9 (RM-696, TI OMAP3630 HS, 1 GB RAM, stock MeeGo Harmattan PR1.3 on 2.6.3
 The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Phase 1a (the mainline kernel and rescue initramfs) passed its hardware exit checks on 2026-12-16. MyDocs (eMMC p1) was omitted from the backup at the owner's direction.
 
 ## Current state
+
+**2026-12-17 20:46-20:51 (hardware, v16 into Debian): the BCC driver works; the phone does not charge yet.**
+- Log `build/hw/bcc-test-20261217-2047/`. About 5 min on v16; `systemctl poweroff` at 20:51:38,
+  battery 55 %.
+- Passed: probe with the cable in closes the path (3.76 s, `online` 1, CTRL2 0x03); unbinding
+  the gauge (`1-0055`) logs "no fuel gauge (-19)" and opens it within 5 s (CTRL2 0x01); rebind
+  closes it; unplug opened it 6.2 s after the gadget disconnect (dmesg 239.5 -> 245.8 s), replug
+  closed it 3.7 s after reconnect. SSH stayed up. Use dmesg times: the journal stamps are late
+  while the NFS root is frozen.
+- **Failed: no charging.** bq24153 reg 0 = 0x00 (ready), gauge -160 mA. Its reg 1 = 0x3a has
+  **HZ_MODE (bit 1) set**, left by Harmattan/NOLO, so it draws nothing. VBUS does reach it (reg 0
+  went 0x02 "no input" -> 0x00 when the path closed). Also reg 2 = 0xa4 = **VOREG 4.32 V**
+  (reg 6 = 0x47, 4.34 V ceiling); the BCC guard stops at 4.30 V meanwhile.
+- Ruling (ledger): Task 3 complete; the charging check moves to Task 4.
+- **Task 4 must also:** clear HZ_MODE. Mainline bq2415x never does (`set_defaults`/`set_mode`
+  only toggle CE); add HIGH_IMPEDANCE_DISABLE when entering a charger mode (upstreamable).
+  Re-assert VOREG 4.20 V. Plus the mA/µA CURRENT_MAX fix noted below.
 
 **2026-12-17 ~18:05 (no hardware): v16 built, the TWL5031 BCC driver (Task 3).**
 - Patches 0014 binding, 0015 `TWL5031_MODULE_BCC` (= the existing `TWL4030_MODULE_PRECHARGE`,
@@ -583,15 +600,10 @@ fix the vblank wait, and blank + poweroff.
 
 1. **Battery and charging: follow the plan**
    (`docs/superpowers/plans/2026-12-17-n9-battery-charging.md`, ledger
-   `.superpowers/sdd/2026-12-17-n9-battery-charging/progress.md`). Tasks 1-2 done on hardware
-   (v15). Task 3 code done (v16). **Start of next session: v16 hardware check**, owner present:
-   - Charge in Harmattan first: a flat battery keeps the boot ROM in `0421:0106` and NOLO never
-     comes up.
-   - `build/reference/wait-nolo.sh build/zImage-n9-v16`, owner powers off and replugs USB.
-   - `scripts/bcc-test.sh` (~2 min), then the owner unplugs ~15 s and replugs,
-     `scripts/bcc-test.sh after`. Power off. Pass criteria: Current state, v16 entry.
-   - If it passes, ledger `Task 3: complete`, then Task 4 (bq24153 at our limits, v17, includes
-     fixing bq2415x's mA/µA CURRENT_MAX units).
+   `.superpowers/sdd/2026-12-17-n9-battery-charging/progress.md`). Tasks 1-3 done on hardware
+   (v15, v16). **Next: Task 4** (bq24153 at our limits, v17): clear HZ_MODE, VOREG 4.20 V, fix
+   bq2415x's mA/µA CURRENT_MAX units, then the plan's Task 4 steps. Hardware check with the
+   owner; charge in Harmattan first (a flat battery keeps the boot ROM in `0421:0106`).
 2. **Bluetooth** after charging (`nokia/ti1273.bin` from the harvest, `hci_nokia`): its own
    design and plan.
 3. Display extras, none blocking: TE (deferred by the owner), ULPS/low-power (with suspend),
@@ -608,6 +620,8 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 ### Phone
 
+- At the end of the 2026-12-17 v16 session (20:51:38): **powered off** (`systemctl poweroff`;
+  about 5 min on v16, battery at 55 %).
 - At the end of the 2026-12-17 v15 session (17:53:43): **powered off** (`systemctl poweroff`;
   about 4 min on v15, battery at 56 %).
 - At the end of the 2026-12-17 evening battery session (17:38): **not booted into our kernel**;
