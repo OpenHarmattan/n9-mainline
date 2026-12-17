@@ -1,6 +1,6 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-17 (evening, v14 built: display built in, not yet booted). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
+Last updated: 2026-12-17 (evening, v14-rescue booted: the display comes up at every boot). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
 for the full findings, hardware table, risks and sources.
 
 ## Goal
@@ -39,6 +39,15 @@ Nokia N9 (RM-696, TI OMAP3630 HS, 1 GB RAM, stock MeeGo Harmattan PR1.3 on 2.6.3
 The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Phase 1a (the mainline kernel and rescue initramfs) passed its hardware exit checks on 2026-12-16. MyDocs (eMMC p1) was omitted from the backup at the owner's direction.
 
 ## Current state
+
+**2026-12-17 ~16:29–16:31 (hardware, v14-rescue): the display comes up at boot.** NOLO's
+disclaimer was replaced by the console text and the boot logo (owner). `panel revision fe.91.96`
+at 4.26 s, fbcon on fb0 (60x53) at 4.29 s, the DSI encoder bound by itself (`devices_deferred`
+empty), 0 WARNs, 0 vblank/Framedone timeouts, 0 ACK errors through 50 s; backlight 255,
+`bl_power` 0. `fb0/blank` reads 4 at boot: fbdev's initial value for drivers with an `fb_blank`
+hook (`register_framebuffer()`), not updated by DRM's first modeset; harmless. The display test
+was skipped (blank/unblank code unchanged since v13). Log: `build/hw/v14-rescue-20261217-163005/`.
+Powered off (`poweroff -f`) after ~85 s.
 
 **2026-12-17 ~16:20 (no hardware): v14 built, display built in** (`build/zImage-n9-v14`,
 `build/zImage-n9-v14-rescue`; patches unchanged since v13). `n9.config`: `DRM`, `DRM_OMAP`,
@@ -457,8 +466,8 @@ fix the vblank wait, and blank + poweroff.
 
 ### Next steps
 
-1. **Display built in (v14, built, not booted).** Hardware session:
-   1. boot `build/zImage-n9-v14-rescue` (`scripts/boot.sh`, owner power cycle). Pass: USB
+1. **Display built in (v14).** Step 1 passed on 2026-12-17 (above); step 2 is next:
+   1. ~~boot `build/zImage-n9-v14-rescue`~~ (done) (`scripts/boot.sh`, owner power cycle). Pass: USB
       `1d6b:0104` and SSH come up, the disclaimer is replaced by the console within a few
       seconds of the kernel start (owner watches), `dmesg` shows `panel revision fe.91.96`, no
       WARN, no vblank/Framedone timeout, `4804fc00.encoder` not in `devices_deferred`. Then
@@ -485,6 +494,8 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 ### Phone
 
+- At the end of the 2026-12-17 v14-rescue session (~16:31): **powered off** (`poweroff -f`;
+  ~1.5 min on v14). Charged in Harmattan just before.
 - At the end of the 2026-12-17 v13 session (~16:13): **powered off** (`poweroff -f`; ~2 min on
   v13).
 - At the end of the 2026-12-17 v12 session (~16:10): powered off (`poweroff -f`). Charged
