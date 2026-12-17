@@ -1,4 +1,4 @@
-From 32544c2fd716104f5d361b47ffb97151012c5b53 Mon Sep 17 00:00:00 2001
+From d60204b5ffe5926be47f1bf4efcbdf2f5730b8bc Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 15:50:29 +0100
 Subject: [PATCH 10/12] drm/panel: panel-dsi-cm: Start the DSI backlight at
@@ -19,10 +19,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 1 insertion(+)
 
 diff --git a/drivers/gpu/drm/panel/panel-dsi-cm.c b/drivers/gpu/drm/panel/panel-dsi-cm.c
-index 6697ee1122b..d95bab86aeb 100644
+index b1605be41a7..f6b779cdcc1 100644
 --- a/drivers/gpu/drm/panel/panel-dsi-cm.c
 +++ b/drivers/gpu/drm/panel/panel-dsi-cm.c
-@@ -534,6 +534,7 @@ static int dsicm_probe(struct mipi_dsi_device *dsi)
+@@ -563,6 +563,7 @@ static int dsicm_probe(struct mipi_dsi_device *dsi)
  	if (ddata->use_dsi_backlight) {
  		struct backlight_properties props = { 0 };
  		props.max_brightness = 255;

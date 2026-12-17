@@ -1,4 +1,4 @@
-From dcf0efe8ab7fdb9c094e874bb80cec124b70c334 Mon Sep 17 00:00:00 2001
+From 07439a1d5dc837f0f92bab74cb90313f40a35d9a Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 16 Dec 2026 23:00:05 +0100
 Subject: [PATCH 07/12] ARM: dts: ti: omap3-n9: Add the display

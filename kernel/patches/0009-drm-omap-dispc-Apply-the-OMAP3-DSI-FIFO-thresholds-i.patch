@@ -1,4 +1,4 @@
-From 8fe44b7880315dea8023c66302debfef152ede6d Mon Sep 17 00:00:00 2001
+From 355fcabb5e86c3ec45a3863d1ccd8c5fd80e6486 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 15:38:52 +0100
 Subject: [PATCH 09/12] drm/omap: dispc: Apply the OMAP3 DSI FIFO thresholds in

@@ -38,6 +38,14 @@ The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Ph
 
 ## Current state
 
+**2026-12-17 ~16:15 (no hardware): v13 built, not booted** (`build/zImage-n9-v13`,
+`build/zImage-n9-v13-rescue`). 0006 now puts the Pyrenees in DCS partial mode for rows 0–853
+at every power-on (`SET_PARTIAL_ROWS` 0..853 + `ENTER_PARTIAL_MODE`, after the update window,
+before display on, as the reference driver does), which should switch the striped bottom 10
+rows off. 0006's message was wrong ("only the first 854 rows are visible behind the glass"):
+the owner sees rows 854–863; fixed. Expected on v13: a black band of 10 rows at the bottom
+instead of stripes.
+
 **2026-12-17 ~16:04–16:10 (hardware, v12-rescue): vblank fix confirmed.** 0 WARNs, 0 vblank
 or Framedone timeouts, 0 DSI errors across load, 40 console lines (0.12 s in total, was >= 1 s
 each), `fb0/blank` = 0 unblank (returned in 0.19 s; the v10 hang is gone), and colour bars
@@ -432,9 +440,9 @@ fix the vblank wait, and blank + poweroff.
 
 ### Next steps
 
-1. **Display (v12 confirmed: no vblank WARN, unblank works, colours right).** Next: hide the 10
-   hidden rows (DCS partial mode for rows 0–853 in `panel-dsi-cm`, as the reference driver
-   does; fold into 0006 or a new patch), then make the display built in / not blacklisted so
+1. **Display (v12 confirmed: no vblank WARN, unblank works, colours right).** Next: boot
+   `build/zImage-n9-v13-rescue`, run `scripts/display-test.sh` and check that the bottom strip
+   is now black after load and after unblank (partial mode, in 0006). Then make the display built in / not blacklisted so
    every boot blanks the NOLO disclaimer (burn-in); reinstall `build/modules` into
    `/srv/n9-rootfs` before a Debian boot. Later: landscape rotation, TE.
    `scripts/display-test.sh` runs the v12 checks (vblank WARNs, console speed, colour bars,

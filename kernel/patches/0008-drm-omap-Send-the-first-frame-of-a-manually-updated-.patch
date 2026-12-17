@@ -1,4 +1,4 @@
-From d544da16ef18309a16b5abe68b04e9a6a78fe664 Mon Sep 17 00:00:00 2001
+From a9b1754037c93e4767ffe3c4e87306c94785d23f Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 07:42:02 +0100
 Subject: [PATCH 08/12] drm/omap: Send the first frame of a manually updated
