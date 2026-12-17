@@ -1,6 +1,6 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-17 (~22:00: Bluetooth design approved and its Stage 1 plan written, branch `n9-bluetooth`; nothing built yet. Before that: battery plan done, **the N9 charges on our kernel** (v17)). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
+Last updated: 2026-12-17 (~22:45: Bluetooth Stage 1 Tasks 1-3 done on branch `n9-bluetooth`, **v18 built, not yet booted**; Task 4 next, in a new session. Before that: battery plan done, **the N9 charges on our kernel** (v17)). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
 for the full findings, hardware table, risks and sources.
 
 ## Goal
@@ -45,7 +45,7 @@ The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Ph
 
 ## Current state
 
-**At a glance (2026-12-17 ~21:30).** Kernel v17 = mainline v7.4-rc7 + 23 patches, RAM-booted with a
+**At a glance (2026-12-17 ~22:45).** Kernel v17 = mainline v7.4-rc7 + 23 patches (v18 = 25, built, not booted), RAM-booted with a
 bare `0xFFFF -b` (`build/reference/wait-nolo.sh build/zImage-n9-v17`), Debian 13 armhf on an
 NFS root over USB ECM (`root@192.168.2.15`).
 
@@ -56,12 +56,13 @@ NFS root over USB ECM (`root@192.168.2.15`).
 | Battery gauge (bq27521, OCV-based capacity) | v15 |
 | USB charging: TWL5031 BCC switch + guard, bq24153 at our limits | v16 / v17 |
 
-Not yet: Bluetooth (next, planned: see below; fails on the missing `nokia/ti1273.bin`), Wi-Fi, touchscreen, keys,
+Not yet: Bluetooth (in progress: v18 built with the two `hci_nokia` patches, not booted; see Next steps), Wi-Fi, touchscreen, keys,
 audio, modem, sensors, suspend. Accelerometer: broken on this unit (deferred).
 
 Patch stack (`kernel/patches/`): 0001-0004 DT basics (BCI off, NOLO/CAL read-only, ramoops,
 ROM RNG); 0005-0011 display; 0012-0013 gauge; 0014-0017 TWL5031 BCC; 0018-0022 bq2415x + charger
-DT; **0023 LOCAL** (whole-chip OneNAND read-only, never upstream, always last). None sent
+DT; 0023-0024 `hci_nokia` (v18, not yet booted); **0025 LOCAL** (whole-chip OneNAND read-only,
+never upstream, always last). None sent
 upstream yet: the owner adds `Signed-off-by` first.
 
 **2026-12-17 22:16-22:23 (hardware, v17 into Debian): Bluetooth baseline (BT plan Task 2).**
@@ -667,18 +668,33 @@ fix the vblank wait, and blank + poweroff.
 
 ### Next steps
 
-1. **Bluetooth** (next, on branch `n9-bluetooth`): design
-   `docs/superpowers/specs/2026-12-17-n9-bluetooth-design.md` (approved), plan
-   `docs/superpowers/plans/2026-12-17-n9-bluetooth.md` (written, awaiting the owner's review and
-   choice of execution: native or subagent-driven). Stage 1 = v18:
-   - Task 1 (no phone): `scripts/build-rootfs.sh firmware`, BlueZ/PipeWire/bluez-tools, user `n9`,
-     locale fix, `scripts/bt-test.sh`.
-   - Task 2 (v17 on the phone): update the live root, log the chip's `ver_id` (expect 0xd1/0xf1;
-     **anything else: stop and ask**), try plain `ti1273.bin` and the LE file under that name.
-   - Task 3: `hci_nokia` patches 0023 (firmware by chip version) and 0024 (LE states quirk),
-     `CONFIG_UHID=m`; LOCAL OneNAND becomes 0025.
-   - Tasks 4-5: bring-up, power/rfkill cycles, then every HCI profile (`host/bt-peer.py` on the
-     PC as peer, then the owner's devices). Task 6: this handoff and the Stage 2 plan.
+1. **Bluetooth** (in progress, branch `n9-bluetooth`): design
+   `docs/superpowers/specs/2026-12-17-n9-bluetooth-design.md`, plan
+   `docs/superpowers/plans/2026-12-17-n9-bluetooth.md`, executed **inline**
+   (superpowers:executing-plans). Ledger with every ruling:
+   `.superpowers/sdd/2026-12-17-n9-bluetooth/progress.md` (gitignored; read it first: Tasks 1-3
+   have `complete` lines, resume at Task 4). Stage 1 = v18:
+   - **Done, Task 1** (`2ecf020`): `scripts/build-rootfs.sh firmware` (installed in
+     `/srv/n9-rootfs`), packages, user `n9`, `/etc/locale.conf`, WirePlumber no-seat conf,
+     `scripts/bt-test.sh`. Also fixed: rootfs tarballs packed every file as root:root (cp -a of the
+     overlay chowned the rootfs root to the host user).
+   - **Done, Task 2** (`d2181cf`, hardware 22:16-22:23): live root updated, PipeWire/WirePlumber
+     active as `n9`; **ver_id 0xd1**; plain file = HCI Reset timeout, LE file = LE states short.
+     See the 22:16 entry in Current state.
+   - **Done, Task 3** (`7696b78`): patches **0023** (firmware by chip version + MODULE_FIRMWARE
+     for all four files) and **0024** (`HCI_QUIRK_BROKEN_LE_STATES` with the LE firmware);
+     LOCAL OneNAND is now **0025**; `CONFIG_UHID=m`. Build, `W=1`, check-config clean; checkpatch
+     only the missing Signed-off-by. Images `build/zImage-n9-v18`, `-v18-rescue`; v18 modules
+     already installed in `/srv/n9-rootfs`. **Not booted yet.**
+   - **Next, Task 4:** write `host/bt-peer.py` (no phone; host has BlueZ 5.88, python-dbus 1.5.1,
+     adapter powered, 16 adv instances; **host obexd is not running**: `systemctl --user` has no
+     active `obex`, find how Arch starts it before `obex-agent`). Then boot v18
+     (`build/reference/wait-nolo.sh build/zImage-n9-v18`), and **first** find where UART2's
+     fe/pe/oe counters live: `/proc/tty/driver/serial` was missing on v17 (check
+     `/proc/tty/drivers`), and fix `bt-test.sh snap` before relying on it (Review Focus 3).
+     Then plan steps 2-6 (bring-up, 10 power + 5 rfkill cycles + re-probe, missing-firmware test).
+   - Task 5: profiles (session A host peer, session B the owner's devices). Task 6: handoff and
+     the Stage 2 plan.
    - Firmware and BD addresses never in the repo or this file: logs stay in `build/hw/bt-*/`.
 2. Battery follow-ups, none blocking:
    - a charge to full (termination at 100 mA, ~1 h with the display off): **only when the owner
@@ -702,6 +718,9 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 ### Phone
 
+- At the end of the 2026-12-17 Bluetooth baseline session (v17, 22:16-22:23): **powered off**
+  (`systemctl poweroff`, ~7 min). The live NFS root now has BlueZ, PipeWire, user `n9` and the
+  v18 modules.
 - At the end of the 2026-12-17 v17 session (21:09:43): **powered off** (`systemctl poweroff`;
   about 8 min on v17, charged from 4.02 to 4.10 V on our kernel).
 - Earlier sessions (2026-12-16 evening to 2026-12-17 v16): all ended powered off, a few minutes
