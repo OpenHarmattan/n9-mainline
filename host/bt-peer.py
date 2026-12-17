@@ -12,6 +12,7 @@ what it changed on the host adapter.
                        phone is subscribed to its input report
   rfcomm               RFCOMM listener on channel 22 that echoes lines back
   obex-agent           Agent1 on the session obexd: accepts pushes into build/hw/bt-obex-in/
+                       (if the desktop already has an agent: watches, accept the push there)
   obex-push ADDR FILE  Object Push FILE to ADDR; exit 0 when the transfer is complete
 
 Needs python-dbus and python-gobject (and obexd from bluez-obex for the obex roles). Addresses
@@ -438,9 +439,12 @@ def cmd_rfcomm(a):
             say("connected", peer[0])
             with conn:
                 f = conn.makefile("rwb", buffering=0)
-                for line in f:
-                    say("echo", line.rstrip().decode(errors="replace"))
-                    f.write(line)
+                try:
+                    for line in f:
+                        say("echo", line.rstrip().decode(errors="replace"))
+                        f.write(line)
+                except ConnectionResetError:
+                    pass  # the phone hung up mid-read: an ordinary end of a session
             say("disconnected")
     except KeyboardInterrupt:
         pass
@@ -488,16 +492,31 @@ def cmd_obex_agent(a):
     path = "/n9peer/obexagent"
     ObexAgent(r.bus, path)
     mgr = dbus.Interface(obex_manager(r), "org.bluez.obex.AgentManager1")
-    mgr.RegisterAgent(path)
-    r.cleanups.append(lambda: mgr.UnregisterAgent(path))
+    try:
+        mgr.RegisterAgent(path)
+        r.cleanups.append(lambda: mgr.UnregisterAgent(path))
+        where = f"pushes go to {OBEX_IN}"
+    except dbus.exceptions.DBusException as e:
+        if e.get_dbus_name() != "org.bluez.obex.Error.AlreadyExists":
+            raise
+        # obexd takes one agent; a desktop (KDE's bluedevil, GNOME) registers its own on start.
+        where = ("another agent (the desktop's) is registered: accept the push there; "
+                 "the saved file's path is logged when it completes")
 
     def changed(iface, props, inval, path=None):
         if "Status" in props:
-            say("transfer", path, props["Status"])
-    r.bus.add_signal_receiver(changed, "PropertiesChanged", DBUS_PROP,
+            st = props["Status"]
+            say("transfer", path, st)
+            if st == "complete":
+                try:
+                    tp = dbus.Interface(r.bus.get_object(OBEX, path), DBUS_PROP)
+                    say("saved", tp.Get("org.bluez.obex.Transfer1", "Filename"))
+                except dbus.exceptions.DBusException:
+                    pass  # the transfer object may already be gone
+    r.bus.add_signal_receiver(changed, "PropertiesChanged",
                               dbus_interface=DBUS_PROP, arg0="org.bluez.obex.Transfer1",
                               path_keyword="path")
-    say(f"OBEX agent: pushes go to {OBEX_IN} (Ctrl-C ends)")
+    say(f"OBEX agent: {where} (Ctrl-C ends)")
     return r.run()
 
 
@@ -521,7 +540,7 @@ def cmd_obex_push(a):
             r.quit(0)
         elif st == "error":
             r.quit(1)
-    r.bus.add_signal_receiver(changed, "PropertiesChanged", DBUS_PROP,
+    r.bus.add_signal_receiver(changed, "PropertiesChanged",
                               dbus_interface=DBUS_PROP, path=transfer,
                               arg0="org.bluez.obex.Transfer1")
     say(f"pushing {src} ({os.path.getsize(src)} bytes)")

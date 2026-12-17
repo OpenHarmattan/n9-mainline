@@ -1,6 +1,6 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-17 (~23:10: **v20 booted, the Bluetooth RX fix works**: clean inquiry with runtime PM `auto`; 0027 is the cure. Next: Bluetooth Task 5 (profiles), starting with a re-pair/bond to the PC (Next steps 1). Before that: Task 4 got the adapter up (v19); battery plan done, **the N9 charges on our kernel** (v17)). Before that: battery plan done, **the N9 charges on our kernel** (v17)). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
+Last updated: 2026-12-17 (~23:50: **Bluetooth Task 5 session A, partly done** on v20: lasting bond, RFCOMM, OBEX host->phone pass; the chip **wedged twice** and a stuck unload exposed an `hci_nokia` hang (fix next: Next steps 1). Before that (~23:10): **v20 booted, the Bluetooth RX fix works**: clean inquiry with runtime PM `auto`; 0027 is the cure. Before that: Task 4 got the adapter up (v19); battery plan done, **the N9 charges on our kernel** (v17)). Before that: battery plan done, **the N9 charges on our kernel** (v17)). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
 for the full findings, hardware table, risks and sources.
 
 ## Goal
@@ -57,7 +57,9 @@ NFS root over USB ECM (`root@192.168.2.15`).
 | USB charging: TWL5031 BCC switch + guard, bq24153 at our limits | v16 / v17 |
 | Bluetooth adapter (WL1273, LE firmware), pairing with the PC, power/rfkill cycles, re-probe | v19; clean RX under runtime PM: v20 |
 
-Not yet: Bluetooth profiles and a lasting bond (in progress; see Next steps), Wi-Fi, touchscreen, keys,
+| Bluetooth: lasting bond with the PC, RFCOMM, OBEX push to the phone, LE scan + connect | v20 (Task 5 session A) |
+
+Not yet: the remaining Bluetooth profiles and a fix for the chip wedge (in progress; see Next steps), Wi-Fi, touchscreen, keys,
 audio, modem, sensors, suspend. Accelerometer: broken on this unit (deferred).
 
 Patch stack (`kernel/patches/`): 0001-0004 DT basics (BCI off, NOLO/CAL read-only, ramoops,
@@ -65,6 +67,31 @@ ROM RNG); 0005-0011 display; 0012-0013 gauge; 0014-0017 TWL5031 BCC; 0018-0022 b
 DT; 0023 `hci_nokia` firmware by chip version, 0024 `hci_sync` tolerate broken LE states, 0025 `hci_nokia` LE states quirk (v19); 0026 8250_omap RTS after EFR, 0027 `hci_nokia` RTS-only runtime PM (v20); **0028 LOCAL** (whole-chip OneNAND read-only,
 never upstream, always last). None sent
 upstream yet: the owner adds `Signed-off-by` first.
+
+**2026-12-17 23:12-23:42 (hardware, v20): Bluetooth Task 5 session A (host peer), partly done.**
+- Log `build/hw/bt-20261217-t5/` (gitignored). 26 min, battery 98 % (charging). Ledger has the detail.
+- **Bond fixed:** v19's pairing was non-bonding because the phone's adapter was not bondable
+  (`Pairable: no`: the kernel then forces a no-bonding auth requirement). `bluetoothctl pairable on`
+  before `pair`: link key stored on both sides, `Bonded: yes` across a reconnect.
+- **Pass:** RFCOMM echo; OBEX host->phone 3 MB, sha256 match, ~105 KB/s, 0 errors; LE scan finds
+  `n9-peer`, LE connect and service discovery. fe/pe 0 through all of these.
+- **obexd on the phone registered no servers** (peer: "Unable to find service record"): a BlueZ 5.82
+  startup race. Server profiles register only from the `org.bluez` name watch, and Debian's
+  Evolution phonebook lookup at plugin init lets the watch fire before the servers exist (fixed
+  in BlueZ master). Fix: rootfs drop-in `etc/systemd/user/obex.service.d/n9-no-phonebook.conf`
+  (`obexd -P pbap,irmc`), also applied to the live root.
+- `host/bt-peer.py`: 3 bugs fixed (rfcomm crash on reset, `add_signal_receiver` TypeError,
+  obex-agent crash when the desktop's agent (KDE bluedevil) already holds obexd).
+- **Not done:** OBEX phone->host (the owner clicks Accept in KDE), PAN (owner runs
+  `sudo host/bt-peer.py nap`), GATT read (LE pairing prompts + `bluetoothctl connect` picks BR/EDR
+  for the dual-mode PC; use `gatttool -t public -b <host> --char-read --uuid=...` with
+  `bt-peer.py agent` running), HoG, all of session B.
+- **Chip wedge, twice:** after LE scan/connect to the dual-mode PC, BR/EDR `Create Connection`
+  (0x0405) times out, UART2 `brk` +1, then RX goes silent (rx counter frozen, TX growing). Power
+  off fails (its commands time out). The 1st time a re-probe recovered. The 2nd time `modprobe -r
+  hci_nokia` hung in D state: `nokia_dequeue()` calls `serdev_device_wait_until_sent(serdev, 0)`,
+  which waits forever when CTS never rises (stack in `rmmod-hang.log`); poweroff then took ~3.5 min.
+  Trigger not pinned down yet (no btmon capture of a wedge).
 
 **2026-12-17 23:04-23:08 (hardware, v20): the RX fix works.**
 - Log `build/hw/bt-20261217-v20/` (gitignored). ~4 min, `systemctl poweroff`, battery 95 %.
@@ -740,10 +767,16 @@ fix the vblank wait, and blank + poweroff.
      Toggle only RTS on runtime suspend and resume`; LOCAL = 0028. (The spec's "autoRTS only if
      RTS rose after flow control" row is already fixed in 7.4: `restore_regs` re-applies mctrl
      last.) Images `build/zImage-n9-v20`, `-v20-rescue`; modules in `/srv/n9-rootfs`.
-   - **Next: Task 5** on v20 (`build/reference/wait-nolo.sh build/zImage-n9-v20`; if the phone
-     is in Harmattan/`0421:0518`, power it off and on with the cable in). First re-pair with the
-     PC and check `Bonded: yes` survives a reconnect (v19's pairing left no link key). Owner:
-     `sudo pacman -S bluez-obex` before Task 5's OBEX steps.
+   - **Task 5 session A partly done** on v20 (see the 23:12 entry in Current state).
+   - **Next (off the phone):** patch **0028** `Bluetooth: hci_nokia: Bound the wait for the UART
+     to drain` (timeout instead of 0 in `nokia_dequeue()`; LOCAL becomes 0029) -> kernel v21, so a
+     re-probe always recovers a wedged chip. Automatic recovery (`HCI_QUIRK_NON_PERSISTENT_SETUP`
+     + `hdev->reset` on command timeout) goes into the Stage 2 plan.
+   - **Then on v21:** start `btmon -w` on the phone first (to catch a wedge); `bluetoothctl
+     pairable on` before any pairing; finish session A (GATT read via gatttool, HoG, OBEX
+     phone->host with the owner clicking Accept in KDE, PAN with the owner's sudo); then session
+     B (owner's devices). If the chip wedges: `modprobe -r hci_nokia; modprobe hci_uart;
+     modprobe hci_nokia`. The live root already has the obexd drop-in.
    - Task 5: profiles (session A host peer, session B the owner's devices). Task 6: handoff and
      the Stage 2 plan.
    - Firmware and BD addresses never in the repo or this file: logs stay in `build/hw/bt-*/`.
@@ -769,6 +802,8 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 ### Phone
 
+- At the end of the 2026-12-17 Task 5 session A (v20, 23:12-23:42): `systemctl poweroff`
+  (98 %, ~3.5 min because of the hung unload), then it powered up into Harmattan on the charger.
 - At the end of the 2026-12-17 v20 RX-fix session (23:04-23:08): **powered off**
   (`systemctl poweroff`, ~4 min, battery 95 %).
 - At the end of the 2026-12-17 Bluetooth bring-up session (v18 image + v19 modules, 22:44-22:58):
