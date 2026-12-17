@@ -61,8 +61,7 @@ The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Ph
   - TWL BCC 0xaa-0xae: `04 03 35 60 01`.
 - A second, stale `bq27000-battery` supply (present=0, every read ENODEV) comes from
   omap2plus's HDQ/W1 bq27000. Turn it off in `n9.config` with v16.
-- **Still open:** the owner to confirm that v15's console reads upright in landscape
-  (`fbcon=rotate:1`).
+- Landscape console: the owner confirmed it reads upright on v15 (`fbcon=rotate:1`).
 - About 4 min on v15. Powered off with `systemctl poweroff` at 17:53:43. Journal errors: only
   known items (OneNAND lock spam, BT firmware, `/etc/default/locale`).
 - Next: Task 3 (TWL5031 BCC driver, v16).
@@ -561,7 +560,7 @@ fix the vblank wait, and blank + poweroff.
 
 1. **Battery and charging: follow the plan**
    (`docs/superpowers/plans/2026-12-17-n9-battery-charging.md`). Tasks 1+2 done on hardware
-   (v15; landscape console still to be confirmed by the owner); next is v16 = TWL5031 BCC
+   (v15, landscape console confirmed); next is v16 = TWL5031 BCC
    driver, v17 = bq24153 at our limits. Charge the
    phone in Harmattan before the session.
 2. **Bluetooth** after charging (`nokia/ti1273.bin` from the harvest, `hci_nokia`): its own
