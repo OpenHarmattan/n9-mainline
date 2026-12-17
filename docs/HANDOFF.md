@@ -1,6 +1,6 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-17 (~21:30: v17 = bq24153 charger built; its hardware check, Task 4 step 4, is next). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
+Last updated: 2026-12-17 (~21:15: **the N9 charges on our kernel** (v17); Task 5, then Bluetooth, next). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
 for the full findings, hardware table, risks and sources.
 
 ## Goal
@@ -41,6 +41,19 @@ Nokia N9 (RM-696, TI OMAP3630 HS, 1 GB RAM, stock MeeGo Harmattan PR1.3 on 2.6.3
 The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Phase 1a (the mainline kernel and rescue initramfs) passed its hardware exit checks on 2026-12-16. MyDocs (eMMC p1) was omitted from the backup at the owner's direction.
 
 ## Current state
+
+**2026-12-17 21:01-21:09 (hardware, v17 into Debian): USB charging works (Task 4 passed).**
+- Log `build/hw/charge-test-20261217-2102/`. `bq24153-0` "Charging", mode `auto (host)`;
+  battery +355..366 mA for 5 min, 4.019 -> 4.104 V, 28.1 -> 30.5 degC. Registers steady:
+  1 = 0x48 (500 mA in, TE, CE, HZ off), 2 = 0x8e (4.20 V), 4 = 0x99 (650/100 mA; bit 7 reads 1),
+  5 = 0x04 (LOW_CHG 0), 6 = 0x47 locked (logged). Unplug: path open 5.1 s after the gadget
+  disconnect; replug: closed and charging again (+352 mA).
+- Open: the OCV capacity read 75 % at the start (55 % at the end of v16): a Harmattan charge in
+  between, or the estimate reads high under charge current. Not blocking.
+- Not done: a charge to full (termination at 100 mA) - **only when the owner asks**; safety
+  rule 2 (RAM-boot only, stock kernel flashed) unchanged.
+- ~8 min on v17, `systemctl poweroff` at 21:09:43. Journal errors: known items plus mtdoops
+  (no device given), st-accel IRQ trigger note, one ti-sysc -16; none charging-related.
 
 **2026-12-17 ~21:30 (no hardware): v17 built, the bq24153 charger (Task 4 code).**
 - Patches 0018 CURRENT_MAX in uA (bq2415x reads uA; isp1704 reports uA, so the N900 keeps its
@@ -618,9 +631,9 @@ fix the vblank wait, and blank + poweroff.
 1. **Battery and charging: follow the plan**
    (`docs/superpowers/plans/2026-12-17-n9-battery-charging.md`, ledger
    `.superpowers/sdd/2026-12-17-n9-battery-charging/progress.md`). Tasks 1-3 done on hardware
-   (v15, v16). Task 4 code done (v17). **Next: v17 hardware check** with the owner
-   (`scripts/charge-test.sh`, see Current state); charge in Harmattan first if low (a flat
-   battery keeps the boot ROM in `0421:0106`). Then Task 5 (handoff, next plan).
+   (v15, v16, v17): **the phone charges from USB on our kernel.** Remaining: Task 5 (handoff,
+   next plan); a full charge to termination only when the owner asks; then send 0012-0022
+   upstream (owner adds `Signed-off-by`).
 2. **Bluetooth** after charging (`nokia/ti1273.bin` from the harvest, `hci_nokia`): its own
    design and plan.
 3. Display extras, none blocking: TE (deferred by the owner), ULPS/low-power (with suspend),
@@ -637,6 +650,8 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 ### Phone
 
+- At the end of the 2026-12-17 v17 session (21:09:43): **powered off** (`systemctl poweroff`;
+  about 8 min on v17, charged from 4.02 to 4.10 V on our kernel).
 - At the end of the 2026-12-17 v16 session (20:51:38): **powered off** (`systemctl poweroff`;
   about 5 min on v16, battery at 55 %).
 - At the end of the 2026-12-17 v15 session (17:53:43): **powered off** (`systemctl poweroff`;
