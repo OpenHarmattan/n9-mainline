@@ -70,13 +70,15 @@ for the first and run-time switches for the other two in **v9** (`build/zImage-n
 in one short session. The NFS root now has v9's modules (the stale-modules item below is done).
 See [2026-12-17 findings](#2026-12-17-findings-off-the-phone).
 
-**Phase 2 display, in progress:** the N9 panel answers over DSI on mainline (omapdrm +
-`panel-dsi-cm` `nokia,pyrenees`), but every frame update times out (FRAMEDONE never arrives).
-The display stays modular and blacklisted at boot until updates work. See the
-[display status](#phase-2-display-panel-answers-frame-updates-fail-2026-12-16).
-The last image that reached Debian is v5. `/srv/n9-rootfs` holds v9's modules since 2026-12-17
-(installed with a privileged `n9-build` container, as `build-rootfs.sh install` does), so boot v9
-for Debian, not v5.
+**Phase 2 display, in progress: it works on v11** (omapdrm + `panel-dsi-cm` `nokia,pyrenees`,
+patches 0005–0010): fbcon text and colours shown in portrait, `consoleblank` turns the panel off.
+Still modular and blacklisted at boot (`modprobe.blacklist=omapdrm`), loaded by hand on the
+rescue image. Open: the 1 s vblank-wait WARN per fbcon update, unblank, colour check,
+rotation. History: [display status](#phase-2-display-panel-answers-frame-updates-fail-2026-12-16)
+and the 2026-12-17 sections below it.
+The last image that reached Debian is v5. **`/srv/n9-rootfs` still holds v9's modules**; v10/v11
+changed omapdrm and panel-dsi-cm, so reinstall `build/modules` (privileged `n9-build` container,
+as `build-rootfs.sh install` does) before booting v11 into Debian.
 
 **Phase 1b is done: Debian 13 armhf runs on the N9 over NFS (milestone 1 reached).**
 `build/zImage-n9-v4` booted at 22:31 with a power cycle, mounted `192.168.2.14:/srv/n9-rootfs` at 6 s,
@@ -440,13 +442,18 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 ### Phone
 
-- At the end of the 2026-12-17 session (~15:30): **powered off** (after a kernel crash reset;
-  charged in Harmattan before it, ~10 min on v9 since).
+- At the end of the 2026-12-17 evening session (~16:07): **powered off** (`poweroff -f` from the
+  v11 rescue system). Not charged since the afternoon: ~10 min on v9, ~5 min on v10, ~3 min on
+  v11. Charge in Harmattan before the next long session.
+- At the end of the 2026-12-17 afternoon session (~15:30): powered off (after a kernel crash
+  reset; charged in Harmattan before it).
 - At the end of the 2026-12-16 session (23:15): powered off (from the v8 rescue system with
   `poweroff -f`). Since the ~22:25 charge in Harmattan: ~45 min on our kernels (which don't
   charge) and a few minutes in Harmattan. Charge in Harmattan before long sessions.
-- **OLED burn-in concern (owner, 2026-12-16):** with no display driver the panel is not
-  blanked during mainline boots. Keep sessions short until the panel can be turned off.
+- **OLED burn-in concern (owner, 2026-12-16):** until omapdrm loads, mainline boots leave NOLO's
+  disclaimer on the panel. Since v11 loading omapdrm + panel-dsi-cm replaces it, and
+  `consoleblank=60` turns the panel off. Keep sessions short until the display is loaded at
+  every boot.
 - Host state: `nfs-server` enabled, export `/srv/n9-rootfs` (Debian rootfs installed,
   root-owned, ~234 MB), NM dispatcher `/etc/NetworkManager/dispatcher.d/90-n9-docker-forward`.
 - In Harmattan SDK mode (`0421:0519`), bring up the host address with
