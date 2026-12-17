@@ -61,11 +61,11 @@ Powered off (`poweroff -f`) after ~85 s.
 `DRM_PANEL_DSI_CM` = y, `modprobe.blacklist=omapdrm` removed from `CONFIG_CMDLINE`. The DSI
 encoder defers until the panel driver binds (`omapdss_device_init_output()` →
 `drm_of_find_panel_or_bridge()`); built in, the deferred-probe retry at `late_initcall` should
-bind it with no kick (unverified). `/srv/n9-rootfs` now holds v14's modules (new
+bind it with no kick (confirmed on hardware, above). `/srv/n9-rootfs` now holds v14's modules (new
 `scripts/build-rootfs.sh modules`: replaces only the modules; omapdrm/panel-dsi-cm are in
 `modules.builtin`). `scripts/display-test.sh` now checks a built-in display instead of loading
 it. The risk is v6's failure mode (a hang in the boot path, watchdog reset, no log): the
-timeouts behind it are fixed, but boot the **rescue** image first.
+timeouts behind it are fixed, so the rescue image was booted first (it passed, above).
 
 **2026-12-17 ~16:12 (hardware, v13-rescue): the bottom rows are black. The display is
 complete for portrait use.** Load clean (`panel revision fe.91.96`, 0 WARNs, 0 vblank/Framedone
@@ -119,9 +119,9 @@ difference in the DISPC → DSI path: the OMAP3 DSI FIFO-bug thresholds, which o
 applies. Fixed in patch 0009, in **v10** (`build/zImage-n9-v10`, `build/zImage-n9-v10-rescue`,
 built, not booted). See [the comparison](#2026-12-17-omapfb-vs-omapdrm-comparison-fifo-thresholds).
 
-Last session: 2026-12-17 15:20–15:30, v9-rescue on the phone (display test, all switch values
-fail). Before that: 2026-12-17 morning, off the phone (source analysis, v9 built). Before
-that: 2026-12-16, ended 23:16. Git repo, branch `main`.
+Last session: 2026-12-17 ~16:15–16:41: v14 built, then v14-rescue and v14 Debian on the phone
+(display built in, both passed). Earlier on 2026-12-17: v9–v13 display sessions (sections
+above and below). Before that: 2026-12-16, ended 23:16. Git repo, branch `main`.
 
 **2026-12-17 afternoon (hardware):** v9 booted; FRAMEDONE still never arrives with any
 `n9_cm_preframe` value (0–3), so suspects 2 and 3 are ruled out. The transfer is stuck between
@@ -515,10 +515,10 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 - At the end of the 2026-12-16 session (23:15): powered off (from the v8 rescue system with
   `poweroff -f`). Since the ~22:25 charge in Harmattan: ~45 min on our kernels (which don't
   charge) and a few minutes in Harmattan. Charge in Harmattan before long sessions.
-- **OLED burn-in concern (owner, 2026-12-16):** until omapdrm loads, mainline boots leave NOLO's
-  disclaimer on the panel. Since v11 loading omapdrm + panel-dsi-cm replaces it, and
-  `consoleblank=60` turns the panel off. Keep sessions short until the display is loaded at
-  every boot.
+- **OLED burn-in concern (owner, 2026-12-16):** mainline boots used to leave NOLO's disclaimer
+  on the panel. Since v14 the built-in display replaces it ~4 s into every boot, and
+  `consoleblank=60` turns the panel off when idle. Still power the phone off as soon as a check
+  is done, and run long tests (the 1 h uptime test) only when the owner asks.
 - Host state: `nfs-server` enabled, export `/srv/n9-rootfs` (Debian rootfs installed,
   root-owned, ~234 MB), NM dispatcher `/etc/NetworkManager/dispatcher.d/90-n9-docker-forward`.
 - In Harmattan SDK mode (`0421:0519`), bring up the host address with
@@ -613,8 +613,8 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 1. **Phase 2:**
    - prefer systemd's own watchdog handling (one device) plus a unit for the other, or keep busybox;
-   - display: add `nokia,pyrenees` to `drivers/gpu/drm/panel/panel-dsi-cm.c`, plus DSS/DSI/panel
-     DT, omapdrm and fbcon;
+   - ~~display: `nokia,pyrenees` in panel-dsi-cm, DSS/DSI/panel DT, omapdrm and fbcon~~ (done
+     for console use, v14); left: landscape rotation, TE, ULPS/low-power;
    - touchscreen: `atmel,maxtouch` @ i2c2 0x4b, irq `gpio2 29`, reset `gpio3 17`;
    - keys;
    - bq24153 via bq2415x + TWL MADC battery, maybe by adapting rx51_battery;
