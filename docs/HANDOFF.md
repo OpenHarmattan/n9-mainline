@@ -38,7 +38,18 @@ The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Ph
 
 ## Current state
 
-**2026-12-17 ~16:05 (no hardware): v12 built, not booted** (`build/zImage-n9-v12`,
+**2026-12-17 ~16:04–16:10 (hardware, v12-rescue): vblank fix confirmed.** 0 WARNs, 0 vblank
+or Framedone timeouts, 0 DSI errors across load, 40 console lines (0.12 s in total, was >= 1 s
+each), `fb0/blank` = 0 unblank (returned in 0.19 s; the v10 hang is gone), and colour bars
+written to fb0 show red/green/blue/white top to bottom (correct). **New:** after unblank a strip
+of about 1% at the bottom (portrait) is glitched: the panel's 10 hidden rows 854–863 showing
+stale GRAM, since we never enter DCS partial mode (the reference driver does,
+`partial_start`/`partial_rows`, `MIPI_DCS_SET_PARTIAL_ROWS` + `ENTER_PARTIAL_MODE`). Notes:
+a tty write does not unblank a `consoleblank`ed console; unbinding fbcon is not needed for the
+bars if the panel is unblanked right before. `poweroff -f` hung the SSH session (phone did
+power off). Logs: `build/hw/display-20261217-160408/`. Phone powered off.
+
+**2026-12-17 ~16:05 (no hardware): v12 built** (then booted, above) (`build/zImage-n9-v12`,
 `build/zImage-n9-v12-rescue`). New **0011** fixes the 1 s vblank-wait WARN: the fbdev damage
 worker (upstream `d8c4bddcd8bc`, 2025) waits for a vblank whenever `drm_crtc_vblank_get()`
 succeeds, and `omap_irq_enable_vblank()` succeeded for the manually updated (command-mode) CRTC
@@ -421,16 +432,13 @@ fix the vblank wait, and blank + poweroff.
 
 ### Next steps
 
-1. **Boot `build/zImage-n9-v12-rescue` and run `scripts/display-test.sh`** (one short session,
-   charge in Harmattan first). It checks, asking the owner at each step: no vblank WARN and no
-   Framedone timeout at load; 40 console lines scroll fast (each took >= 1 s before); colour
-   bars red/green/blue/white top to bottom (fbcon unbound meanwhile); blank, **unblank** (hung
-   in v10; run in the background with a 5 s check), blank; then `poweroff -f`. Leaves the
-   loglevel and dynamic debug alone. If unblank still hangs, that is the next bug.
-   Then make the display built in / not blacklisted so every boot blanks the NOLO disclaimer
-   (burn-in); reinstall `build/modules` into `/srv/n9-rootfs` before a Debian boot. Later:
-   landscape rotation, the 10 hidden rows, TE. Until the display loads at every boot, keep
-   hardware sessions short.
+1. **Display (v12 confirmed: no vblank WARN, unblank works, colours right).** Next: hide the 10
+   hidden rows (DCS partial mode for rows 0–853 in `panel-dsi-cm`, as the reference driver
+   does; fold into 0006 or a new patch), then make the display built in / not blacklisted so
+   every boot blanks the NOLO disclaimer (burn-in); reinstall `build/modules` into
+   `/srv/n9-rootfs` before a Debian boot. Later: landscape rotation, TE.
+   `scripts/display-test.sh` runs the v12 checks (vblank WARNs, console speed, colour bars,
+   blank/unblank/blank) for later sessions.
 2. The deferred 1 h Debian uptime test, once the screen can be blanked (loop in the
    [workflow](#hardware-workflow-that-works) section).
 3. **Phase 2** (see the outline below). Natural first items: the BT firmware (`ti1273.bin` from the harvest), the
@@ -448,7 +456,9 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 ### Phone
 
-- At the end of the 2026-12-17 evening session (~16:07): **powered off** (`poweroff -f` from the
+- At the end of the 2026-12-17 v12 session (~16:10): **powered off** (`poweroff -f`). Charged
+  in Harmattan just before; ~5 min on v12.
+- At the end of the 2026-12-17 evening session (~16:07): powered off (`poweroff -f` from the
   v11 rescue system). Not charged since the afternoon: ~10 min on v9, ~5 min on v10, ~3 min on
   v11. Charge in Harmattan before the next long session.
 - At the end of the 2026-12-17 afternoon session (~15:30): powered off (after a kernel crash
