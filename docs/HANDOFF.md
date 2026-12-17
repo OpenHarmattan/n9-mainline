@@ -1,6 +1,6 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-17 (evening, v14-rescue booted: the display comes up at every boot). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
+Last updated: 2026-12-17 (evening, v14 booted into Debian: the console display is done). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
 for the full findings, hardware table, risks and sources.
 
 ## Goal
@@ -39,6 +39,13 @@ Nokia N9 (RM-696, TI OMAP3630 HS, 1 GB RAM, stock MeeGo Harmattan PR1.3 on 2.6.3
 The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Phase 1a (the mainline kernel and rescue initramfs) passed its hardware exit checks on 2026-12-16. MyDocs (eMMC p1) was omitted from the backup at the owner's direction.
 
 ## Current state
+
+**2026-12-17 ~16:39–16:41 (hardware, v14 into Debian): the console display is done.** NFS root,
+`running` with 0 failed units at 41 s (kernel 7.4 s + userspace 33.7 s), eMMC read-only, panel
+up at 4.25 s, 0 WARNs/timeouts/ACK errors; `consoleblank=60` blanked it (`fb0/blank` = 1 at
+67 s). The owner saw the console come up early. Journal errors: only known items, plus the
+missing `/etc/default/locale` (below). Logs: `build/hw/v14-debian-20261217-163909/`. Powered off
+with `systemctl poweroff` at 16:40:47 (~1.7 min on v14).
 
 **2026-12-17 ~16:29–16:31 (hardware, v14-rescue): the display comes up at boot.** NOLO's
 disclaimer was replaced by the console text and the boot logo (owner). `panel revision fe.91.96`
@@ -126,13 +133,13 @@ for the first and run-time switches for the other two in **v9** (`build/zImage-n
 in one short session. The NFS root now has v9's modules (the stale-modules item below is done).
 See [2026-12-17 findings](#2026-12-17-findings-off-the-phone).
 
-**Phase 2 display, in progress: works on v13** (omapdrm + `panel-dsi-cm` `nokia,pyrenees`,
-patches 0005–0011): fbcon in portrait, correct colours, no vblank WARN, blank and unblank work,
-the 10 extra rows switched off. Still modular and blacklisted at boot
-(`modprobe.blacklist=omapdrm`), loaded by hand on the rescue image. Open: load it at every
-boot, rotation, TE. History: [display status](#phase-2-display-panel-answers-frame-updates-fail-2026-12-16)
+**Phase 2 display: done for console use (v14)** (omapdrm + `panel-dsi-cm` `nokia,pyrenees`,
+patches 0005–0011, built in): comes up at every boot (rescue and Debian), fbcon in portrait,
+correct colours, no vblank WARN, blank and unblank work, the 10 extra rows switched off. Open
+(not blockers): landscape rotation (`fbcon=rotate:` for the console; DRM rotation for a UI), TE,
+the reference driver's ULPS/L3-hold/low-power handling (with suspend, Phase 3), upstreaming. History: [display status](#phase-2-display-panel-answers-frame-updates-fail-2026-12-16)
 and the 2026-12-17 sections below it.
-The last image that reached Debian is v5. `/srv/n9-rootfs` holds v14's modules (2026-12-17); after
+The last image that reached Debian is v14. `/srv/n9-rootfs` holds v14's modules (2026-12-17); after
 each kernel rebuild run `scripts/build-rootfs.sh modules` before a Debian boot.
 
 **Phase 1b is done: Debian 13 armhf runs on the N9 over NFS (milestone 1 reached).**
@@ -257,9 +264,14 @@ Debian SSH (own host key, stored under the alias `n9-debian`):
 The rescue system keeps its alias `n9-rescue` in `build/reference/known_hosts`.
 
 Journal items seen in Debian (none block milestone 1):
-- `onenand_do_lock_cmd: block = 0..32, wp status = 0x1`: at probe the driver tries to unlock every
-  block; blocks 0–32 (≈ NOLO + CAL) are **lock-tight** (set by NOLO, only cleared by a power
+- `onenand_do_lock_cmd: block = 0..78, wp status = 0x1` (0..32 in the first Debian boots; every
+  2026-12-17 boot shows 0..78; why the range grew is not checked): at probe the driver tries to unlock every
+  block; the low blocks (≈ NOLO + CAL) are **lock-tight** (set by NOLO, only cleared by a power
   cycle), so the unlock fails. Nothing is written; it is extra hardware protection.
+- `pam_env: Unable to open env file: /etc/default/locale` on every SSH login: in the trixie
+  tarball `/etc/default/locale` is a symlink to `../locale.conf`, which does not exist, and the
+  overlay's `etc/default/locale` (`LANG=C.UTF-8`) did not land. Cosmetic; fix in the overlay
+  (probably ship `etc/locale.conf`) on the next rootfs change.
 - `nokia-bluetooth: Direct firmware load for nokia/ti1273.bin failed`: Phase 2 (the harvested
   firmware is under `firmware/`).
 - `st-accel-i2c 2-001d: lis3lv02dl_accel: WhoAmI mismatch (0x3b)`: the N9's part answers 0x3b
@@ -466,21 +478,14 @@ fix the vblank wait, and blank + poweroff.
 
 ### Next steps
 
-1. **Display built in (v14).** Step 1 passed on 2026-12-17 (above); step 2 is next:
-   1. ~~boot `build/zImage-n9-v14-rescue`~~ (done) (`scripts/boot.sh`, owner power cycle). Pass: USB
-      `1d6b:0104` and SSH come up, the disclaimer is replaced by the console within a few
-      seconds of the kernel start (owner watches), `dmesg` shows `panel revision fe.91.96`, no
-      WARN, no vblank/Framedone timeout, `4804fc00.encoder` not in `devices_deferred`. Then
-      `scripts/display-test.sh --keep` (or `consoleblank=60` blanks it after a minute).
-   2. if that holds, boot `build/zImage-n9-v14` into Debian (NFS root): `running`, 0 failed
-      units, console on the panel, blanked after 60 s. `systemctl poweroff` at the end.
-   If v14-rescue hangs (no USB within ~60 s), fall back to v13-rescue and use `build/hw/chain.sh`
-   to read pstore from the 6.18 reference.
-   Later: landscape rotation, TE.
+1. **Display: done for console use (v14, 2026-12-17).** Extras, none blocking: landscape
+   console (`fbcon=rotate:1` or `3` in `CONFIG_CMDLINE`, cheap; check which way is right with
+   the owner), TE, ULPS/low-power (with suspend), then send 0005–0011 upstream.
+   `scripts/display-test.sh` still runs the full display checks if needed.
 2. The deferred 1 h Debian uptime test: **only when the owner asks** (decision 2026-12-17; loop
    in the [workflow](#hardware-workflow-that-works) section).
-3. **Phase 2** (see the outline below). Natural first items: the BT firmware (`ti1273.bin` from the harvest), the
-   display (panel-dsi-cm `nokia,pyrenees`) and battery/charging
+3. **Phase 2** (see the outline below). Natural first items: the BT firmware (`ti1273.bin` from the harvest)
+   and battery/charging
    (bq24153/bq27200), since charging gates flashing anything (safety rule 2).
 4. Optional: find out why reboot from 7.4 bypasses NOLO's USB mode (less important now:
    `systemctl poweroff` from Debian + replug USB goes straight to NOLO).
@@ -494,6 +499,8 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 ### Phone
 
+- At the end of the 2026-12-17 v14 Debian session (16:40:47): **powered off** (`systemctl
+  poweroff`; ~1.7 min on v14).
 - At the end of the 2026-12-17 v14-rescue session (~16:31): **powered off** (`poweroff -f`;
   ~1.5 min on v14). Charged in Harmattan just before.
 - At the end of the 2026-12-17 v13 session (~16:13): **powered off** (`poweroff -f`; ~2 min on
