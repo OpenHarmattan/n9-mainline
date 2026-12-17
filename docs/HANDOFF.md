@@ -1,6 +1,6 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-17 (~23:00: Bluetooth Task 4 done on hardware: **the adapter works** (v19), pairs with the PC; inquiry bursts garble RX while runtime PM toggles flow control, so the RX fix is pulled into Stage 1 before Task 5. Before that: battery plan done, **the N9 charges on our kernel** (v17)). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
+Last updated: 2026-12-17 (~23:15: Bluetooth Task 4 done on hardware: **the adapter works** (v19), pairs with the PC; inquiry bursts garble RX while runtime PM toggles flow control, so the RX fix is pulled into Stage 1: **v20 built, not booted**. Next session: boot v20 and check the RX fix (Next steps 1), then Task 5. Before that: battery plan done, **the N9 charges on our kernel** (v17)). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
 for the full findings, hardware table, risks and sources.
 
 ## Goal
@@ -46,7 +46,7 @@ The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Ph
 ## Current state
 
 **At a glance (2026-12-17 ~23:00).** Kernel v19 = mainline v7.4-rc7 + 26 patches (Bluetooth tested as v19's modules on the v18 image; v20 = 28, RX fix, built, not booted), RAM-booted with a
-bare `0xFFFF -b` (`build/reference/wait-nolo.sh build/zImage-n9-v19`), Debian 13 armhf on an
+bare `0xFFFF -b` (`build/reference/wait-nolo.sh build/zImage-n9-v20`; `/srv/n9-rootfs` holds v20's modules), Debian 13 armhf on an
 NFS root over USB ECM (`root@192.168.2.15`).
 
 | Works on hardware | Since |
@@ -704,8 +704,8 @@ fix the vblank wait, and blank + poweroff.
    `docs/superpowers/specs/2026-12-17-n9-bluetooth-design.md`, plan
    `docs/superpowers/plans/2026-12-17-n9-bluetooth.md`, executed **inline**
    (superpowers:executing-plans). Ledger with every ruling:
-   `.superpowers/sdd/2026-12-17-n9-bluetooth/progress.md` (gitignored; read it first: Tasks 1-3
-   have `complete` lines, resume at Task 4). Stage 1 = v18:
+   `.superpowers/sdd/2026-12-17-n9-bluetooth/progress.md` (gitignored; read it first: Tasks 1-4
+   have `complete` lines, plus the RX-fix entry and its v20 hardware plan; resume with that plan, then Task 5). Stage 1 = v18:
    - **Done, Task 1** (`2ecf020`): `scripts/build-rootfs.sh firmware` (installed in
      `/srv/n9-rootfs`), packages, user `n9`, `/etc/locale.conf`, WirePlumber no-seat conf,
      `scripts/bt-test.sh`. Also fixed: rootfs tarballs packed every file as root:root (cp -a of the
