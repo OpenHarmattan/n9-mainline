@@ -1,18 +1,18 @@
 #!/bin/sh
-# One short display test session on the N9's rescue system (Phase 2, FRAMEDONE timeouts).
+# One short display test session on the N9's rescue system (Phase 2).
 # Usage: scripts/display-test.sh [--keep]
-#   Boot the rescue image first (scripts/boot.sh build/zImage-n9-v9-rescue) and wait for SSH.
+#   Boot the rescue image first (scripts/boot.sh build/zImage-n9-v12-rescue) and wait for SSH.
 #   --keep: leave the phone running at the end (default: blank the panel, then poweroff -f).
 #
 # What it does, in this order, with the owner asked what the screen shows at each step:
-#   1. copies build/modules in, starts netconsole to the host, mounts debugfs, enables the DSI and
-#      panel dev_dbg() messages;
-#   2. loads omapdrm (n9_cm_preframe=0: mainline's BTA before each frame) and panel-dsi-cm, kicks
-#      the deferred DSI encoder, dumps omapdss debugfs (DISPC/DSI registers, clocks, IRQs);
-#   3. tries n9_cm_preframe 1 (NOP+BTA), 2 (DCS window), 3 (both), each with a console write
-#      to force an update, and counts the "Framedone not received" errors after each;
-#   4. blanks the panel through fbdev (DRM disable: display off, sleep in, supplies off), then
-#      powers the phone off.
+#   1. copies build/modules in, starts netconsole to the host, mounts debugfs. The console
+#      loglevel and dynamic debug are left alone: WARN traces and dsi.c debug over netconsole
+#      flooded the console and stalled SSH before (v10/v11);
+#   2. loads omapdrm and panel-dsi-cm, kicks the deferred DSI encoder, counts vblank timeouts
+#      (fixed in 0011) and Framedone timeouts;
+#   3. writes 40 lines to the console and times them (each took >= 1 s with the vblank WARN);
+#   4. colour check: red, green, blue and white bars, top to bottom, written straight to fb0;
+#   5. blank, then unblank (hung in v10), then blank again; then powers the phone off.
 # Everything lands in build/hw/display-<time>/ (netconsole log, dmesg, debugfs dumps, notes).
 set -eu
 cd "$(dirname "$0")/.."
@@ -24,8 +24,8 @@ log() { echo "$(date +%T) $*" | tee -a "$OUT/notes.txt"; }
 ask() { printf '%s\n> ' "$1"; read -r a; echo "$(date +%T) Q: $1 A: $a" >>"$OUT/notes.txt"; }
 ph() { $SSH "$@"; }
 
-$SSH true || { echo "no SSH to the rescue system (boot build/zImage-n9-v9-rescue first)" >&2; exit 1; }
-ph 'uname -r; cat /proc/cmdline' | tee "$OUT/uname.txt"
+$SSH true || { echo "no SSH to the rescue system (boot build/zImage-n9-v12-rescue first)" >&2; exit 1; }
+ph 'uname -a; cat /proc/cmdline' | tee "$OUT/uname.txt"
 grep -q 'n9.nfsroot=' "$OUT/uname.txt" && { echo "this is not the rescue image" >&2; exit 1; }
 [ "$(ph uname -r)" = "$(ls build/modules/lib/modules)" ] || { echo "kernel/modules mismatch" >&2; exit 1; }
 
@@ -46,41 +46,81 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-log "1. modules, netconsole ($IF $HOSTMAC), debugfs"
-tar -C build/modules/lib/modules -cf - . | ph 'mkdir -p /lib/modules && tar -C /lib/modules -xf -'
-ph "dmesg -n 8; modprobe netconsole netconsole=6665@192.168.2.15/usb0,6666@192.168.2.14/$HOSTMAC
-    mountpoint -q /sys/kernel/debug || mount -t debugfs none /sys/kernel/debug"
-
-log "2. load omapdrm (n9_cm_preframe=0) + panel-dsi-cm"
-ph 'modprobe omapdrm n9_cm_preframe=0 &&
-    echo "file dsi.c +p; file panel-dsi-cm.c +p" >/sys/kernel/debug/dynamic_debug/control
-    modprobe panel-dsi-cm; sleep 2
-    if grep -q 4804fc00.encoder /sys/kernel/debug/devices_deferred 2>/dev/null; then
-        echo "kicking deferred 4804fc00.encoder"; echo 4804fc00.encoder >/sys/bus/platform/drivers_probe
-    fi' 2>&1 | tee -a "$OUT/notes.txt"
-sleep 8
 dump() {
     ph 'cd /sys/kernel/debug/omapdss 2>/dev/null && for f in *; do echo "=== $f"; cat "$f"; done' \
         >"$OUT/omapdss-$1.txt" 2>&1 || true
     ph dmesg >"$OUT/dmesg-$1.txt" 2>&1 || true
 }
+count() { grep -c "$1" "$OUT/dmesg-$2.txt" || true; }
+summary() {
+    log "$1: WARNs $(count 'WARNING:' "$1"), vblank timeouts $(count 'vblank wait timed out' "$1")," \
+        "Framedone timeouts $(count 'Framedone not received' "$1"), DSI errors $(count 'ACK with ERROR\|failed' "$1")"
+}
+
+log "1. modules, netconsole ($IF $HOSTMAC), debugfs"
+tar -C build/modules/lib/modules -cf - . | ph 'mkdir -p /lib/modules && tar -C /lib/modules -xf -'
+ph "modprobe netconsole netconsole=6665@192.168.2.15/usb0,6666@192.168.2.14/$HOSTMAC
+    mountpoint -q /sys/kernel/debug || mount -t debugfs none /sys/kernel/debug"
+
+log "2. load omapdrm + panel-dsi-cm"
+ph 'modprobe omapdrm && modprobe panel-dsi-cm; sleep 2
+    if grep -q 4804fc00.encoder /sys/kernel/debug/devices_deferred 2>/dev/null; then
+        echo "kicking deferred 4804fc00.encoder"; echo 4804fc00.encoder >/sys/bus/platform/drivers_probe
+    fi' 2>&1 | tee -a "$OUT/notes.txt"
+sleep 8
 dump 2-loaded
-fd() { grep -c 'Framedone not received' "$OUT/dmesg-$1.txt" || true; }
-log "after load: $(fd 2-loaded) framedone timeouts, WARNs: $(grep -c 'WARNING:' "$OUT/dmesg-2-loaded.txt" || true)"
-ask "Screen now? (NOLO disclaimer / black / garbage / stripe / console text / other)"
+summary 2-loaded
+ph 'cat /sys/class/backlight/*/brightness; cd /sys/class/graphics/fb0 &&
+    echo "fb0: $(cat virtual_size) stride $(cat stride) bpp $(cat bits_per_pixel) blank $(cat blank 2>/dev/null)"' \
+    2>&1 | tee -a "$OUT/notes.txt"
+ask "Screen now? (console text / black / garbage / other)"
 
-for P in 1 2 3; do
-    log "3. n9_cm_preframe=$P"
-    ph "echo $P >/sys/module/omapdrm/parameters/n9_cm_preframe; echo 'n9 preframe $P' >/dev/tty1; sleep 3"
-    dump "3-pre$P"
-    log "preframe $P: $(fd "3-pre$P") framedone timeouts in total"
-    ask "Screen now, with preframe $P?"
-done
+log "3. 40 console lines, timed"
+ph 'a=$(cut -d" " -f1 /proc/uptime)
+    i=0; while [ $i -lt 40 ]; do echo "n9 v12 console line $i" >/dev/tty1; i=$((i+1)); done
+    sleep 2; b=$(cut -d" " -f1 /proc/uptime); echo "40 lines + 2 s sleep: $a -> $b"' 2>&1 | tee -a "$OUT/notes.txt"
+dump 3-lines
+summary 3-lines
+ask "Did the 40 lines scroll by quickly? Screen now?"
 
-log "4. blank"
-ph 'echo 4 >/sys/class/graphics/fb0/blank; sleep 3' 2>&1 | tee -a "$OUT/notes.txt" || true
-dump 4-blanked
+log "4. colour bars"
+# fbcon would draw over the bars; unbind it from the framebuffer for the test.
+ph 'for c in /sys/class/vtconsole/vtcon*; do grep -q "frame buffer" $c/name && echo 0 >$c/bind; done; true'
+GEOM=$(ph 'cd /sys/class/graphics/fb0 && echo $(cat virtual_size | tr , " ") $(cat stride) $(cat bits_per_pixel)')
+log "fb0 geometry: $GEOM (width height stride bpp)"
+# shellcheck disable=SC2086
+python3 -I - $GEOM >"$OUT/bars.raw" <<'EOF'
+import sys
+w, h, stride, bpp = map(int, sys.argv[1:5])
+assert bpp == 32, f"unexpected bpp {bpp}"
+# XRGB8888, little endian: bytes B, G, R, X.
+colours = [(255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 255)]
+out = bytearray()
+for y in range(h):
+    r, g, b = colours[min(y * len(colours) // h, len(colours) - 1)]
+    row = bytes((b, g, r, 0)) * w
+    out += row + bytes(stride - len(row))
+sys.stdout.buffer.write(out)
+EOF
+ph 'cat >/dev/fb0' <"$OUT/bars.raw"
+sleep 2
+ask "Four bars, top to bottom: which colours? (expected red, green, blue, white)"
+ph 'for c in /sys/class/vtconsole/vtcon*; do grep -q "frame buffer" $c/name && echo 1 >$c/bind; done; true'
+
+log "5. blank, unblank, blank"
+ph 'echo 4 >/sys/class/graphics/fb0/blank; sleep 3; echo "blank=$(cat /sys/class/graphics/fb0/blank)"' \
+    2>&1 | tee -a "$OUT/notes.txt" || true
 ask "Screen after blanking? (dark / still lit)"
+# Unblank hung in v10: run it in the background and check whether it returns.
+ph '(echo 0 >/sys/class/graphics/fb0/blank; echo "unblank returned at $(cut -d" " -f1 /proc/uptime)") &
+    sleep 5; echo "blank=$(cat /sys/class/graphics/fb0/blank)"; echo "n9 v12 after unblank" >/dev/tty1' \
+    2>&1 | tee -a "$OUT/notes.txt" || true
+dump 5-unblanked
+summary 5-unblanked
+ask "Screen after unblanking? (console text back / dark / other)"
+ph 'echo 4 >/sys/class/graphics/fb0/blank; sleep 3' 2>&1 | tee -a "$OUT/notes.txt" || true
+dump 5-blanked
+ask "Screen after blanking again? (dark / still lit)"
 
 if [ $KEEP = 0 ]; then
     log "powering off"

@@ -1,0 +1,84 @@
+From f331a5237f6da0c0d30043f42c35ea5fb449e750 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Thu, 17 Dec 2026 16:00:25 +0100
+Subject: [PATCH 11/12] drm/omap: Report no vblank for manually updated
+ displays
+
+A manually updated display (DSI command mode) has no vblank: the DISPC
+scans out a frame only when the driver sends one, so the channel's VSYNC
+interrupt never fires. omapdrm already knows this and never calls
+drm_crtc_vblank_on() for such a CRTC, but omap_irq_enable_vblank() still
+succeeds. drm_crtc_vblank_get() then succeeds too, and a caller that
+waits for the next vblank times out.
+
+Since commit d8c4bddcd8bc ("drm/fb-helper: Synchronize dirty worker with
+vblank") the fbdev damage worker does this on every console update, so
+each one stalls for a second and logs a warning:
+
+  WARNING: drivers/gpu/drm/drm_vblank.c:1329 at drm_crtc_wait_one_vblank+0x194/0x220 [drm]
+  omapdrm omapdrm.0: [drm] vblank wait timed out on crtc 0
+  ...
+  drm_crtc_wait_one_vblank [drm] from drm_client_modeset_wait_for_vblank+0x58/0x6c [drm]
+  drm_client_modeset_wait_for_vblank [drm] from drm_fb_helper_damage_work+0x198/0x3c8 [drm_client_lib]
+
+Fail omap_irq_enable_vblank() for a manually updated CRTC, as the DRM
+core does for a CRTC without an enable_vblank hook. drm_crtc_vblank_get()
+then fails and nobody waits. The driver's own vblank users already skip
+manually updated CRTCs, and their page flip events are sent from the
+FRAMEDONE interrupt.
+
+Seen on the Nokia N9 (OMAP3630, panel-dsi-cm).
+
+Fixes: d8c4bddcd8bc ("drm/fb-helper: Synchronize dirty worker with vblank")
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ drivers/gpu/drm/omapdrm/omap_crtc.c | 2 +-
+ drivers/gpu/drm/omapdrm/omap_crtc.h | 1 +
+ drivers/gpu/drm/omapdrm/omap_irq.c  | 9 +++++++++
+ 3 files changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/gpu/drm/omapdrm/omap_crtc.c b/drivers/gpu/drm/omapdrm/omap_crtc.c
+index cd33e90b1d6..865ddc1f231 100644
+--- a/drivers/gpu/drm/omapdrm/omap_crtc.c
++++ b/drivers/gpu/drm/omapdrm/omap_crtc.c
+@@ -590,7 +590,7 @@ static void omap_crtc_mode_set_nofb(struct drm_crtc *crtc)
+ 	drm_display_mode_to_videomode(mode, &omap_crtc->vm);
+ }
+ 
+-static bool omap_crtc_is_manually_updated(struct drm_crtc *crtc)
++bool omap_crtc_is_manually_updated(struct drm_crtc *crtc)
+ {
+ 	struct omap_crtc *omap_crtc = to_omap_crtc(crtc);
+ 	struct omap_dss_device *dssdev = omap_crtc->pipe->output;
+diff --git a/drivers/gpu/drm/omapdrm/omap_crtc.h b/drivers/gpu/drm/omapdrm/omap_crtc.h
+index 68c1c779dd8..d54f99b8c8e 100644
+--- a/drivers/gpu/drm/omapdrm/omap_crtc.h
++++ b/drivers/gpu/drm/omapdrm/omap_crtc.h
+@@ -26,6 +26,7 @@ struct drm_crtc *omap_crtc_init(struct drm_device *dev,
+ 				struct omap_drm_pipeline *pipe,
+ 				struct drm_plane *plane);
+ int omap_crtc_wait_pending(struct drm_crtc *crtc);
++bool omap_crtc_is_manually_updated(struct drm_crtc *crtc);
+ void omap_crtc_error_irq(struct drm_crtc *crtc, u32 irqstatus);
+ void omap_crtc_vblank_irq(struct drm_crtc *crtc);
+ void omap_crtc_framedone_irq(struct drm_crtc *crtc, uint32_t irqstatus);
+diff --git a/drivers/gpu/drm/omapdrm/omap_irq.c b/drivers/gpu/drm/omapdrm/omap_irq.c
+index d0f895c43ee..55afd05fbd6 100644
+--- a/drivers/gpu/drm/omapdrm/omap_irq.c
++++ b/drivers/gpu/drm/omapdrm/omap_irq.c
+@@ -120,6 +120,15 @@ int omap_irq_enable_vblank(struct drm_crtc *crtc)
+ 
+ 	DBG("dev=%p, crtc=%u", dev, channel);
+ 
++	/*
++	 * A manually updated display (DSI command mode) has no vblank: the
++	 * DISPC only scans out a frame when one is sent, so the channel's
++	 * VSYNC interrupt never fires. Fail, so drm_crtc_vblank_get() fails
++	 * and nobody waits for a vblank that never comes.
++	 */
++	if (omap_crtc_is_manually_updated(crtc))
++		return -EINVAL;
++
+ 	spin_lock_irqsave(&priv->wait_lock, flags);
+ 	priv->irq_mask |= dispc_mgr_get_vsync_irq(priv->dispc,
+ 							     channel);

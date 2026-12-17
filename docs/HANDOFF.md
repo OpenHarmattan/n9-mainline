@@ -1,6 +1,6 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-17 (evening, after the v11 boot). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
+Last updated: 2026-12-17 (evening, v12 built after the v11 boot). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
 for the full findings, hardware table, risks and sources.
 
 ## Goal
@@ -37,6 +37,16 @@ Nokia N9 (RM-696, TI OMAP3630 HS, 1 GB RAM, stock MeeGo Harmattan PR1.3 on 2.6.3
 The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Phase 1a (the mainline kernel and rescue initramfs) passed its hardware exit checks on 2026-12-16. MyDocs (eMMC p1) was omitted from the backup at the owner's direction.
 
 ## Current state
+
+**2026-12-17 ~16:05 (no hardware): v12 built, not booted** (`build/zImage-n9-v12`,
+`build/zImage-n9-v12-rescue`). New **0011** fixes the 1 s vblank-wait WARN: the fbdev damage
+worker (upstream `d8c4bddcd8bc`, 2025) waits for a vblank whenever `drm_crtc_vblank_get()`
+succeeds, and `omap_irq_enable_vblank()` succeeded for the manually updated (command-mode) CRTC
+too, whose LCD VSYNC interrupt never fires in stall mode. It now returns `-EINVAL` there (as the
+core does for a CRTC without an `enable_vblank` hook), so `vblank_get` fails and nobody waits;
+page-flip events still come from FRAMEDONE. Upstream `06c2b8d7ea2` (in rc7) fixed only the
+fbdev-not-on-CRTC-0 case. The debug switch (old 0012) is dropped; the OneNAND LOCAL patch is
+now 0012. `scripts/display-test.sh` is rewritten for the v12 session (see the next steps).
 
 **2026-12-17 ~16:05 (hardware, v11-rescue): THE DISPLAY WORKS.** The owner saw the console text
 and the red/green/blue blocks, in portrait (480x854, as expected: no rotation yet). Panel enable
@@ -121,8 +131,8 @@ The local draft `scripts/backup-phone.sh` was not used for the verified backup. 
 
 | Step | Status |
 |---|---|
-| Kernel tree | **Done.** `external/linux` = mainline **v7.4-rc7** (`kernel/BASE`; rebase onto v7.4 when it ships) + `kernel/patches/` on branch `n9`. `scripts/kernel-prepare.sh` recreates it from scratch. After changing the tree, re-export: `rm kernel/patches/*.patch; git -C external/linux format-patch --no-signature -o ../../kernel/patches $(cat kernel/BASE)`. Keep the LOCAL patches last (0011 OneNAND, 0012 DSI debug switch). |
-| DT patches | **Done.** 0001 disables the TWL BCI `&charger` (N950/N9 dtsi: both are TWL5031). 0002 marks OneNAND `bootloader` + `config` read-only. 0003 adds ramoops @0x8f000000 to the N9 dts. 0004 adds the secure ROM RNG (`nokia,n900-rom-rng`, same node as the N900) to the N9 dts; without it the kernel has no entropy source and dropbear blocks in `getrandom()`. **LOCAL** (not upstream, now 0011): the whole-chip `omap2-onenand` partition read-only too, since it spans NOLO and CAL. `dtbs_check W=1`: no new warnings vs v7.4-rc7 (0004 rechecked on the N9). checkpatch: clean except for the missing `Signed-off-by` (the user must add it before sending; an AI may not) and the casing of the AI-attribution trailer. |
+| Kernel tree | **Done.** `external/linux` = mainline **v7.4-rc7** (`kernel/BASE`; rebase onto v7.4 when it ships) + `kernel/patches/` on branch `n9`. `scripts/kernel-prepare.sh` recreates it from scratch. After changing the tree, re-export: `rm kernel/patches/*.patch; git -C external/linux format-patch --no-signature -o ../../kernel/patches $(cat kernel/BASE)`. Keep the LOCAL patch last (0012 OneNAND; the 0012 DSI debug switch was dropped for v12). |
+| DT patches | **Done.** 0001 disables the TWL BCI `&charger` (N950/N9 dtsi: both are TWL5031). 0002 marks OneNAND `bootloader` + `config` read-only. 0003 adds ramoops @0x8f000000 to the N9 dts. 0004 adds the secure ROM RNG (`nokia,n900-rom-rng`, same node as the N900) to the N9 dts; without it the kernel has no entropy source and dropbear blocks in `getrandom()`. **LOCAL** (not upstream, now 0012): the whole-chip `omap2-onenand` partition read-only too, since it spans NOLO and CAL. `dtbs_check W=1`: no new warnings vs v7.4-rc7 (0004 rechecked on the N9). checkpatch: clean except for the missing `Signed-off-by` (the user must add it before sending; an AI may not) and the casing of the AI-attribution trailer. |
 | Config | **Done.** `kernel/n9.config` on `omap2plus_defconfig`. `ARCH_OMAP2PLUS_TYPICAL` off (it selects HIGHMEM), its other selects set by hand. Forced built-in cmdline `console=tty0 loglevel=7 printk.devkmsg=on panic=10`; `MTD_CMDLINE_PARTS` off; MUSB gadget-only; `HW_RANDOM` + `HW_RANDOM_OMAP3_ROM` built in. `scripts/check-config.sh` fails the build if any fragment line is lost. Still a broad multi-platform build (ARMv6, OMAP4/5, AM33xx, PCI, SATA come from omap2plus_defconfig); trimming is optional. |
 | Initramfs | **Verified on 7.4.** `initramfs/` + `scripts/build-initramfs.sh`: static busybox, Debian's dropbear + libs, ~4.3 MB. rcS: watchdog feeders on `/dev/watchdog0` (OMAP) and `watchdog1` (TWL), then `mdev -d` + `etc/mdev.conf` run `/sbin/n9-setro` for every `mmcblk*` device as it appears, heartbeat LED, ECM gadget (`1d6b:0104`, host MAC `02:4e:39:00:00:02`) at `192.168.2.15/24`, key-only dropbear, telnet fallback (`telnetd`, no password) on the USB IP. Host key persists in `build/keys/`. |
 | Image | **Built and booted.** `scripts/dev.sh scripts/build-kernel.sh` → `build/zImage-n9` (zImage + omap3-n9.dtb, ~7.9 MB). `build/zImage-n9-v2` is the image that passed the checks. `build/zImage-n9-v3` = v2 + the mdev hook in rcS: **built, not yet booted** (the hook itself was tested live on v2). |
@@ -278,7 +288,7 @@ that upstream probably hasn't run lately (Droid 4, the main DSI CM user, is OMAP
    every frame ("XXX no need to send this every frame, but dsi break if not done"); DRM
    panel-dsi-cm sends it once at enable.
 
-Patch **0012 (LOCAL, debug; was 0010)**: `omapdrm.n9_cm_preframe` (sysfs, read at every update): 0 = BTA
+Patch **0012 (LOCAL, debug; was 0010; dropped for v12)**: `omapdrm.n9_cm_preframe` (sysfs, read at every update): 0 = BTA
 (mainline), bit 0 = NOP+BTA (pre-20207f78382), bit 1 = DCS window + BTA (omapfb), 3 = both.
 Config: `OMAP2_DSS_DEBUGFS`, `OMAP2_DSS_COLLECT_IRQ_STATS`, `DYNAMIC_DEBUG` (the v8 dump had no
 DSS registers). Set aside by reasoning, not measured (the debugfs dumps should confirm): lane order (the reference port drives pixels with the same
@@ -411,20 +421,16 @@ fix the vblank wait, and blank + poweroff.
 
 ### Next steps
 
-1. **Display works since v11** (0008 reworked, 0009 FIFO thresholds, 0010 backlight 255; see
-   [v10 results](#2026-12-17-v10-on-hardware-framedone-works-screen-black)). Next: fix the 1 s
-   vblank-wait WARN on every fbcon update (`drm_client_modeset_wait_for_vblank`; a manually
-   updated CRTC has no vblank), check colours, check unblank, drop 0012 (debug switch), then
-   make the display built in / not blacklisted so every boot blanks the NOLO disclaimer
-   (burn-in). Later: landscape rotation, the 10 hidden rows, TE.
-   Earlier plan, done: run `scripts/display-test.sh` on v9-rescue (see the
-   [2026-12-17 findings](#2026-12-17-findings-off-the-phone)); then make the winning
-   `n9_cm_preframe` behaviour a proper patch, and drop 0010. Until then
-   every mainline boot keeps NOLO's static "device modified" disclaimer on the OLED (burn-in
-   risk): keep hardware sessions short. Debug on the rescue image (no `n9.nfsroot=`, so no
-   stale modules), copy `build/modules` in over SSH, start netconsole, load the modules by hand
-   (the recipe is in the display status). A stopgap if the fix takes long: once the panel
-   driver probes, `display off` + sleep-in would already blank it.
+1. **Boot `build/zImage-n9-v12-rescue` and run `scripts/display-test.sh`** (one short session,
+   charge in Harmattan first). It checks, asking the owner at each step: no vblank WARN and no
+   Framedone timeout at load; 40 console lines scroll fast (each took >= 1 s before); colour
+   bars red/green/blue/white top to bottom (fbcon unbound meanwhile); blank, **unblank** (hung
+   in v10; run in the background with a 5 s check), blank; then `poweroff -f`. Leaves the
+   loglevel and dynamic debug alone. If unblank still hangs, that is the next bug.
+   Then make the display built in / not blacklisted so every boot blanks the NOLO disclaimer
+   (burn-in); reinstall `build/modules` into `/srv/n9-rootfs` before a Debian boot. Later:
+   landscape rotation, the 10 hidden rows, TE. Until the display loads at every boot, keep
+   hardware sessions short.
 2. The deferred 1 h Debian uptime test, once the screen can be blanked (loop in the
    [workflow](#hardware-workflow-that-works) section).
 3. **Phase 2** (see the outline below). Natural first items: the BT firmware (`ti1273.bin` from the harvest), the
@@ -488,7 +494,7 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
    reference port disables it too.
 5. Keep eMMC read-only from test kernels until Debian-on-eMMC is deliberately started.
    Enforced by the initramfs rcS (`blockdev --setro`); OneNAND is read-only in our DT (patches
-   0002 + LOCAL 0009).
+   0002 + LOCAL 0012).
 6. Nokia firmware is harvested from the user's own phone and never redistributed.
 
 ## Milestone-1 design (approved 2026-12-16; deviations noted in the Phase 1a status)
