@@ -45,7 +45,7 @@ The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Ph
 
 ## Current state
 
-**At a glance (2026-12-17 ~23:00).** Kernel v19 = mainline v7.4-rc7 + 26 patches (Bluetooth tested as v19's modules on the v18 image; the v19 image itself not booted yet), RAM-booted with a
+**At a glance (2026-12-17 ~23:00).** Kernel v19 = mainline v7.4-rc7 + 26 patches (Bluetooth tested as v19's modules on the v18 image; v20 = 28, RX fix, built, not booted), RAM-booted with a
 bare `0xFFFF -b` (`build/reference/wait-nolo.sh build/zImage-n9-v19`), Debian 13 armhf on an
 NFS root over USB ECM (`root@192.168.2.15`).
 
@@ -62,7 +62,7 @@ audio, modem, sensors, suspend. Accelerometer: broken on this unit (deferred).
 
 Patch stack (`kernel/patches/`): 0001-0004 DT basics (BCI off, NOLO/CAL read-only, ramoops,
 ROM RNG); 0005-0011 display; 0012-0013 gauge; 0014-0017 TWL5031 BCC; 0018-0022 bq2415x + charger
-DT; 0023 `hci_nokia` firmware by chip version, 0024 `hci_sync` tolerate broken LE states, 0025 `hci_nokia` LE states quirk (v19); **0026 LOCAL** (whole-chip OneNAND read-only,
+DT; 0023 `hci_nokia` firmware by chip version, 0024 `hci_sync` tolerate broken LE states, 0025 `hci_nokia` LE states quirk (v19); 0026 8250_omap RTS after EFR, 0027 `hci_nokia` RTS-only runtime PM (v20, not booted); **0028 LOCAL** (whole-chip OneNAND read-only,
 never upstream, always last). None sent
 upstream yet: the owner adds `Signed-off-by` first.
 
@@ -720,10 +720,18 @@ fix the vblank wait, and blank + poweroff.
      already installed in `/srv/n9-rootfs`. **Not booted yet.**
    - **Done, Task 4** (hardware 22:44-22:58, see Current state): v19 (core patch 0024), adapter
      up, paired with the PC, Review Focus 1, 2, 4 passed with runtime PM held on.
-   - **Next, before Task 5: the RX fix** (Stage 2 row pulled forward): `hci_nokia` runtime
-     suspend/resume toggle RTS only and leave flow control on (check 8250_omap's auto-RTS order
-     with it); then repeat the `auto` scan: 0 new fe/pe/reassembly errors, devices found. Then
-     re-run a short Step 3/4 on that kernel. Owner: `sudo pacman -S bluez-obex` before Task 5.
+   - **RX fix built, not booted: v20** (Stage 2 rows pulled forward): 0026 `serial: 8250_omap:
+     Raise RTS only after enabling autoRTS` (the MCR write came before the LCR 0xbf / EFR access,
+     so the chip's first characters met parity + 2 stop bits), 0027 `Bluetooth: hci_nokia:
+     Toggle only RTS on runtime suspend and resume`; LOCAL = 0028. (The spec's "autoRTS only if
+     RTS rose after flow control" row is already fixed in 7.4: `restore_regs` re-applies mctrl
+     last.) Images `build/zImage-n9-v20`, `-v20-rescue`; modules in `/srv/n9-rootfs`.
+   - **Next: boot v20** (`build/reference/wait-nolo.sh build/zImage-n9-v20`; if the phone is in
+     Harmattan/`0421:0518`, power it off and on with the cable in): two inquiry scans with runtime
+     PM `auto` = 0 new fe/pe/brk/reassembly errors and devices found; then load
+     `build/hci_nokia-v19.ko` (old runtime PM, 8250 fix only) for one scan to tell the two fixes
+     apart; back to v20's module, connect to the PC and 3 power cycles. Then Task 5. Owner:
+     `sudo pacman -S bluez-obex` before Task 5's OBEX steps.
    - Task 5: profiles (session A host peer, session B the owner's devices). Task 6: handoff and
      the Stage 2 plan.
    - Firmware and BD addresses never in the repo or this file: logs stay in `build/hw/bt-*/`.
@@ -802,7 +810,7 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
    reference port disables it too.
 5. Keep eMMC read-only from test kernels until Debian-on-eMMC is deliberately started.
    Enforced by the initramfs rcS (`blockdev --setro`); OneNAND is read-only in our DT (patches
-   0002 + LOCAL 0026).
+   0002 + LOCAL 0028).
 6. Nokia firmware is harvested from the user's own phone and never redistributed.
 
 ## Milestone-1 design (approved 2026-12-16; deviations noted in the Phase 1a status)

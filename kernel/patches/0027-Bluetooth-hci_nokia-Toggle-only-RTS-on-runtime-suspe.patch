@@ -1,0 +1,64 @@
+From 728ea0ee4dae3b3d48a06556dd4831e4be4d2934 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Thu, 17 Dec 2026 23:00:34 +0100
+Subject: [PATCH 27/28] Bluetooth: hci_nokia: Toggle only RTS on runtime
+ suspend and resume
+
+The chip raises host-wakeup before it sends, which runtime-resumes the
+serdev device, and lowers it when done. Both runtime PM callbacks call
+nokia_flow_control(), which also turns hardware flow control on or
+off. That is a termios change: 8250_omap reprograms the UART and, on
+OMAP3, clears the RX FIFO, while the chip is about to send or still
+sending.
+
+On the Nokia N9 (WL1273, 3.69 Mbaud), every inquiry hit it: no
+devices found, the UART counted framing, parity and break errors,
+hci_nokia logged "Frame reassembly failed (-84)" and the core
+"Malformed HCI Event: 0x22", and a lost Inquiry Cancel reply left the
+controller unusable until the driver was rebound. With the device held
+runtime-active (power/control = on) the same inquiry found every
+device without a single error.
+
+Raise and lower RTS only. Flow control stays as nokia_setup() and
+nokia_reset() set it; RTS is what tells the chip whether it may send.
+
+Found by zsavajji in rm696_mainline_port.
+
+Tested on the Nokia N9 (ver_id 0xd1); N950/N900 untested.
+---
+ drivers/bluetooth/hci_nokia.c | 11 +++++++++--
+ 1 file changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/bluetooth/hci_nokia.c b/drivers/bluetooth/hci_nokia.c
+index 308fa0b8930..10ff1ae265d 100644
+--- a/drivers/bluetooth/hci_nokia.c
++++ b/drivers/bluetooth/hci_nokia.c
+@@ -803,11 +803,18 @@ static void nokia_bluetooth_serdev_remove(struct serdev_device *serdev)
+ 	hci_uart_unregister_device(&btdev->hu);
+ }
+ 
++/*
++ * The chip raises host-wakeup and then sends as soon as it sees RTS, so
++ * toggle RTS only. Changing flow control here is a termios change, which
++ * on OMAP3 clears the RX FIFO and can drop or misframe what the chip is
++ * already sending. Flow control itself is set up in nokia_setup() and
++ * nokia_reset().
++ */
+ static int nokia_bluetooth_runtime_suspend(struct device *dev)
+ {
+ 	struct serdev_device *serdev = to_serdev_device(dev);
+ 
+-	nokia_flow_control(serdev, false);
++	serdev_device_set_rts(serdev, false);
+ 	return 0;
+ }
+ 
+@@ -815,7 +822,7 @@ static int nokia_bluetooth_runtime_resume(struct device *dev)
+ {
+ 	struct serdev_device *serdev = to_serdev_device(dev);
+ 
+-	nokia_flow_control(serdev, true);
++	serdev_device_set_rts(serdev, true);
+ 	return 0;
+ }
+ 
