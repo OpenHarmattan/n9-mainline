@@ -1,7 +1,7 @@
-From 0db05e362155cf38f73be786a70e99d227e6ee58 Mon Sep 17 00:00:00 2001
+From 34d5de4195b429395801f7930f9bdb74fa26e6c6 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 22:24:19 +0100
-Subject: [PATCH 24/25] Bluetooth: hci_nokia: Mark the TI1273 LE firmware's LE
+Subject: [PATCH 25/26] Bluetooth: hci_nokia: Mark the TI1273 LE firmware's LE
  states as broken
 
 With nokia/ti1273_le.bin loaded, the Nokia N9's WL1273 answers HCI LE
@@ -13,8 +13,8 @@ of the 8 state bytes):
 
 The failed command fails the whole controller init, so the adapter
 never powers on. Set HCI_QUIRK_BROKEN_LE_STATES when the LE firmware
-was loaded, so the core skips the command. Devices that load another
-firmware file keep sending it.
+was loaded: the core then goes on past the failed command and does not
+use le_states. Devices that load another firmware file are unchanged.
 
 Found by zsavajji in rm696_mainline_port.
 

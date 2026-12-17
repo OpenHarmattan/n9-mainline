@@ -1,6 +1,6 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-17 (~22:45: Bluetooth Stage 1 Tasks 1-3 done on branch `n9-bluetooth`, **v18 built, not yet booted**; Task 4 next, in a new session. Before that: battery plan done, **the N9 charges on our kernel** (v17)). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
+Last updated: 2026-12-17 (~23:00: Bluetooth Task 4 done on hardware: **the adapter works** (v19), pairs with the PC; inquiry bursts garble RX while runtime PM toggles flow control, so the RX fix is pulled into Stage 1 before Task 5. Before that: battery plan done, **the N9 charges on our kernel** (v17)). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
 for the full findings, hardware table, risks and sources.
 
 ## Goal
@@ -45,8 +45,8 @@ The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Ph
 
 ## Current state
 
-**At a glance (2026-12-17 ~22:45).** Kernel v17 = mainline v7.4-rc7 + 23 patches (v18 = 25, built, not booted), RAM-booted with a
-bare `0xFFFF -b` (`build/reference/wait-nolo.sh build/zImage-n9-v17`), Debian 13 armhf on an
+**At a glance (2026-12-17 ~23:00).** Kernel v19 = mainline v7.4-rc7 + 26 patches (Bluetooth tested as v19's modules on the v18 image; the v19 image itself not booted yet), RAM-booted with a
+bare `0xFFFF -b` (`build/reference/wait-nolo.sh build/zImage-n9-v19`), Debian 13 armhf on an
 NFS root over USB ECM (`root@192.168.2.15`).
 
 | Works on hardware | Since |
@@ -55,15 +55,47 @@ NFS root over USB ECM (`root@192.168.2.15`).
 | Display: console on the built-in panel, blanks after 60 s, landscape | v14 / v15 |
 | Battery gauge (bq27521, OCV-based capacity) | v15 |
 | USB charging: TWL5031 BCC switch + guard, bq24153 at our limits | v16 / v17 |
+| Bluetooth adapter (WL1273, LE firmware), pairing with the PC, power/rfkill cycles, re-probe | v19 (RX workaround: see below) |
 
-Not yet: Bluetooth (in progress: v18 built with the two `hci_nokia` patches, not booted; see Next steps), Wi-Fi, touchscreen, keys,
+Not yet: Bluetooth profiles and clean RX under runtime PM (in progress; see Next steps), Wi-Fi, touchscreen, keys,
 audio, modem, sensors, suspend. Accelerometer: broken on this unit (deferred).
 
 Patch stack (`kernel/patches/`): 0001-0004 DT basics (BCI off, NOLO/CAL read-only, ramoops,
 ROM RNG); 0005-0011 display; 0012-0013 gauge; 0014-0017 TWL5031 BCC; 0018-0022 bq2415x + charger
-DT; 0023-0024 `hci_nokia` (v18, not yet booted); **0025 LOCAL** (whole-chip OneNAND read-only,
+DT; 0023 `hci_nokia` firmware by chip version, 0024 `hci_sync` tolerate broken LE states, 0025 `hci_nokia` LE states quirk (v19); **0026 LOCAL** (whole-chip OneNAND read-only,
 never upstream, always last). None sent
 upstream yet: the owner adds `Signed-off-by` first.
+
+**2026-12-17 22:44-22:58 (hardware, v18 image, v19 modules): Bluetooth bring-up (BT plan Task 4).**
+- Log `build/hw/bt-20261217-v19/` (gitignored). 14 min, `systemctl poweroff`, battery 94 %.
+- **v18 failed:** `hci0` DOWN, `0x201c` still failed. On 7.4 `HCI_QUIRK_BROKEN_LE_STATES` only
+  stops the core *using* `le_states`; `hci_init2_sync()` still sends the command and aborts on
+  its failure. New core patch **0024** `Bluetooth: hci_sync: Don't fail init on broken LE Read
+  Supported States`: with the quirk, a failed reply is ignored (warning). Not "skip the command"
+  as the reference port does: that would zero `le_states` on btusb/QCA quirk users whose command
+  succeeds (`is_advertising_allowed()` reads it without the quirk). 0025 = the quirk (message
+  fixed), LOCAL = 0026. Tested by reloading `bluetooth.ko` on the running v18 (BT=m; only it
+  changed): `hci0` UP RUNNING, `btmgmt` powered br/edr le, the LE file loaded.
+- **UART2 counters:** on 7.4 `/proc/tty/driver/serial_8250` (fe/pe/oe/brk printed only when
+  nonzero); `bt-test.sh snap` reads it. Baseline: none, hciconfig errors 0.
+- **Mainline already runs at 3.69 Mbaud** (`MAX_BAUD_RATE 3692300`), not slower as the plan
+  assumed.
+- **RX garbled during inquiry** (Review Focus 3): with runtime PM `auto`, a scan found 0 devices,
+  fe 4->16, pe 2->10, brk 1->2, 7x `Frame reassembly failed (-84)`, `Malformed HCI Event: 0x22`,
+  and the controller then wedged (`Inquiry Cancel` timeout, `power off` failed) until a
+  re-probe. With `serial0-0/power/control` = `on`: 5 devices, **0 new errors**; reproduced both
+  ways. Cause: `nokia_bluetooth_runtime_resume/suspend` toggle *flow control* (a termios change:
+  OMAP3 clears the RX FIFO, EFR access) each time the chip raises/lowers host-wakeup, i.e. while
+  it sends. Not DMA (unchanged between the two runs). The spec's Stage 2 row "RTS-only toggling
+  while the chip may send" is pulled into Stage 1; the H4 resync row (a lost event wedges the
+  controller) is the next candidate.
+- With `power/control=on` as a workaround: **Goal 1 passed** (scan, pair, trust, connect to the
+  PC; the PC offered A2DP/HFP; `Bonded: no` to look at). **Review Focus 1/4 passed**: 10 power
+  cycles, every power off 494-964 ms, all scanning after; 5 rfkill cycles and a re-probe
+  powered and scanning; no new errors. **Review Focus 2 passed**: without `ti1273_le.bin` the
+  error names it (-2), no fallback, `power on` fails in 315 ms; restored + re-probe = powered.
+- `host/bt-peer.py`: agent, gatt, hog, rfcomm checked as user, nap by the owner under sudo;
+  BlueZ accepts the HoG service. Host obexd needs Arch's `bluez-obex` (not installed yet).
 
 **2026-12-17 22:16-22:23 (hardware, v17 into Debian): Bluetooth baseline (BT plan Task 2).**
 - Log `build/hw/bt-20261217-2215/` (gitignored: holds the BD address). About 7 min on v17,
@@ -686,13 +718,12 @@ fix the vblank wait, and blank + poweroff.
      LOCAL OneNAND is now **0025**; `CONFIG_UHID=m`. Build, `W=1`, check-config clean; checkpatch
      only the missing Signed-off-by. Images `build/zImage-n9-v18`, `-v18-rescue`; v18 modules
      already installed in `/srv/n9-rootfs`. **Not booted yet.**
-   - **Next, Task 4:** write `host/bt-peer.py` (no phone; host has BlueZ 5.88, python-dbus 1.5.1,
-     adapter powered, 16 adv instances; **host obexd is not running**: `systemctl --user` has no
-     active `obex`, find how Arch starts it before `obex-agent`). Then boot v18
-     (`build/reference/wait-nolo.sh build/zImage-n9-v18`), and **first** find where UART2's
-     fe/pe/oe counters live: `/proc/tty/driver/serial` was missing on v17 (check
-     `/proc/tty/drivers`), and fix `bt-test.sh snap` before relying on it (Review Focus 3).
-     Then plan steps 2-6 (bring-up, 10 power + 5 rfkill cycles + re-probe, missing-firmware test).
+   - **Done, Task 4** (hardware 22:44-22:58, see Current state): v19 (core patch 0024), adapter
+     up, paired with the PC, Review Focus 1, 2, 4 passed with runtime PM held on.
+   - **Next, before Task 5: the RX fix** (Stage 2 row pulled forward): `hci_nokia` runtime
+     suspend/resume toggle RTS only and leave flow control on (check 8250_omap's auto-RTS order
+     with it); then repeat the `auto` scan: 0 new fe/pe/reassembly errors, devices found. Then
+     re-run a short Step 3/4 on that kernel. Owner: `sudo pacman -S bluez-obex` before Task 5.
    - Task 5: profiles (session A host peer, session B the owner's devices). Task 6: handoff and
      the Stage 2 plan.
    - Firmware and BD addresses never in the repo or this file: logs stay in `build/hw/bt-*/`.
@@ -718,6 +749,8 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 ### Phone
 
+- At the end of the 2026-12-17 Bluetooth bring-up session (v18 image + v19 modules, 22:44-22:58):
+  **powered off** (`systemctl poweroff`, 14 min, battery 94 %).
 - At the end of the 2026-12-17 Bluetooth baseline session (v17, 22:16-22:23): **powered off**
   (`systemctl poweroff`, ~7 min). The live NFS root now has BlueZ, PipeWire, user `n9` and the
   v18 modules.
@@ -769,7 +802,7 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
    reference port disables it too.
 5. Keep eMMC read-only from test kernels until Debian-on-eMMC is deliberately started.
    Enforced by the initramfs rcS (`blockdev --setro`); OneNAND is read-only in our DT (patches
-   0002 + LOCAL 0023).
+   0002 + LOCAL 0026).
 6. Nokia firmware is harvested from the user's own phone and never redistributed.
 
 ## Milestone-1 design (approved 2026-12-16; deviations noted in the Phase 1a status)
