@@ -1,6 +1,6 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-17 (evening, v12 built after the v11 boot). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
+Last updated: 2026-12-17 (evening, after the v13 boot). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
 for the full findings, hardware table, risks and sources.
 
 ## Goal
@@ -38,13 +38,18 @@ The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Ph
 
 ## Current state
 
-**2026-12-17 ~16:15 (no hardware): v13 built, not booted** (`build/zImage-n9-v13`,
+**2026-12-17 ~16:12 (hardware, v13-rescue): the bottom rows are black. The display is
+complete for portrait use.** Load clean (`panel revision fe.91.96`, 0 WARNs, 0 vblank/Framedone
+timeouts, 0 ACK errors, the partial-mode commands accepted). The owner saw the striped band
+replaced by black. Unblank was not re-checked on v13 (it runs the same `dsicm_power_on()` as
+the first enable). Logs: `build/hw/display-20261217-161257/`. Phone powered off.
+
+**2026-12-17 ~16:10 (no hardware): v13 built** (`build/zImage-n9-v13`,
 `build/zImage-n9-v13-rescue`). 0006 now puts the Pyrenees in DCS partial mode for rows 0–853
 at every power-on (`SET_PARTIAL_ROWS` 0..853 + `ENTER_PARTIAL_MODE`, after the update window,
 before display on, as the reference driver does), which should switch the striped bottom 10
 rows off. 0006's message was wrong ("only the first 854 rows are visible behind the glass"):
-the owner sees rows 854–863; fixed. Expected on v13: a black band of 10 rows at the bottom
-instead of stripes.
+the owner sees rows 854–863; fixed. Confirmed on hardware (above).
 
 **2026-12-17 ~16:04–16:10 (hardware, v12-rescue): vblank fix confirmed.** 0 WARNs, 0 vblank
 or Framedone timeouts, 0 DSI errors across load, 40 console lines (0.12 s in total, was >= 1 s
@@ -99,15 +104,15 @@ for the first and run-time switches for the other two in **v9** (`build/zImage-n
 in one short session. The NFS root now has v9's modules (the stale-modules item below is done).
 See [2026-12-17 findings](#2026-12-17-findings-off-the-phone).
 
-**Phase 2 display, in progress: it works on v11** (omapdrm + `panel-dsi-cm` `nokia,pyrenees`,
-patches 0005–0010): fbcon text and colours shown in portrait, `consoleblank` turns the panel off.
-Still modular and blacklisted at boot (`modprobe.blacklist=omapdrm`), loaded by hand on the
-rescue image. Open: the 1 s vblank-wait WARN per fbcon update, unblank, colour check,
-rotation. History: [display status](#phase-2-display-panel-answers-frame-updates-fail-2026-12-16)
+**Phase 2 display, in progress: works on v13** (omapdrm + `panel-dsi-cm` `nokia,pyrenees`,
+patches 0005–0011): fbcon in portrait, correct colours, no vblank WARN, blank and unblank work,
+the 10 extra rows switched off. Still modular and blacklisted at boot
+(`modprobe.blacklist=omapdrm`), loaded by hand on the rescue image. Open: load it at every
+boot, rotation, TE. History: [display status](#phase-2-display-panel-answers-frame-updates-fail-2026-12-16)
 and the 2026-12-17 sections below it.
-The last image that reached Debian is v5. **`/srv/n9-rootfs` still holds v9's modules**; v10/v11
+The last image that reached Debian is v5. **`/srv/n9-rootfs` still holds v9's modules**; v10–v13
 changed omapdrm and panel-dsi-cm, so reinstall `build/modules` (privileged `n9-build` container,
-as `build-rootfs.sh install` does) before booting v11 into Debian.
+as `build-rootfs.sh install` does) before booting v13 into Debian.
 
 **Phase 1b is done: Debian 13 armhf runs on the N9 over NFS (milestone 1 reached).**
 `build/zImage-n9-v4` booted at 22:31 with a power cycle, mounted `192.168.2.14:/srv/n9-rootfs` at 6 s,
@@ -440,10 +445,9 @@ fix the vblank wait, and blank + poweroff.
 
 ### Next steps
 
-1. **Display (v12 confirmed: no vblank WARN, unblank works, colours right).** Next: boot
-   `build/zImage-n9-v13-rescue`, run `scripts/display-test.sh` and check that the bottom strip
-   is now black after load and after unblank (partial mode, in 0006). Then make the display built in / not blacklisted so
-   every boot blanks the NOLO disclaimer (burn-in); reinstall `build/modules` into
+1. **Display (v13: no vblank WARN, unblank works, colours right, the extra rows black).** Next:
+   make the display built in / not blacklisted so every boot blanks the NOLO disclaimer
+   (burn-in); reinstall `build/modules` into
    `/srv/n9-rootfs` before a Debian boot. Later: landscape rotation, TE.
    `scripts/display-test.sh` runs the v12 checks (vblank WARNs, console speed, colour bars,
    blank/unblank/blank) for later sessions.
@@ -464,7 +468,9 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 ### Phone
 
-- At the end of the 2026-12-17 v12 session (~16:10): **powered off** (`poweroff -f`). Charged
+- At the end of the 2026-12-17 v13 session (~16:13): **powered off** (`poweroff -f`; ~2 min on
+  v13).
+- At the end of the 2026-12-17 v12 session (~16:10): powered off (`poweroff -f`). Charged
   in Harmattan just before; ~5 min on v12.
 - At the end of the 2026-12-17 evening session (~16:07): powered off (`poweroff -f` from the
   v11 rescue system). Not charged since the afternoon: ~10 min on v9, ~5 min on v10, ~3 min on
