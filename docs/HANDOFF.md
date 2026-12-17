@@ -1,6 +1,6 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-16. Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
+Last updated: 2026-12-17. Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
 for the full findings, hardware table, risks and sources.
 
 ## Goal
@@ -38,15 +38,22 @@ The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Ph
 
 ## Current state
 
-Last session: 2026-12-16 (late evening, ended 23:16). Git repo, branch `main`.
+Last session: 2026-12-17 morning, off the phone (source analysis, v9 built, unbooted). Before
+that: 2026-12-16, ended 23:16. Git repo, branch `main`.
+
+**2026-12-17 (no hardware):** three causes for the FRAMEDONE timeouts found in the source, a fix
+for the first and run-time switches for the other two in **v9** (`build/zImage-n9-v9`,
+`build/zImage-n9-v9-rescue`, built, not booted), and `scripts/display-test.sh` runs the whole test
+in one short session. The NFS root now has v9's modules (the stale-modules item below is done).
+See [2026-12-17 findings](#2026-12-17-findings-off-the-phone).
 
 **Phase 2 display, in progress:** the N9 panel answers over DSI on mainline (omapdrm +
 `panel-dsi-cm` `nokia,pyrenees`), but every frame update times out (FRAMEDONE never arrives).
 The display stays modular and blacklisted at boot until updates work. See the
 [display status](#phase-2-display-panel-answers-frame-updates-fail-2026-12-16).
-**The current `kernel/n9.config` has not been booted with the NFS root:** the last image that
-reached Debian is v5. Before the next Debian boot, install the current modules into
-`/srv/n9-rootfs` (the root there still holds v5's).
+The last image that reached Debian is v5. `/srv/n9-rootfs` holds v9's modules since 2026-12-17
+(installed with a privileged `n9-build` container, as `build-rootfs.sh install` does), so boot v9
+for Debian, not v5.
 
 **Phase 1b is done: Debian 13 armhf runs on the N9 over NFS (milestone 1 reached).**
 `build/zImage-n9-v4` booted at 22:31 with a power cycle, mounted `192.168.2.14:/srv/n9-rootfs` at 6 s,
@@ -89,8 +96,8 @@ The local draft `scripts/backup-phone.sh` was not used for the verified backup. 
 
 | Step | Status |
 |---|---|
-| Kernel tree | **Done.** `external/linux` = mainline **v7.4-rc7** (`kernel/BASE`; rebase onto v7.4 when it ships) + `kernel/patches/` on branch `n9`. `scripts/kernel-prepare.sh` recreates it from scratch. After changing the tree, re-export: `rm kernel/patches/*.patch; git -C external/linux format-patch --no-signature -o ../../kernel/patches $(cat kernel/BASE)`. Keep the LOCAL patch last. |
-| DT patches | **Done.** 0001 disables the TWL BCI `&charger` (N950/N9 dtsi: both are TWL5031). 0002 marks OneNAND `bootloader` + `config` read-only. 0003 adds ramoops @0x8f000000 to the N9 dts. 0004 adds the secure ROM RNG (`nokia,n900-rom-rng`, same node as the N900) to the N9 dts; without it the kernel has no entropy source and dropbear blocks in `getrandom()`. **LOCAL** (not upstream, now 0008): the whole-chip `omap2-onenand` partition read-only too, since it spans NOLO and CAL. `dtbs_check W=1`: no new warnings vs v7.4-rc7 (0004 rechecked on the N9). checkpatch: clean except for the missing `Signed-off-by` (the user must add it before sending; an AI may not) and the casing of the AI-attribution trailer. |
+| Kernel tree | **Done.** `external/linux` = mainline **v7.4-rc7** (`kernel/BASE`; rebase onto v7.4 when it ships) + `kernel/patches/` on branch `n9`. `scripts/kernel-prepare.sh` recreates it from scratch. After changing the tree, re-export: `rm kernel/patches/*.patch; git -C external/linux format-patch --no-signature -o ../../kernel/patches $(cat kernel/BASE)`. Keep the LOCAL patches last (0009 OneNAND, 0010 DSI debug switch). |
+| DT patches | **Done.** 0001 disables the TWL BCI `&charger` (N950/N9 dtsi: both are TWL5031). 0002 marks OneNAND `bootloader` + `config` read-only. 0003 adds ramoops @0x8f000000 to the N9 dts. 0004 adds the secure ROM RNG (`nokia,n900-rom-rng`, same node as the N900) to the N9 dts; without it the kernel has no entropy source and dropbear blocks in `getrandom()`. **LOCAL** (not upstream, now 0009): the whole-chip `omap2-onenand` partition read-only too, since it spans NOLO and CAL. `dtbs_check W=1`: no new warnings vs v7.4-rc7 (0004 rechecked on the N9). checkpatch: clean except for the missing `Signed-off-by` (the user must add it before sending; an AI may not) and the casing of the AI-attribution trailer. |
 | Config | **Done.** `kernel/n9.config` on `omap2plus_defconfig`. `ARCH_OMAP2PLUS_TYPICAL` off (it selects HIGHMEM), its other selects set by hand. Forced built-in cmdline `console=tty0 loglevel=7 printk.devkmsg=on panic=10`; `MTD_CMDLINE_PARTS` off; MUSB gadget-only; `HW_RANDOM` + `HW_RANDOM_OMAP3_ROM` built in. `scripts/check-config.sh` fails the build if any fragment line is lost. Still a broad multi-platform build (ARMv6, OMAP4/5, AM33xx, PCI, SATA come from omap2plus_defconfig); trimming is optional. |
 | Initramfs | **Verified on 7.4.** `initramfs/` + `scripts/build-initramfs.sh`: static busybox, Debian's dropbear + libs, ~4.3 MB. rcS: watchdog feeders on `/dev/watchdog0` (OMAP) and `watchdog1` (TWL), then `mdev -d` + `etc/mdev.conf` run `/sbin/n9-setro` for every `mmcblk*` device as it appears, heartbeat LED, ECM gadget (`1d6b:0104`, host MAC `02:4e:39:00:00:02`) at `192.168.2.15/24`, key-only dropbear, telnet fallback (`telnetd`, no password) on the USB IP. Host key persists in `build/keys/`. |
 | Image | **Built and booted.** `scripts/dev.sh scripts/build-kernel.sh` → `build/zImage-n9` (zImage + omap3-n9.dtb, ~7.9 MB). `build/zImage-n9-v2` is the image that passed the checks. `build/zImage-n9-v3` = v2 + the mdev hook in rcS: **built, not yet booted** (the hook itself was tested live on v2). |
@@ -188,7 +195,7 @@ Journal items seen in Debian (none block milestone 1):
 The screen shows NOLO's "device modified" disclaimer for the whole mainline session (burn-in risk).
 First step towards omapdrm + panel-dsi-cm:
 
-- Patches 0005–0007 (before the LOCAL patch, now 0008): dt-binding `nokia,pyrenees`; a
+- Patches 0005–0007 (before the LOCAL patches, now 0009–0010): dt-binding `nokia,pyrenees`; a
   `pyrenees_data` entry in DRM `panel-dsi-cm` (480x**854**, 48x87 mm, no TE yet); the N9 display
   in `omap3-n9.dts` (as the N950's, lanes `<2 3 4 5 0 1>` and the pyrenees compatible, both from
   the reference port, which drives the panel with a heavily patched omapfb instead).
@@ -224,14 +231,54 @@ First step towards omapdrm + panel-dsi-cm:
   with the same driver, so compare its DSI clocks/config with ours, check whether
   `te_support`/TE or the 854-row frame matters, and check upstream for OMAP3 DSI command
   mode regressions). Keep the display modular and blacklisted until updates work.
+#### 2026-12-17 findings (off the phone)
+
+Code reading of v7.4-rc7 omapdrm against the reference port (`external/rm696_mainline_port`,
+whose omapfb drives this panel), and the v8 log. Three suspects, all OMAP3 command-mode paths
+that upstream probably hasn't run lately (Droid 4, the main DSI CM user, is OMAP4):
+
+1. **The first frame's event is lost (a bug, fixed in patch 0008, upstream candidate).** On OMAP3,
+   `omap_atomic_commit_tail()` commits planes *before* the modeset enables (fc5cc9678e13, 2017,
+   against sync losts). The CRTC isn't enabled yet at `omap_crtc_atomic_flush()`, so for a
+   manually updated display no update starts and the event is never armed: that is the WARN in
+   `drm_atomic_helper_commit_hw_done` (event not consumed) and then every `flip_done timed out`
+   (10 s each). 0008 defers the flush + event to `omap_crtc_set_enabled()`. This explains the
+   DRM-side timeouts, not necessarily the missing FRAMEDONE.
+2. **No NOP before each frame since `20207f78382`** (2026-08, "avoid sending bta sync all the time
+   in writes", tested on video mode only). The update used to send DCS NOP + BTA on VC_CMD; now a
+   BTA only. The old comment says updates stop working without something sent between frames.
+3. **No update window per frame.** omapfb's panel-dsi-cm sends DCS column/page address before
+   every frame ("XXX no need to send this every frame, but dsi break if not done"); DRM
+   panel-dsi-cm sends it once at enable.
+
+Patch **0010 (LOCAL, debug)**: `omapdrm.n9_cm_preframe` (sysfs, read at every update): 0 = BTA
+(mainline), bit 0 = NOP+BTA (pre-20207f78382), bit 1 = DCS window + BTA (omapfb), 3 = both.
+Config: `OMAP2_DSS_DEBUGFS`, `OMAP2_DSS_COLLECT_IRQ_STATS`, `DYNAMIC_DEBUG` (the v8 dump had no
+DSS registers). Ruled out for now: lane order (the reference port drives pixels with the same
+`<2 3 4 5 0 1>`), clocks (pck 24.6 MHz × 1.5 → ~221 MHz DDR on 2 lanes, as the reference's
+221.76), and the GO bit (omapfb doesn't set it for manual updates either). Noticed in passing
+(upstream, harmless with `te_support = false`): `dsi.c` and `panel-dsi-cm.c` look up GPIO
+con_id `"te-gpios"`, i.e. property `te-gpios-gpios`, so the TE GPIO is never found.
+
+**Blanking:** the DRM disable path already powers the panel down (display off, sleep in, then
+`vpnl`/`vddi` off). `consoleblank=60` reaches it once commits aren't jammed by suspect 1, and
+`display-test.sh` forces it with `fb0/blank` = 4. That's the stopgap; no extra code.
+
+**Next session (~5 min of screen):** `scripts/boot.sh build/zImage-n9-v9-rescue`, then
+`scripts/display-test.sh`. It asks what the screen shows at each step, and on any failure still
+blanks and powers off. Results go to `build/hw/display-<time>/`. If FRAMEDONE still never comes
+with any switch value, read `omapdss-*.txt`: DISPC_IRQSTATUS / DSI_IRQSTATUS / DSI_VC_CTRL(0),
+and the DSI PLL/HS clock lines.
+
 - Not done yet: the 10 hidden rows (the reference uses DCS partial mode; check whether rows
   854–863 show), TE, rotation to landscape, backlight/brightness behaviour, and the
   reference's ULPS, L3-hold and low-power-mode handling.
 
 ### Next steps
 
-1. **Display: fix the FRAMEDONE timeouts** (details and leads in the
-   [display status](#phase-2-display-panel-answers-frame-updates-fail-2026-12-16)). Until then
+1. **Display: run `scripts/display-test.sh` on v9-rescue** (see the
+   [2026-12-17 findings](#2026-12-17-findings-off-the-phone)); then make the winning
+   `n9_cm_preframe` behaviour a proper patch, and drop 0010. Until then
    every mainline boot keeps NOLO's static "device modified" disclaimer on the OLED (burn-in
    risk): keep hardware sessions short. Debug on the rescue image (no `n9.nfsroot=`, so no
    stale modules), copy `build/modules` in over SSH, start netconsole, load the modules by hand
@@ -293,7 +340,7 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
    reference port disables it too.
 5. Keep eMMC read-only from test kernels until Debian-on-eMMC is deliberately started.
    Enforced by the initramfs rcS (`blockdev --setro`); OneNAND is read-only in our DT (patches
-   0002 + LOCAL 0008).
+   0002 + LOCAL 0009).
 6. Nokia firmware is harvested from the user's own phone and never redistributed.
 
 ## Milestone-1 design (approved 2026-12-16; deviations noted in the Phase 1a status)

@@ -1,0 +1,89 @@
+From b3e7cf361e35a1b64e36c8264c12a515af626e09 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Thu, 17 Dec 2026 07:42:02 +0100
+Subject: [PATCH 10/10] LOCAL: drm/omap: dsi: N9 debug switch for what precedes
+ each frame
+
+Not for upstream. Module parameter n9_cm_preframe, read at every
+command mode update, to test on the N9 which of the following makes
+FRAMEDONE arrive: a BTA only (mainline since 20207f78382 ("drm/omap: dsi:
+avoid sending bta sync all the time in writes")), the DCS NOP and BTA
+from before that commit (bit 0), or the column and page address window
+before every frame, as omapfb's panel-dsi-cm does (bit 1).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ drivers/gpu/drm/omapdrm/dss/dsi.c | 53 ++++++++++++++++++++++++++++++-
+ 1 file changed, 52 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/gpu/drm/omapdrm/dss/dsi.c b/drivers/gpu/drm/omapdrm/dss/dsi.c
+index 838b34ea7e3..ce168cfe27e 100644
+--- a/drivers/gpu/drm/omapdrm/dss/dsi.c
++++ b/drivers/gpu/drm/omapdrm/dss/dsi.c
+@@ -63,6 +63,21 @@ static bool dsi_perf;
+ module_param(dsi_perf, bool, 0644);
+ #endif
+ 
++/*
++ * N9 bring-up (LOCAL, not for upstream): what to send on VC_CMD before each
++ * command-mode frame. 0: a BTA only (mainline since 20207f78382). Bit 0: a
++ * DCS NOP followed by a BTA (mainline before 20207f78382). Bit 1: the DCS
++ * column and page address window for the whole frame, each followed by a BTA,
++ * as omapfb's panel-dsi-cm does for every frame ("dsi break if not done").
++ * Read at every update, so it can be changed at run time.
++ */
++static unsigned int n9_cm_preframe;
++module_param(n9_cm_preframe, uint, 0644);
++MODULE_PARM_DESC(n9_cm_preframe, "N9 debug: bit0 NOP+BTA, bit1 DCS window before each frame");
++
++static ssize_t _omap_dsi_host_transfer(struct dsi_data *dsi, int vc,
++				       const struct mipi_dsi_msg *msg);
++
+ /* Note: for some reason video mode seems to work only if VC_VIDEO is 0 */
+ #define VC_VIDEO	0
+ #define VC_CMD		1
+@@ -3261,7 +3276,43 @@ static int dsi_update_channel(struct omap_dss_device *dssdev, int vc)
+ 	 * updates stop working. This is probably related to DSI spec stating
+ 	 * that the DSI host should transition to LP at least once per frame.
+ 	 */
+-	r = dsi_vc_send_bta_sync(dssdev, VC_CMD);
++	if (n9_cm_preframe & 2) {
++		u16 cols = dsi->vm.hactive - 1, rows = dsi->vm.vactive - 1;
++		u8 col[] = { MIPI_DCS_SET_COLUMN_ADDRESS, 0, 0, cols >> 8, cols & 0xff };
++		u8 row[] = { MIPI_DCS_SET_PAGE_ADDRESS, 0, 0, rows >> 8, rows & 0xff };
++		struct mipi_dsi_msg msg = {
++			.channel = dsi->dsidev->channel,
++			.type = MIPI_DSI_DCS_LONG_WRITE,
++			.flags = MIPI_DSI_MSG_REQ_ACK,
++			.tx_len = sizeof(col),
++			.tx_buf = col,
++		};
++
++		r = _omap_dsi_host_transfer(dsi, VC_CMD, &msg);
++		if (r >= 0) {
++			msg.tx_buf = row;
++			r = _omap_dsi_host_transfer(dsi, VC_CMD, &msg);
++		}
++		if (r < 0) {
++			DSSWARN("n9: failed to send the update window: %d\n", r);
++			goto err;
++		}
++	}
++
++	if (n9_cm_preframe & 1) {
++		const u8 nop[] = { MIPI_DCS_NOP };
++		const struct mipi_dsi_msg msg = {
++			.channel = dsi->dsidev->channel,
++			.type = MIPI_DSI_DCS_SHORT_WRITE,
++			.flags = MIPI_DSI_MSG_REQ_ACK,
++			.tx_len = sizeof(nop),
++			.tx_buf = nop,
++		};
++
++		r = _omap_dsi_host_transfer(dsi, VC_CMD, &msg);
++	} else {
++		r = dsi_vc_send_bta_sync(dssdev, VC_CMD);
++	}
+ 	if (r < 0) {
+ 		DSSWARN("failed to send bta sync between frames: %d\n", r);
+ 		goto err;

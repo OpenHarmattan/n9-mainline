@@ -1,0 +1,94 @@
+From c2f1cdaa8a752ca246a3c21d536b42fc21d9b754 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Thu, 17 Dec 2026 07:42:02 +0100
+Subject: [PATCH 08/10] drm/omap: Send the first frame of a manually updated
+ display on OMAP3
+
+On OMAP3, omap_atomic_commit_tail() commits the planes before the modeset
+enables, to avoid endless sync losts when a CRTC is enabled without a
+plane (commit fc5cc9678e13 ("drm/omap: work-around for omap3 display
+enable")). For a manually updated display (a DSI command mode panel), the
+CRTC is then not yet enabled when omap_crtc_atomic_flush() runs for the
+commit that enables it: the flush returns early, no update is started and
+the commit's event is never armed. drm_atomic_helper_commit_hw_done()
+warns that the event was not consumed, the event is never sent, and every
+later commit waits for flip_done and times out, 10 seconds each.
+
+Seen on the Nokia N9 (OMAP3630, DSI command mode panel) at the first
+fbcon modeset:
+
+  WARNING: drivers/gpu/drm/drm_atomic_helper.c:2758 at drm_atomic_helper_commit_hw_done+0x130/0x154
+  omapdrm omapdrm.0: [drm] *ERROR* flip_done timed out
+
+Remember in the flush that a manually updated CRTC still has to be
+flushed, and do it, with the event, when the output enables the CRTC
+through omap_crtc_set_enabled().
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ drivers/gpu/drm/omapdrm/omap_crtc.c | 30 +++++++++++++++++++++++++++--
+ 1 file changed, 28 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/gpu/drm/omapdrm/omap_crtc.c b/drivers/gpu/drm/omapdrm/omap_crtc.c
+index a9f6a76ebb5..17ade344c31 100644
+--- a/drivers/gpu/drm/omapdrm/omap_crtc.c
++++ b/drivers/gpu/drm/omapdrm/omap_crtc.c
+@@ -40,6 +40,7 @@ struct omap_crtc {
+ 	bool ignore_digit_sync_lost;
+ 
+ 	bool enabled;
++	bool flush_on_enable;
+ 	bool pending;
+ 	wait_queue_head_t pending_wait;
+ 	struct drm_pending_vblank_event *event;
+@@ -106,6 +107,8 @@ void omap_crtc_dss_start_update(struct omap_drm_private *priv,
+ 	dispc_mgr_enable(priv->dispc, channel, true);
+ }
+ 
++static void omap_crtc_arm_event(struct drm_crtc *crtc);
++
+ /* Called only from the encoder enable/disable and suspend/resume handlers. */
+ void omap_crtc_set_enabled(struct drm_crtc *crtc, bool enable)
+ {
+@@ -124,6 +127,19 @@ void omap_crtc_set_enabled(struct drm_crtc *crtc, bool enable)
+ 	if (omap_state->manually_updated) {
+ 		omap_irq_enable_framedone(crtc, enable);
+ 		omap_crtc->enabled = enable;
++
++		/*
++		 * The planes were committed before the CRTC was enabled (see
++		 * omap_crtc_atomic_flush()): send the first frame now, and the
++		 * commit's event with it.
++		 */
++		if (enable && omap_crtc->flush_on_enable) {
++			spin_lock_irq(&dev->event_lock);
++			omap_crtc_flush(crtc);
++			omap_crtc_arm_event(crtc);
++			spin_unlock_irq(&dev->event_lock);
++		}
++		omap_crtc->flush_on_enable = false;
+ 		return;
+ 	}
+ 
+@@ -637,9 +653,19 @@ static void omap_crtc_atomic_flush(struct drm_crtc *crtc,
+ 
+ 	omap_crtc_write_crtc_properties(crtc);
+ 
+-	/* Only flush the CRTC if it is currently enabled. */
+-	if (!omap_crtc->enabled)
++	/*
++	 * Only flush the CRTC if it is currently enabled. On OMAP3 the planes
++	 * are committed before the modeset enables (see
++	 * omap_atomic_commit_tail()), so a manually updated CRTC that is being
++	 * enabled is not enabled yet here. Its update and the commit's event
++	 * then wait for omap_crtc_set_enabled(); otherwise the event would never
++	 * be sent and every later commit would time out waiting for it.
++	 */
++	if (!omap_crtc->enabled) {
++		if (omap_crtc_state->manually_updated && crtc->state->active)
++			omap_crtc->flush_on_enable = true;
+ 		return;
++	}
+ 
+ 	DBG("%s: GO", omap_crtc->name);
+ 
