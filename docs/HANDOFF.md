@@ -1,6 +1,6 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-17 (evening, battery plan started: v15 built, its hardware check pending). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
+Last updated: 2026-12-17 (evening, v15 on hardware: the battery gauge reports; next is Task 3, the BCC driver). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
 for the full findings, hardware table, risks and sources.
 
 ## Goal
@@ -41,6 +41,31 @@ Nokia N9 (RM-696, TI OMAP3630 HS, 1 GB RAM, stock MeeGo Harmattan PR1.3 on 2.6.3
 The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Phase 1a (the mainline kernel and rescue initramfs) passed its hardware exit checks on 2026-12-16. MyDocs (eMMC p1) was omitted from the backup at the owner's direction.
 
 ## Current state
+
+**2026-12-17 17:48-17:53 (hardware, v15 into Debian): the gauge works (Task 2 step 4 passed).**
+- The cold-flash loop is gone. The owner thinks the battery was too low: the boot ROM falls back to
+  flashing mode (`0421:0106`) and never reaches NOLO. After a Harmattan charge, NOLO came up normally.
+  `scripts/boot.sh` exits if 0xFFFF grabs Harmattan's storage mode (`0421:0518`), and its
+  "Booted" line prints regardless. `build/reference/wait-nolo.sh` acts only on `0421:0105`, so
+  use that. Sequence: start the waiter, power off in Harmattan, replug USB.
+- `bq27521-0`: voltage 3.825 V, current -193 mA, temperature 29.2 C, capacity 58 %, status
+  Discharging, present 1. A later read: sysfs 3.803 V = raw `0x0c` 0x0edb (3803 mV), 56 %.
+  `temp` 292 is in range.
+- The first probe used Harmattan's bus numbers. Mainline's are i2c-0 = TWL, **i2c-1 = gauge and
+  charger**, i2c-2 = sensors. Fixed in `scripts/battery-probe.sh`. Raw reads on the right buses
+  (`build/hw/charging-probe-20261217-1750/probe-buses-fixed.log`):
+  - i2c-1: 0x55 UU (our driver), 0x6b bq24153 (no driver), **0x60 answers** and has no DT node
+    (unknown, look at it later).
+  - bq24153 regs 0-6: `02 3a a4 91 a8 0c 47`. Reg 0 fault 010 = sleep mode (no input, as
+    expected while the BCC switch is open). Reg 3 0x91 = TI part ID.
+  - TWL BCC 0xaa-0xae: `04 03 35 60 01`.
+- A second, stale `bq27000-battery` supply (present=0, every read ENODEV) comes from
+  omap2plus's HDQ/W1 bq27000. Turn it off in `n9.config` with v16.
+- **Still open:** the owner to confirm that v15's console reads upright in landscape
+  (`fbcon=rotate:1`).
+- About 4 min on v15. Powered off with `systemctl poweroff` at 17:53:43. Journal errors: only
+  known items (OneNAND lock spam, BT firmware, `/etc/default/locale`).
+- Next: Task 3 (TWL5031 BCC driver, v16).
 
 **2026-12-17 evening: battery plan started (start here).**
 - Execution: **inline**, chosen by the owner. Work branch `n9-battery-charging` (project repo);
@@ -535,8 +560,8 @@ fix the vblank wait, and blank + poweroff.
 ### Next steps
 
 1. **Battery and charging: follow the plan**
-   (`docs/superpowers/plans/2026-12-17-n9-battery-charging.md`). Tasks 1+2 code done; next is
-   the v15 hardware check (probe + gauge sysfs + landscape console), then v16 = TWL5031 BCC
+   (`docs/superpowers/plans/2026-12-17-n9-battery-charging.md`). Tasks 1+2 done on hardware
+   (v15; landscape console still to be confirmed by the owner); next is v16 = TWL5031 BCC
    driver, v17 = bq24153 at our limits. Charge the
    phone in Harmattan before the session.
 2. **Bluetooth** after charging (`nokia/ti1273.bin` from the harvest, `hci_nokia`): its own
@@ -555,6 +580,8 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 ### Phone
 
+- At the end of the 2026-12-17 v15 session (17:53:43): **powered off** (`systemctl poweroff`;
+  about 4 min on v15, battery at 56 %).
 - At the end of the 2026-12-17 evening battery session (17:38): **not booted into our kernel**;
   stuck cycling in boot-ROM cold-flash mode (`0421:0106`) with no NOLO, see Current state.
   Owner to recover it. Charged in Harmattan just before 17:31.
