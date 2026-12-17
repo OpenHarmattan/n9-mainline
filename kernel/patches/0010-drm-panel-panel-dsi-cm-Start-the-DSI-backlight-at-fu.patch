@@ -1,0 +1,32 @@
+From 32544c2fd716104f5d361b47ffb97151012c5b53 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Thu, 17 Dec 2026 15:50:29 +0100
+Subject: [PATCH 10/12] drm/panel: panel-dsi-cm: Start the DSI backlight at
+ full brightness
+
+When the panel has no external backlight, the driver registers a
+backlight device that sets the brightness with DCS SET_DISPLAY_BRIGHTNESS.
+Its properties are zero-initialised, so the brightness starts at 0, and
+the backlight_enable() at panel enable writes 0: an OLED panel such as
+the Nokia N9's stays black until user space raises the brightness. The
+omapfb version of this driver started at 255.
+
+Start at max_brightness.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ drivers/gpu/drm/panel/panel-dsi-cm.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/drivers/gpu/drm/panel/panel-dsi-cm.c b/drivers/gpu/drm/panel/panel-dsi-cm.c
+index 6697ee1122b..d95bab86aeb 100644
+--- a/drivers/gpu/drm/panel/panel-dsi-cm.c
++++ b/drivers/gpu/drm/panel/panel-dsi-cm.c
+@@ -534,6 +534,7 @@ static int dsicm_probe(struct mipi_dsi_device *dsi)
+ 	if (ddata->use_dsi_backlight) {
+ 		struct backlight_properties props = { 0 };
+ 		props.max_brightness = 255;
++		props.brightness = 255;
+ 		props.type = BACKLIGHT_RAW;
+ 
+ 		bldev = devm_backlight_device_register(dev, dev_name(dev),

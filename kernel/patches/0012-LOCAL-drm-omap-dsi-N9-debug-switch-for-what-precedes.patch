@@ -1,7 +1,7 @@
-From a239d7b86e0efa7e5765788bed9ff99f39905a25 Mon Sep 17 00:00:00 2001
+From 5e3dd73ffc90d2eb929baddc4efae9f00313339a Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 07:42:02 +0100
-Subject: [PATCH 11/11] LOCAL: drm/omap: dsi: N9 debug switch for what precedes
+Subject: [PATCH 12/12] LOCAL: drm/omap: dsi: N9 debug switch for what precedes
  each frame
 
 Not for upstream. Module parameter n9_cm_preframe, read at every

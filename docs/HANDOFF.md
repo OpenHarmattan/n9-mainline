@@ -38,6 +38,12 @@ The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Ph
 
 ## Current state
 
+**2026-12-17 ~16:00 (hardware, v10-rescue): FRAMEDONE works.** The FIFO-threshold fix (0009) is
+confirmed: every frame completes (~12–20 ms). The screen stayed black for two more reasons, both
+fixed in **v11** (`build/zImage-n9-v11`, `-v11-rescue`, built, not booted): 0008's early first
+frame broke the panel's enable, and the DSI backlight starts at brightness 0. See
+[v10 results](#2026-12-17-v10-on-hardware-framedone-works-screen-black).
+
 **2026-12-17 evening (no hardware):** the omapfb vs omapdrm comparison found one register
 difference in the DISPC → DSI path: the OMAP3 DSI FIFO-bug thresholds, which omapdrm never
 applies. Fixed in patch 0009, in **v10** (`build/zImage-n9-v10`, `build/zImage-n9-v10-rescue`,
@@ -106,8 +112,8 @@ The local draft `scripts/backup-phone.sh` was not used for the verified backup. 
 
 | Step | Status |
 |---|---|
-| Kernel tree | **Done.** `external/linux` = mainline **v7.4-rc7** (`kernel/BASE`; rebase onto v7.4 when it ships) + `kernel/patches/` on branch `n9`. `scripts/kernel-prepare.sh` recreates it from scratch. After changing the tree, re-export: `rm kernel/patches/*.patch; git -C external/linux format-patch --no-signature -o ../../kernel/patches $(cat kernel/BASE)`. Keep the LOCAL patches last (0010 OneNAND, 0011 DSI debug switch). |
-| DT patches | **Done.** 0001 disables the TWL BCI `&charger` (N950/N9 dtsi: both are TWL5031). 0002 marks OneNAND `bootloader` + `config` read-only. 0003 adds ramoops @0x8f000000 to the N9 dts. 0004 adds the secure ROM RNG (`nokia,n900-rom-rng`, same node as the N900) to the N9 dts; without it the kernel has no entropy source and dropbear blocks in `getrandom()`. **LOCAL** (not upstream, now 0010): the whole-chip `omap2-onenand` partition read-only too, since it spans NOLO and CAL. `dtbs_check W=1`: no new warnings vs v7.4-rc7 (0004 rechecked on the N9). checkpatch: clean except for the missing `Signed-off-by` (the user must add it before sending; an AI may not) and the casing of the AI-attribution trailer. |
+| Kernel tree | **Done.** `external/linux` = mainline **v7.4-rc7** (`kernel/BASE`; rebase onto v7.4 when it ships) + `kernel/patches/` on branch `n9`. `scripts/kernel-prepare.sh` recreates it from scratch. After changing the tree, re-export: `rm kernel/patches/*.patch; git -C external/linux format-patch --no-signature -o ../../kernel/patches $(cat kernel/BASE)`. Keep the LOCAL patches last (0011 OneNAND, 0012 DSI debug switch). |
+| DT patches | **Done.** 0001 disables the TWL BCI `&charger` (N950/N9 dtsi: both are TWL5031). 0002 marks OneNAND `bootloader` + `config` read-only. 0003 adds ramoops @0x8f000000 to the N9 dts. 0004 adds the secure ROM RNG (`nokia,n900-rom-rng`, same node as the N900) to the N9 dts; without it the kernel has no entropy source and dropbear blocks in `getrandom()`. **LOCAL** (not upstream, now 0011): the whole-chip `omap2-onenand` partition read-only too, since it spans NOLO and CAL. `dtbs_check W=1`: no new warnings vs v7.4-rc7 (0004 rechecked on the N9). checkpatch: clean except for the missing `Signed-off-by` (the user must add it before sending; an AI may not) and the casing of the AI-attribution trailer. |
 | Config | **Done.** `kernel/n9.config` on `omap2plus_defconfig`. `ARCH_OMAP2PLUS_TYPICAL` off (it selects HIGHMEM), its other selects set by hand. Forced built-in cmdline `console=tty0 loglevel=7 printk.devkmsg=on panic=10`; `MTD_CMDLINE_PARTS` off; MUSB gadget-only; `HW_RANDOM` + `HW_RANDOM_OMAP3_ROM` built in. `scripts/check-config.sh` fails the build if any fragment line is lost. Still a broad multi-platform build (ARMv6, OMAP4/5, AM33xx, PCI, SATA come from omap2plus_defconfig); trimming is optional. |
 | Initramfs | **Verified on 7.4.** `initramfs/` + `scripts/build-initramfs.sh`: static busybox, Debian's dropbear + libs, ~4.3 MB. rcS: watchdog feeders on `/dev/watchdog0` (OMAP) and `watchdog1` (TWL), then `mdev -d` + `etc/mdev.conf` run `/sbin/n9-setro` for every `mmcblk*` device as it appears, heartbeat LED, ECM gadget (`1d6b:0104`, host MAC `02:4e:39:00:00:02`) at `192.168.2.15/24`, key-only dropbear, telnet fallback (`telnetd`, no password) on the USB IP. Host key persists in `build/keys/`. |
 | Image | **Built and booted.** `scripts/dev.sh scripts/build-kernel.sh` → `build/zImage-n9` (zImage + omap3-n9.dtb, ~7.9 MB). `build/zImage-n9-v2` is the image that passed the checks. `build/zImage-n9-v3` = v2 + the mdev hook in rcS: **built, not yet booted** (the hook itself was tested live on v2). |
@@ -205,7 +211,7 @@ Journal items seen in Debian (none block milestone 1):
 The screen shows NOLO's "device modified" disclaimer for the whole mainline session (burn-in risk).
 First step towards omapdrm + panel-dsi-cm:
 
-- Patches 0005–0007 (before the LOCAL patches, now 0010–0011): dt-binding `nokia,pyrenees`; a
+- Patches 0005–0007 (before the LOCAL patches, now 0011–0012): dt-binding `nokia,pyrenees`; a
   `pyrenees_data` entry in DRM `panel-dsi-cm` (480x**854**, 48x87 mm, no TE yet); the N9 display
   in `omap3-n9.dts` (as the N950's, lanes `<2 3 4 5 0 1>` and the pyrenees compatible, both from
   the reference port, which drives the panel with a heavily patched omapfb instead).
@@ -263,7 +269,7 @@ that upstream probably hasn't run lately (Droid 4, the main DSI CM user, is OMAP
    every frame ("XXX no need to send this every frame, but dsi break if not done"); DRM
    panel-dsi-cm sends it once at enable.
 
-Patch **0011 (LOCAL, debug; was 0010)**: `omapdrm.n9_cm_preframe` (sysfs, read at every update): 0 = BTA
+Patch **0012 (LOCAL, debug; was 0010)**: `omapdrm.n9_cm_preframe` (sysfs, read at every update): 0 = BTA
 (mainline), bit 0 = NOP+BTA (pre-20207f78382), bit 1 = DCS window + BTA (omapfb), 3 = both.
 Config: `OMAP2_DSS_DEBUGFS`, `OMAP2_DSS_COLLECT_IRQ_STATS`, `DYNAMIC_DEBUG` (the v8 dump had no
 DSS registers). Set aside by reasoning, not measured (the debugfs dumps should confirm): lane order (the reference port drives pixels with the same
@@ -357,17 +363,48 @@ works, fix 0008's early first frame and drop 0011. `/srv/n9-rootfs` still has v9
 Noted, not understood: `DSI_TX_FIFO_VC_EMPTINESS` = `00001f00` (VC0 field 0, VC1 0x1f) while
 VC0's `TX_FIFO_NOT_EMPTY` (VC_CTRL bit 20) is 0. Check the TRM meaning if v10 still fails.
 
+#### 2026-12-17: v10 on hardware, FRAMEDONE works, screen black
+
+~15:58, `build/zImage-n9-v10-rescue`, steps run by hand. Logs: `build/hw/display-20261217-154442/`.
+
+- **0009 confirmed:** GFX `FIFO_THRESHOLD` = `03c00380`; `DISPC_CONTROL` = `00018b08` (LCDENABLE
+  cleared by hardware), `DSI_VC_TE(0)` = 0, "Framedone received!" for every update, 0 timeouts.
+- **Screen black, no glitches (owner).** Two causes in the log:
+  1. **0008's first frame broke the panel enable.** 0008 started the deferred first frame in
+     `omap_crtc_set_enabled()`, but the bridge chain enables the panel *after* the CRTC. The frame
+     (an async work item) was on the link when the panel read its ID: `ACK with ERROR (0x2): SoT
+     Sync Error`, `dsi_vc_dcs_read(vc 1, cmd 0xda) failed`, `enable failed (-5)`. The panel
+     stayed asleep/display off; later the blank logged "Skipping disable of already disabled
+     panel". (In v8/v9 no frame moved, so the ID read worked.) **Fixed in 0008:** the deferred
+     flush now runs from `omap_atomic_commit_tail()` after `drm_atomic_helper_commit_modeset_enables()`
+     (`omap_crtc_flush_deferred()`).
+  2. **DSI backlight at 0.** `panel-dsi-cm` registers its DCS backlight with zeroed `props`, so
+     brightness starts at 0 and `backlight_enable()` writes 0 (the Droid 4 uses an external
+     backlight, so it never showed). The reference driver starts at 255. **New patch 0010** sets
+     `props.brightness = 255`. Setting 255 by hand in v10 changed nothing, as the panel was off.
+- **Other issues seen:**
+  - Each fbcon damage update waits for a vblank and times out after 1 s with a WARN
+    (`drm_crtc_wait_one_vblank` from `drm_client_modeset_wait_for_vblank`): a manually updated
+    CRTC has no vblank. Next bug to fix (probably report no vblank for manually updated CRTCs).
+  - Unblanking (`fb0/blank` = 0) at 81 s re-enabled DSI, then hung; fb0 still read blank = 1.
+    After that the kernel sent frames back to back (~12 ms each). With dynamic debug on (`dsi.c`
+    `+p`) the log flood over netconsole stalled SSH (banner timeout); telnet still worked.
+    **Don't enable dsi.c dynamic debug next time** (or only briefly).
+  - The phone was powered off over telnet with `poweroff -f`.
+
+**Next session:** boot `build/zImage-n9-v11-rescue`, load the modules **without** dynamic debug,
+check the panel enable has no error, brightness reads 255, and ask what the screen shows. Then
+fix the vblank wait, and blank + poweroff.
+
 - Not done yet: the 10 hidden rows (the reference uses DCS partial mode; check whether rows
   854–863 show), TE, rotation to landscape, backlight/brightness behaviour, and the
   reference's ULPS, L3-hold and low-power-mode handling.
 
 ### Next steps
 
-1. **Display:** boot v10-rescue and run the display test (FIFO-threshold fix, see
-   [the comparison](#2026-12-17-omapfb-vs-omapdrm-comparison-fifo-thresholds)). If FRAMEDONE
-   still never comes, dump registers from a working system (6.18 reference omapfb debugfs).
-   v9 ran 2026-12-17 and all preframe values fail
-   (see [v9 results](#2026-12-17-v9-on-hardware-all-preframe-values-fail)).
+1. **Display:** boot v11-rescue (0008 reworked, backlight at 255; see
+   [v10 results](#2026-12-17-v10-on-hardware-framedone-works-screen-black)). FRAMEDONE works
+   since v10 (0009). Then the 1 s vblank-wait WARNs, and drop 0012 (debug switch).
    Earlier plan, done: run `scripts/display-test.sh` on v9-rescue (see the
    [2026-12-17 findings](#2026-12-17-findings-off-the-phone)); then make the winning
    `n9_cm_preframe` behaviour a proper patch, and drop 0010. Until then
