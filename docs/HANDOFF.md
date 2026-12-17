@@ -1,6 +1,6 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-17 (~17:40, landscape console chosen; battery/charging designed and planned, not started). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
+Last updated: 2026-12-17 (evening, battery plan started: v15 built, its hardware check pending). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
 for the full findings, hardware table, risks and sources.
 
 ## Goal
@@ -42,7 +42,27 @@ The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Ph
 
 ## Current state
 
-**2026-12-17 ~17:10–17:40: landscape console, then battery/charging designed (start here).**
+**2026-12-17 evening: battery plan started (start here).**
+- Execution: **inline**, chosen by the owner. Work branch `n9-battery-charging` (project repo);
+  kernel commits on `external/linux` branch `n9`. Ledger with rulings:
+  `.superpowers/sdd/2026-12-17-n9-battery-charging/progress.md` (gitignored).
+- Task 1 code: `i2c-tools` added to `scripts/build-rootfs.sh` (the live NFS root isn't rebuilt;
+  `scripts/battery-probe.sh` installs it over NAT). **Ruling:** the Task 1 read-only probe is
+  merged into the v15 boot (saves a session; the new gauge driver only reads).
+- Task 2 code done: 0012 `bq27xxx` capacity from the monitored battery's OCV table (gauges with
+  no SOC register; OCV = V - I*R_int), 0013 N9 DT battery (BV-5JW 1450 mAh, generic 4.2 V
+  table, 200 mOhm) + `bq27521` at i2c-2 0x55. LOCAL OneNAND is now **0014**. Gauge built in.
+  Build clean, checkpatch only the usual items, `dtbs_check W=1` nothing new. Images
+  `build/zImage-n9-v15`, `-v15-rescue`; modules installed in `/srv/n9-rootfs`.
+- **Hardware check pending:** `scripts/boot.sh build/zImage-n9-v15`, then
+  `scripts/battery-probe.sh` (reads only; log in `build/hw/charging-probe-*`). Pass per the
+  plan's Task 2 step 4 + the owner checks the landscape console.
+- **First try failed to reach NOLO:** the phone kept coming up in boot-ROM cold-flash mode
+  (`0421:0106`); 0xFFFF caught it 29 times, sent only the "OMAP memory boot" message (no
+  writes), NOLO (`0421:0105`) never appeared. Cause unknown (the owner is looking at it); log
+  `build/hw/v15-boot-*.log`.
+
+**2026-12-17 ~17:10–17:40: landscape console, then battery/charging designed.**
 - v14-rescue booted 17:15 (~65 s on v14, powered off 17:16:53 with `poweroff -f`).
   `rotate_all=1` read upright to the owner. Committed in `kernel/n9.config` (not yet built: the
   next build is v15).
@@ -508,9 +528,9 @@ fix the vblank wait, and blank + poweroff.
 ### Next steps
 
 1. **Battery and charging: follow the plan**
-   (`docs/superpowers/plans/2026-12-17-n9-battery-charging.md`), starting at Task 1 (read-only
-   `i2cget` probe in Debian v14; installs `i2c-tools`). Then v15 = gauge + state of charge
-   (+ landscape console), v16 = TWL5031 BCC driver, v17 = bq24153 at our limits. Charge the
+   (`docs/superpowers/plans/2026-12-17-n9-battery-charging.md`). Tasks 1+2 code done; next is
+   the v15 hardware check (probe + gauge sysfs + landscape console), then v16 = TWL5031 BCC
+   driver, v17 = bq24153 at our limits. Charge the
    phone in Harmattan before the session.
 2. **Bluetooth** after charging (`nokia/ti1273.bin` from the harvest, `hci_nokia`): its own
    design and plan.
