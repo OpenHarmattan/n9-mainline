@@ -1,6 +1,6 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-17 (evening, v14 booted into Debian: the console display is done). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
+Last updated: 2026-12-17 (~17:40, landscape console chosen; battery/charging designed and planned, not started). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
 for the full findings, hardware table, risks and sources.
 
 ## Goal
@@ -34,11 +34,39 @@ Nokia N9 (RM-696, TI OMAP3630 HS, 1 GB RAM, stock MeeGo Harmattan PR1.3 on 2.6.3
 | 2026-12-16 | **Accelerometer deferred to a much later phase, on another N9.** The accelerometer on this unit is broken (owner), so the `WhoAmI mismatch (0x3b)` below can't be judged here. Don't spend time on it with this phone. | user |
 | 2026-12-17 | **The 1 h Debian uptime test waits for the owner's go-ahead**, even once the display blanks itself. Don't run it until asked. | user |
 | 2026-12-17 | omapdrm + panel-dsi-cm **built in** (v14), `modprobe.blacklist=omapdrm` dropped: every boot replaces NOLO's disclaimer early, the rescue initramfs needs no modules, and installed modules can't fall out of step. | Claude, user approved |
+| 2026-12-17 | **Landscape console**: `fbcon=rotate:1` in `CONFIG_CMDLINE` (upright with the USB port on the left, volume keys on top; checked on v14-rescue at run time). In v15 onwards. TE deferred. | user |
+| 2026-12-17 | **Battery/charging: our own rewrite**, based on the findings of Sebastian Matkovich's N950 Maemo Leste patches and Nokia's GPL `twl5031-bcc.c`, credited in commit messages; his code is not carried (no Signed-off-by obtainable). Design and plan approved. | user |
 | 2026-12-16 | MUSB gadget-only (`USB_MUSB_GADGET`) for now, like the reference. Dual-role was never tested with a bare `-b` boot, so it is not known to be broken; revisit when USB host mode matters. | Claude |
 
 The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Phase 1a (the mainline kernel and rescue initramfs) passed its hardware exit checks on 2026-12-16. MyDocs (eMMC p1) was omitted from the backup at the owner's direction.
 
 ## Current state
+
+**2026-12-17 ~17:10–17:40: landscape console, then battery/charging designed (start here).**
+- v14-rescue booted 17:15 (~65 s on v14, powered off 17:16:53 with `poweroff -f`).
+  `rotate_all=1` read upright to the owner. Committed in `kernel/n9.config` (not yet built: the
+  next build is v15).
+- **Battery and charging hardware (corrects the Next steps' old "bq27200"):** bq24153 charger at
+  i2c-2 0x6b, **bq27521** gauge at i2c-2 0x55, and the TWL5031 **BCC** (TWL slave 2 = i2c-1 0x4a,
+  base 0xAA): a switch between VBUS and the charger, plus a watchdog that must be kicked (CTRL1
+  bit 1, self-clearing) every ~5-10 s or it raises the charger's CD pin 10-20 s later. In
+  Harmattan the closed BME daemon drives all three from user space over i2c-dev, which is why
+  Harmattan's I2C device list (survey) shows neither chip. NOLO locks the charger's safety
+  register at 4.20 V / 950 mA. Mainline: `bq2415x_charger` and `bq27xxx` (`ti,bq27521`: voltage,
+  current, temperature only, no state of charge); nothing for the BCC.
+- Stock kernel: `backups/.../onenand/mtd2-kernel.nanddump` holds OOB (4096 + 128 per page);
+  strip it, then the LZO payload at offset 9968 decompresses with `lzop -dc`. It has
+  `twl5031_bcc`, `twl5031_chgdet` and `twl4030_madc` built in.
+- **Design:** `docs/superpowers/specs/2026-12-17-n9-battery-charging-design.md`.
+  **Plan (5 tasks, next session starts at Task 1):**
+  `docs/superpowers/plans/2026-12-17-n9-battery-charging.md`. Owner prefers the tasks done
+  inline (one at a time; each ends in a short hardware session with the owner).
+- Reference sources (gitignored): `external/ref/charging/` (Nokia's `twl5031-bcc.c`, the Leste
+  patches 0004, 0021, 0022, 0029-0040, 0056, 0060, and the n950-battery-rescue README with the
+  BME-traced register values). Upstream sources: github.com/smatkovi/n950-maemo-leste,
+  github.com/smatkovi/n950-battery-rescue, nemomobile/kernel-adaptation-n950-n9.
+- The Leste repo also has N9 patches worth a look later: 0060 (N9 SDIO WLAN + pyrenees DT),
+  0061 (pyrenees panel), 0063 (L2 re-enable), 0021 (TWL5031 watchdog keeps running).
 
 **2026-12-17 ~16:39–16:41 (hardware, v14 into Debian): the console display is done.** NFS root,
 `running` with 0 failed units at 41 s (kernel 7.4 s + userspace 33.7 s), eMMC read-only, panel
@@ -136,7 +164,7 @@ See [2026-12-17 findings](#2026-12-17-findings-off-the-phone).
 **Phase 2 display: done for console use (v14)** (omapdrm + `panel-dsi-cm` `nokia,pyrenees`,
 patches 0005–0011, built in): comes up at every boot (rescue and Debian), fbcon in portrait,
 correct colours, no vblank WARN, blank and unblank work, the 10 extra rows switched off. Open
-(not blockers): landscape rotation (`fbcon=rotate:` for the console; DRM rotation for a UI), TE,
+(not blockers): landscape for a UI (DRM rotation; the console is landscape from v15), TE,
 the reference driver's ULPS/L3-hold/low-power handling (with suspend, Phase 3), upstreaming. History: [display status](#phase-2-display-panel-answers-frame-updates-fail-2026-12-16)
 and the 2026-12-17 sections below it.
 The last image that reached Debian is v14. `/srv/n9-rootfs` holds v14's modules (2026-12-17); after
@@ -478,19 +506,19 @@ fix the vblank wait, and blank + poweroff.
 
 ### Next steps
 
-1. **Display: done for console use (v14, 2026-12-17).** Extras, none blocking: landscape
-   console (`fbcon=rotate:1` or `3` in `CONFIG_CMDLINE`, cheap; check which way is right with
-   the owner), TE, ULPS/low-power (with suspend), then send 0005–0011 upstream.
-   `scripts/display-test.sh` still runs the full display checks if needed.
-2. The deferred 1 h Debian uptime test: **only when the owner asks** (decision 2026-12-17; loop
-   in the [workflow](#hardware-workflow-that-works) section).
-3. **Phase 2** (see the outline below). Natural first items: the BT firmware (`ti1273.bin` from the harvest)
-   and battery/charging
-   (bq24153/bq27200), since charging gates flashing anything (safety rule 2).
-4. Optional: find out why reboot from 7.4 bypasses NOLO's USB mode (less important now:
-   `systemctl poweroff` from Debian + replug USB goes straight to NOLO).
-5. Rebase onto v7.4 when it is released.
-6. Prepare 0001–0004 for upstream: the owner adds `Signed-off-by`, checks the N950 for
+1. **Battery and charging: follow the plan**
+   (`docs/superpowers/plans/2026-12-17-n9-battery-charging.md`), starting at Task 1 (read-only
+   `i2cget` probe in Debian v14; installs `i2c-tools`). Then v15 = gauge + state of charge
+   (+ landscape console), v16 = TWL5031 BCC driver, v17 = bq24153 at our limits. Charge the
+   phone in Harmattan before the session.
+2. **Bluetooth** after charging (`nokia/ti1273.bin` from the harvest, `hci_nokia`): its own
+   design and plan.
+3. Display extras, none blocking: TE (deferred by the owner), ULPS/low-power (with suspend),
+   then send 0005-0011 upstream. `scripts/display-test.sh` still runs the full display checks.
+4. The deferred 1 h Debian uptime test: **only when the owner asks**.
+5. Optional: why reboot from 7.4 bypasses NOLO's USB mode.
+6. Rebase onto v7.4 when it is released.
+7. Prepare 0001-0004 for upstream: the owner adds `Signed-off-by`, checks the N950 for
    0001/0002 (and whether it is HS and also wants the ROM RNG).
 
 ### Host
@@ -499,6 +527,9 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 ### Phone
 
+- At the end of the 2026-12-17 landscape session (17:16:53): **powered off** (`poweroff -f`
+  from v14-rescue; ~65 s on v14). Since the last Harmattan charge (before ~16:29): ~4.5 min on
+  v14. Charge in Harmattan before the Task 1 session.
 - At the end of the 2026-12-17 v14 Debian session (16:40:47): **powered off** (`systemctl
   poweroff`; ~1.7 min on v14).
 - At the end of the 2026-12-17 v14-rescue session (~16:31): **powered off** (`poweroff -f`;
@@ -614,10 +645,11 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 1. **Phase 2:**
    - prefer systemd's own watchdog handling (one device) plus a unit for the other, or keep busybox;
    - ~~display: `nokia,pyrenees` in panel-dsi-cm, DSS/DSI/panel DT, omapdrm and fbcon~~ (done
-     for console use, v14); left: landscape rotation, TE, ULPS/low-power;
+     for console use, v14; landscape console from v15); left: DRM rotation for a UI, TE, ULPS/low-power;
    - touchscreen: `atmel,maxtouch` @ i2c2 0x4b, irq `gpio2 29`, reset `gpio3 17`;
    - keys;
-   - bq24153 via bq2415x + TWL MADC battery, maybe by adapting rx51_battery;
+   - battery and charging: bq27521 gauge + bq24153 + a new TWL5031 BCC driver (planned, see
+     `docs/superpowers/plans/2026-12-17-n9-battery-charging.md`);
    - Wi-Fi: wlcore SDIO on mmc1 (survey shows wl1271 on `mmc1`) with linux-firmware wl127x-fw-5
      + NVS from CAL or the stock `wl1271-nvs.bin` (unproven on the N9);
    - Bluetooth: hci_nokia;
