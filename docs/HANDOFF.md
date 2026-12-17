@@ -1,6 +1,6 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-17 (evening). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
+Last updated: 2026-12-17 (evening, after the v11 boot). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
 for the full findings, hardware table, risks and sources.
 
 ## Goal
@@ -37,6 +37,13 @@ Nokia N9 (RM-696, TI OMAP3630 HS, 1 GB RAM, stock MeeGo Harmattan PR1.3 on 2.6.3
 The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Phase 1a (the mainline kernel and rescue initramfs) passed its hardware exit checks on 2026-12-16. MyDocs (eMMC p1) was omitted from the backup at the owner's direction.
 
 ## Current state
+
+**2026-12-17 ~16:05 (hardware, v11-rescue): THE DISPLAY WORKS.** The owner saw the console text
+and the red/green/blue blocks, in portrait (480x854, as expected: no rotation yet). Panel enable
+clean (`panel revision fe.91.96`, no ACK errors), brightness 255, 0 Framedone timeouts.
+`consoleblank=60` then blanked it through the real panel disable path (no "Skipping disable").
+Remaining: the 1 s vblank-wait WARN on every fbcon update (with `dmesg -n 8` their traces
+flood the console; leave the loglevel alone next time). Logs: `build/hw/display-20261217-155248/`. Phone powered off.
 
 **2026-12-17 ~16:00 (hardware, v10-rescue): FRAMEDONE works.** The FIFO-threshold fix (0009) is
 confirmed: every frame completes (~12–20 ms). The screen stayed black for two more reasons, both
@@ -402,9 +409,12 @@ fix the vblank wait, and blank + poweroff.
 
 ### Next steps
 
-1. **Display:** boot v11-rescue (0008 reworked, backlight at 255; see
-   [v10 results](#2026-12-17-v10-on-hardware-framedone-works-screen-black)). FRAMEDONE works
-   since v10 (0009). Then the 1 s vblank-wait WARNs, and drop 0012 (debug switch).
+1. **Display works since v11** (0008 reworked, 0009 FIFO thresholds, 0010 backlight 255; see
+   [v10 results](#2026-12-17-v10-on-hardware-framedone-works-screen-black)). Next: fix the 1 s
+   vblank-wait WARN on every fbcon update (`drm_client_modeset_wait_for_vblank`; a manually
+   updated CRTC has no vblank), check colours, check unblank, drop 0012 (debug switch), then
+   make the display built in / not blacklisted so every boot blanks the NOLO disclaimer
+   (burn-in). Later: landscape rotation, the 10 hidden rows, TE.
    Earlier plan, done: run `scripts/display-test.sh` on v9-rescue (see the
    [2026-12-17 findings](#2026-12-17-findings-off-the-phone)); then make the winning
    `n9_cm_preframe` behaviour a proper patch, and drop 0010. Until then
