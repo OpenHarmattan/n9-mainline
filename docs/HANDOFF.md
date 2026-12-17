@@ -1,6 +1,6 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-17 (~20:55: v16 BCC passed on hardware; charging itself needs Task 4, the bq24153 is in Hi-Z). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
+Last updated: 2026-12-17 (~21:30: v17 = bq24153 charger built; its hardware check, Task 4 step 4, is next). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
 for the full findings, hardware table, risks and sources.
 
 ## Goal
@@ -42,6 +42,24 @@ The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Ph
 
 ## Current state
 
+**2026-12-17 ~21:30 (no hardware): v17 built, the bq24153 charger (Task 4 code).**
+- Patches 0018 CURRENT_MAX in uA (bq2415x reads uA; isp1704 reports uA, so the N900 keeps its
+  limits; N900 untested here), 0019 safety register 6 written first at probe (warns when
+  locked: expected on the N9, NOLO left 0x47 = 4.34 V / 950 mA), 0020 LOW_CHG cleared at
+  defaults and every tick, 0021 VOREG re-asserted every tick (timer error path if it fails),
+  0022 DT `bq24153: charger@6b` (500 mA in, 4.20 V, 650 mA, 100 mA term, 68 mOhm, follows
+  `&twl_bcc`; gauge `power-supplies`). LOCAL OneNAND is now 0023. `CHARGER_BQ2415X=y`.
+- **Correction to the v16 entry:** mainline bq2415x *does* clear HZ_MODE: `bq2415x_reset_chip()`
+  writes control 0x30 at probe. No HZ patch; the hardware check confirms reg 1 bit 1 = 0.
+- Build clean, W=1 clean, `dtbs_check W=1` nothing for the new nodes, checkpatch only the usual
+  items (strict-only CHECKs follow the file's style). Images `build/zImage-n9-v17`,
+  `-v17-rescue`; modules in `/srv/n9-rootfs`.
+- **Hardware check next** (owner present, charge in Harmattan first if low):
+  `build/reference/wait-nolo.sh build/zImage-n9-v17`, then `scripts/charge-test.sh` (~5 min,
+  reads only). Expect a "safety limit register locked at 0x47" warning. Then the owner unplugs
+  ~15 s and replugs; `scripts/charge-test.sh after`. Power off. Pass criteria in the script
+  header (plan Task 4 step 4); also reg 1 = 0x48 (500 mA, TE on, CE on, HZ off) while charging.
+
 **2026-12-17 20:46-20:51 (hardware, v16 into Debian): the BCC driver works; the phone does not charge yet.**
 - Log `build/hw/bcc-test-20261217-2047/`. About 5 min on v16; `systemctl poweroff` at 20:51:38,
   battery 55 %.
@@ -55,9 +73,8 @@ The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Ph
   went 0x02 "no input" -> 0x00 when the path closed). Also reg 2 = 0xa4 = **VOREG 4.32 V**
   (reg 6 = 0x47, 4.34 V ceiling); the BCC guard stops at 4.30 V meanwhile.
 - Ruling (ledger): Task 3 complete; the charging check moves to Task 4.
-- **Task 4 must also:** clear HZ_MODE. Mainline bq2415x never does (`set_defaults`/`set_mode`
-  only toggle CE); add HIGH_IMPEDANCE_DISABLE when entering a charger mode (upstreamable).
-  Re-assert VOREG 4.20 V. Plus the mA/µA CURRENT_MAX fix noted below.
+- Task 4 then: re-assert VOREG 4.20 V, the mA/µA CURRENT_MAX fix. (HZ: see the v17 entry,
+  the driver's probe reset already clears it.)
 
 **2026-12-17 ~18:05 (no hardware): v16 built, the TWL5031 BCC driver (Task 3).**
 - Patches 0014 binding, 0015 `TWL5031_MODULE_BCC` (= the existing `TWL4030_MODULE_PRECHARGE`,
@@ -601,9 +618,9 @@ fix the vblank wait, and blank + poweroff.
 1. **Battery and charging: follow the plan**
    (`docs/superpowers/plans/2026-12-17-n9-battery-charging.md`, ledger
    `.superpowers/sdd/2026-12-17-n9-battery-charging/progress.md`). Tasks 1-3 done on hardware
-   (v15, v16). **Next: Task 4** (bq24153 at our limits, v17): clear HZ_MODE, VOREG 4.20 V, fix
-   bq2415x's mA/µA CURRENT_MAX units, then the plan's Task 4 steps. Hardware check with the
-   owner; charge in Harmattan first (a flat battery keeps the boot ROM in `0421:0106`).
+   (v15, v16). Task 4 code done (v17). **Next: v17 hardware check** with the owner
+   (`scripts/charge-test.sh`, see Current state); charge in Harmattan first if low (a flat
+   battery keeps the boot ROM in `0421:0106`). Then Task 5 (handoff, next plan).
 2. **Bluetooth** after charging (`nokia/ti1273.bin` from the harvest, `hci_nokia`): its own
    design and plan.
 3. Display extras, none blocking: TE (deferred by the owner), ULPS/low-power (with suspend),

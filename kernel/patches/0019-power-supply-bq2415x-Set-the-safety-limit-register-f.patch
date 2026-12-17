@@ -1,0 +1,143 @@
+From ff470724138c8c186b174388e72229c360ba2eb7 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Thu, 17 Dec 2026 20:55:43 +0100
+Subject: [PATCH 19/23] power: supply: bq2415x: Set the safety limit register
+ first at probe
+
+The bq24153, bq24155, bq24156 and bq24158 have a safety limit register
+(6) that caps VOREG and VI_CHRG. It comes out of power-on reset at the
+lowest limits, 4.20 V and 37.4 mV / Rsense, and takes a write only while
+no other register has been written since then; neither the RESET bit nor
+a timer expiry unlocks it. The driver never writes it, so on these chips
+the regulation voltage and charge current from the device tree are
+silently capped at those limits, unless a bootloader set the register.
+
+Write the board's regulation voltage and charge current into it before
+the chip reset and every other write at probe, and log what it holds if
+it is already locked, as on the Nokia N9, where the bootloader locks it.
+
+Based on findings by Sebastian Matkovich (n950-maemo-leste).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ drivers/power/supply/bq2415x_charger.c | 86 ++++++++++++++++++++++++++
+ 1 file changed, 86 insertions(+)
+
+diff --git a/drivers/power/supply/bq2415x_charger.c b/drivers/power/supply/bq2415x_charger.c
+index 858d2c7b29e..df356a31eb2 100644
+--- a/drivers/power/supply/bq2415x_charger.c
++++ b/drivers/power/supply/bq2415x_charger.c
+@@ -38,6 +38,7 @@
+ #define BQ2415X_REG_VOLTAGE		0x02
+ #define BQ2415X_REG_VENDER		0x03
+ #define BQ2415X_REG_CURRENT		0x04
++#define BQ2415X_REG_SAFETY		0x06	/* bq24153/5/6/8 only */
+ 
+ /* reset state for all registers */
+ #define BQ2415X_RESET_STATUS		BIT(6)
+@@ -87,6 +88,12 @@
+ #define BQ2415X_MASK_VI_TERM		(BIT(0)|BIT(1)|BIT(2))
+ #define BQ2415X_SHIFT_VI_TERM		0
+ 
++/* safety limit register */
++#define BQ2415X_MASK_VMCHRG		(BIT(4)|BIT(5)|BIT(6)|BIT(7))
++#define BQ2415X_SHIFT_VMCHRG		4
++#define BQ2415X_MASK_VMREG		(BIT(0)|BIT(1)|BIT(2)|BIT(3))
++#define BQ2415X_SHIFT_VMREG		0
++
+ 
+ enum bq2415x_command {
+ 	BQ2415X_TIMER_RESET,
+@@ -507,6 +514,83 @@ static int bq2415x_get_vender_code(struct bq2415x_device *bq)
+ 	       ((ret >> 2) & 0x1) * 100;
+ }
+ 
++static bool bq2415x_has_safety_limit(struct bq2415x_device *bq)
++{
++	switch (bq->chip) {
++	case BQ24153:
++	case BQ24153A:
++	case BQ24155:
++	case BQ24156:
++	case BQ24156A:
++	case BQ24158:
++		return true;
++	default:
++		return false;
++	}
++}
++
++/*
++ * The safety limit register caps VOREG and VI_CHRG. It powers up at the
++ * lowest limits (4.20 V, 37.4 mV / Rsense) and accepts a write only before
++ * any other register is written; after that it stays locked until the next
++ * power-on reset (the RESET bit and timer expiry leave it alone). So set
++ * it to the board's limits before anything else, and say what it is
++ * locked at if someone (a bootloader) got there first.
++ */
++static void bq2415x_set_safety_limit(struct bq2415x_device *bq)
++{
++	int mV = bq->init_data.battery_regulation_voltage;
++	int mA = bq->init_data.charge_current;
++	int rsense = bq->init_data.resistor_sense;
++	int old, val, ret, vmreg, vmchrg;
++
++	if (!bq2415x_has_safety_limit(bq))
++		return;
++
++	old = bq2415x_i2c_read(bq, BQ2415X_REG_SAFETY);
++	if (old < 0) {
++		dev_warn(bq->dev, "cannot read the safety limit register: %d\n",
++			 old);
++		return;
++	}
++
++	val = old;
++	if (mV != -1) {
++		/* VMREG = 4.20 V + n * 20 mV, rounded down like VOREG */
++		val &= ~BQ2415X_MASK_VMREG;
++		val |= clamp((mV - 4200) / 20, 0, 15) << BQ2415X_SHIFT_VMREG;
++	}
++	if (mA != -1 && rsense > 0) {
++		/* VMCHRG = (37.4 mV + n * 6.8 mV) / Rsense, like VI_CHRG */
++		val &= ~BQ2415X_MASK_VMCHRG;
++		val |= clamp((mA * rsense - 37400) / 6800, 0, 15) <<
++		       BQ2415X_SHIFT_VMCHRG;
++	}
++	if (val == old)
++		return;
++
++	bq2415x_i2c_write(bq, BQ2415X_REG_SAFETY, val);
++	ret = bq2415x_i2c_read(bq, BQ2415X_REG_SAFETY);
++	if (ret == val)
++		return;
++	if (ret < 0) {
++		dev_warn(bq->dev, "cannot read the safety limit register: %d\n",
++			 ret);
++		return;
++	}
++
++	vmreg = (ret & BQ2415X_MASK_VMREG) >> BQ2415X_SHIFT_VMREG;
++	vmchrg = (ret & BQ2415X_MASK_VMCHRG) >> BQ2415X_SHIFT_VMCHRG;
++	if (rsense > 0)
++		dev_warn(bq->dev,
++			 "safety limit register locked at 0x%02x: %d mV, %d mA\n",
++			 ret, 4200 + 20 * vmreg, (37400 + 6800 * vmchrg) / rsense);
++	else
++		dev_warn(bq->dev,
++			 "safety limit register locked at 0x%02x: %d mV\n",
++			 ret, 4200 + 20 * vmreg);
++}
++
+ /* reset all chip registers to default state */
+ static void bq2415x_reset_chip(struct bq2415x_device *bq)
+ {
+@@ -1643,6 +1727,8 @@ static int bq2415x_probe(struct i2c_client *client)
+ 		memcpy(&bq->init_data, pdata, sizeof(bq->init_data));
+ 	}
+ 
++	/* first write after power-on, or the register is locked */
++	bq2415x_set_safety_limit(bq);
+ 	bq2415x_reset_chip(bq);
+ 
+ 	ret = bq2415x_power_supply_init(bq);

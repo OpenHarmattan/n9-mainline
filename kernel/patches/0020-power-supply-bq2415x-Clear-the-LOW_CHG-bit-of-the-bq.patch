@@ -1,0 +1,95 @@
+From 32e88c5b864086ec246aad71af465054d04a1de3 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Thu, 17 Dec 2026 20:55:58 +0100
+Subject: [PATCH 20/23] power: supply: bq2415x: Clear the LOW_CHG bit of the
+ bq24153/6/8
+
+The bq24153, bq24156 and bq24158 have a LOW_CHG bit (register 5, bit 5)
+that caps the charge current at 22.1 mV across the sense resistor,
+whatever VI_CHRG says. It is set at reset and again when the chip's
+32 s timer expires, and the driver never clears it, so the charge
+current from the device tree never takes effect: on the Nokia N9 and
+N950 (68 mOhm) charging stays at 325 mA.
+
+Clear it with the other defaults and on every timer tick, when the board
+gave the sense resistor (without it VI_CHRG is not set either).
+
+Based on findings by Sebastian Matkovich (n950-maemo-leste), who saw
+Nokia's charging daemon clear it on every plug-in.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ drivers/power/supply/bq2415x_charger.c | 32 ++++++++++++++++++++++++++
+ 1 file changed, 32 insertions(+)
+
+diff --git a/drivers/power/supply/bq2415x_charger.c b/drivers/power/supply/bq2415x_charger.c
+index df356a31eb2..458408c9922 100644
+--- a/drivers/power/supply/bq2415x_charger.c
++++ b/drivers/power/supply/bq2415x_charger.c
+@@ -38,6 +38,7 @@
+ #define BQ2415X_REG_VOLTAGE		0x02
+ #define BQ2415X_REG_VENDER		0x03
+ #define BQ2415X_REG_CURRENT		0x04
++#define BQ2415X_REG_SPECIAL		0x05	/* bq24153/6/8 only */
+ #define BQ2415X_REG_SAFETY		0x06	/* bq24153/5/6/8 only */
+ 
+ /* reset state for all registers */
+@@ -88,6 +89,9 @@
+ #define BQ2415X_MASK_VI_TERM		(BIT(0)|BIT(1)|BIT(2))
+ #define BQ2415X_SHIFT_VI_TERM		0
+ 
++/* special charger voltage register */
++#define BQ2415X_BIT_LOW_CHG		5
++
+ /* safety limit register */
+ #define BQ2415X_MASK_VMCHRG		(BIT(4)|BIT(5)|BIT(6)|BIT(7))
+ #define BQ2415X_SHIFT_VMCHRG		4
+@@ -591,6 +595,30 @@ static void bq2415x_set_safety_limit(struct bq2415x_device *bq)
+ 			 ret, 4200 + 20 * vmreg);
+ }
+ 
++/*
++ * The bq24153, bq24156 and bq24158 come out of reset, and out of a timer
++ * expiry, with LOW_CHG set, which caps the charge current at 22.1 mV /
++ * Rsense whatever VI_CHRG says. Clear it whenever VI_CHRG is ours to set.
++ */
++static void bq2415x_clear_low_chg(struct bq2415x_device *bq)
++{
++	switch (bq->chip) {
++	case BQ24153:
++	case BQ24153A:
++	case BQ24156:
++	case BQ24156A:
++	case BQ24158:
++		break;
++	default:
++		return;
++	}
++
++	if (bq->init_data.resistor_sense <= 0)
++		return;
++
++	bq2415x_i2c_write_bit(bq, BQ2415X_REG_SPECIAL, 0, BQ2415X_BIT_LOW_CHG);
++}
++
+ /* reset all chip registers to default state */
+ static void bq2415x_reset_chip(struct bq2415x_device *bq)
+ {
+@@ -796,6 +824,7 @@ static int bq2415x_set_defaults(struct bq2415x_device *bq)
+ 		bq2415x_set_default_value(bq, termination_current);
+ 		bq2415x_exec_command(bq, BQ2415X_CHARGE_TERMINATION_ENABLE);
+ 	}
++	bq2415x_clear_low_chg(bq);
+ 
+ 	bq2415x_exec_command(bq, BQ2415X_CHARGER_ENABLE);
+ 	return 0;
+@@ -999,6 +1028,9 @@ static void bq2415x_timer_work(struct work_struct *work)
+ 		return;
+ 	}
+ 
++	/* the chip sets it again when its own timer expires */
++	bq2415x_clear_low_chg(bq);
++
+ 	boost = bq2415x_exec_command(bq, BQ2415X_BOOST_MODE_STATUS);
+ 	if (boost < 0) {
+ 		bq2415x_timer_error(bq, "Unknown error");

@@ -1,0 +1,38 @@
+From 6ed9197dcc5c7b9248e9ce4a92040e813b55cbc1 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Thu, 17 Dec 2026 20:56:22 +0100
+Subject: [PATCH 22/23] ARM: dts: ti: omap3-n9: Add the bq24153 charger
+
+Add the bq24153 charger behind the TWL5031 BCC, which tells it when
+VBUS is passed through, at a 500 mA input limit, 4.20 V and 650 mA
+(68 mOhm sense resistor), and make it the fuel gauge's supply.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ arch/arm/boot/dts/ti/omap/omap3-n9.dts | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/arch/arm/boot/dts/ti/omap/omap3-n9.dts b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+index ce64aa59750..fbeb904706f 100644
+--- a/arch/arm/boot/dts/ti/omap/omap3-n9.dts
++++ b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+@@ -107,6 +107,19 @@ bq27521: fuel-gauge@55 {
+ 		compatible = "ti,bq27521";
+ 		reg = <0x55>;
+ 		monitored-battery = <&battery>;
++		power-supplies = <&bq24153>;
++	};
++
++	bq24153: charger@6b {
++		compatible = "ti,bq24153";
++		reg = <0x6b>;
++		ti,current-limit = <500>;
++		ti,weak-battery-voltage = <3400>;
++		ti,battery-regulation-voltage = <4200>;
++		ti,charge-current = <650>;
++		ti,termination-current = <100>;
++		ti,resistor-sense = <68>;
++		ti,usb-charger-detection = <&twl_bcc>;
+ 	};
+ };
+ 

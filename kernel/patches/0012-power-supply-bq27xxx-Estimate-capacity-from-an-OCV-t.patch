@@ -1,7 +1,7 @@
 From ade5364fd4aa512338c91637aad3420b58918f20 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 17:28:11 +0100
-Subject: [PATCH 12/18] power: supply: bq27xxx: Estimate capacity from an OCV
+Subject: [PATCH 12/23] power: supply: bq27xxx: Estimate capacity from an OCV
  table
 
 Some gauges this driver supports, the bq27521 for one, have no

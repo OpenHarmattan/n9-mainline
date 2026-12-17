@@ -1,0 +1,47 @@
+From e93c9fb7eec48bf428806bd6fb2f4ca86f75182f Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Thu, 17 Dec 2026 20:56:08 +0100
+Subject: [PATCH 21/23] power: supply: bq2415x: Re-assert the regulation
+ voltage on every timer tick
+
+The driver sets VOREG once, at probe and on mode changes. When the
+chip's 32 s timer expires - the driver resets it every 10 s, but it
+can still run out, for example across a suspend - the chip resets VOREG
+to its default, and the battery would then charge to that instead of
+the voltage the board gave.
+
+Write the board's regulation voltage again on every timer tick, and stop
+charging through the timer error path if the write fails.
+
+Based on findings by Sebastian Matkovich (n950-maemo-leste).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ drivers/power/supply/bq2415x_charger.c | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/drivers/power/supply/bq2415x_charger.c b/drivers/power/supply/bq2415x_charger.c
+index 458408c9922..129c096ac54 100644
+--- a/drivers/power/supply/bq2415x_charger.c
++++ b/drivers/power/supply/bq2415x_charger.c
+@@ -1028,6 +1028,20 @@ static void bq2415x_timer_work(struct work_struct *work)
+ 		return;
+ 	}
+ 
++	/*
++	 * A timer expiry also resets VOREG; never let the battery charge to
++	 * the chip's default instead of the board's voltage.
++	 */
++	if (bq->init_data.battery_regulation_voltage != -1) {
++		ret = bq2415x_set_battery_regulation_voltage(bq,
++				bq->init_data.battery_regulation_voltage);
++		if (ret < 0) {
++			bq2415x_timer_error(bq,
++				"Setting battery regulation voltage failed");
++			return;
++		}
++	}
++
+ 	/* the chip sets it again when its own timer expires */
+ 	bq2415x_clear_low_chg(bq);
+ 
