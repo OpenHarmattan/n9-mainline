@@ -59,8 +59,9 @@ The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Ph
   `twl5031_bcc`, `twl5031_chgdet` and `twl4030_madc` built in.
 - **Design:** `docs/superpowers/specs/2026-12-17-n9-battery-charging-design.md`.
   **Plan (5 tasks, next session starts at Task 1):**
-  `docs/superpowers/plans/2026-12-17-n9-battery-charging.md`. Owner prefers the tasks done
-  inline (one at a time; each ends in a short hardware session with the owner).
+  `docs/superpowers/plans/2026-12-17-n9-battery-charging.md`. Execution method not chosen yet:
+  ask the owner (recommended: inline, one task at a time, since each ends in a short hardware
+  session with the owner).
 - Reference sources (gitignored): `external/ref/charging/` (Nokia's `twl5031-bcc.c`, the Leste
   patches 0004, 0021, 0022, 0029-0040, 0056, 0060, and the n950-battery-rescue README with the
   BME-traced register values). Upstream sources: github.com/smatkovi/n950-maemo-leste,
