@@ -1,6 +1,6 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-17 (~23:15: Bluetooth Task 4 done on hardware: **the adapter works** (v19), pairs with the PC; inquiry bursts garble RX while runtime PM toggles flow control, so the RX fix is pulled into Stage 1: **v20 built, not booted**. Next session: boot v20 and check the RX fix (Next steps 1), then Task 5. Before that: battery plan done, **the N9 charges on our kernel** (v17)). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
+Last updated: 2026-12-17 (~23:10: **v20 booted, the Bluetooth RX fix works**: clean inquiry with runtime PM `auto`; 0027 is the cure. Next: Bluetooth Task 5 (profiles), starting with a re-pair/bond to the PC (Next steps 1). Before that: Task 4 got the adapter up (v19); battery plan done, **the N9 charges on our kernel** (v17)). Before that: battery plan done, **the N9 charges on our kernel** (v17)). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
 for the full findings, hardware table, risks and sources.
 
 ## Goal
@@ -45,7 +45,7 @@ The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Ph
 
 ## Current state
 
-**At a glance (2026-12-17 ~23:00).** Kernel v19 = mainline v7.4-rc7 + 26 patches (Bluetooth tested as v19's modules on the v18 image; v20 = 28, RX fix, built, not booted), RAM-booted with a
+**At a glance (2026-12-17 ~23:10).** Kernel v20 = mainline v7.4-rc7 + 28 patches, RAM-booted with a
 bare `0xFFFF -b` (`build/reference/wait-nolo.sh build/zImage-n9-v20`; `/srv/n9-rootfs` holds v20's modules), Debian 13 armhf on an
 NFS root over USB ECM (`root@192.168.2.15`).
 
@@ -55,16 +55,30 @@ NFS root over USB ECM (`root@192.168.2.15`).
 | Display: console on the built-in panel, blanks after 60 s, landscape | v14 / v15 |
 | Battery gauge (bq27521, OCV-based capacity) | v15 |
 | USB charging: TWL5031 BCC switch + guard, bq24153 at our limits | v16 / v17 |
-| Bluetooth adapter (WL1273, LE firmware), pairing with the PC, power/rfkill cycles, re-probe | v19 (RX workaround: see below) |
+| Bluetooth adapter (WL1273, LE firmware), pairing with the PC, power/rfkill cycles, re-probe | v19; clean RX under runtime PM: v20 |
 
-Not yet: Bluetooth profiles and clean RX under runtime PM (in progress; see Next steps), Wi-Fi, touchscreen, keys,
+Not yet: Bluetooth profiles and a lasting bond (in progress; see Next steps), Wi-Fi, touchscreen, keys,
 audio, modem, sensors, suspend. Accelerometer: broken on this unit (deferred).
 
 Patch stack (`kernel/patches/`): 0001-0004 DT basics (BCI off, NOLO/CAL read-only, ramoops,
 ROM RNG); 0005-0011 display; 0012-0013 gauge; 0014-0017 TWL5031 BCC; 0018-0022 bq2415x + charger
-DT; 0023 `hci_nokia` firmware by chip version, 0024 `hci_sync` tolerate broken LE states, 0025 `hci_nokia` LE states quirk (v19); 0026 8250_omap RTS after EFR, 0027 `hci_nokia` RTS-only runtime PM (v20, not booted); **0028 LOCAL** (whole-chip OneNAND read-only,
+DT; 0023 `hci_nokia` firmware by chip version, 0024 `hci_sync` tolerate broken LE states, 0025 `hci_nokia` LE states quirk (v19); 0026 8250_omap RTS after EFR, 0027 `hci_nokia` RTS-only runtime PM (v20); **0028 LOCAL** (whole-chip OneNAND read-only,
 never upstream, always last). None sent
 upstream yet: the owner adds `Signed-off-by` first.
+
+**2026-12-17 23:04-23:08 (hardware, v20): the RX fix works.**
+- Log `build/hw/bt-20261217-v20/` (gitignored). ~4 min, `systemctl poweroff`, battery 95 %.
+- Runtime PM `auto`, two inquiry scans: 5 and 4 devices; fe/pe/brk 0 throughout (v19 started
+  at fe 4 from boot), 0 reassembly, 0 malformed, hci errors 0. **Pass.**
+- v19's `hci_nokia.ko` (8250 fix 0026 only, old runtime PM), one scan: fe +7, pe +5,
+  8 reassembly errors, 1 device, stuck `Discovering: yes`. **0027 is the cure**; 0026 alone is
+  not enough (kept: the MCR/EFR order is still wrong without it). Reload note: `modprobe -r
+  hci_nokia` also drops `hci_uart`, so `modprobe hci_uart` before an `insmod`.
+- v20 module back, runtime PM `auto`: ACL connect to the PC, 3 power cycles (off 141-304 ms,
+  on 251-278 ms), 0 new errors.
+- **The v19 pairing did not last**: `Paired: no`, `Bonded: no`, `auth failed 0x0e` at
+  disconnect, so no profiles. Task 5 starts with a re-pair and finding out why no link key was
+  stored.
 
 **2026-12-17 22:44-22:58 (hardware, v18 image, v19 modules): Bluetooth bring-up (BT plan Task 4).**
 - Log `build/hw/bt-20261217-v19/` (gitignored). 14 min, `systemctl poweroff`, battery 94 %.
@@ -720,17 +734,15 @@ fix the vblank wait, and blank + poweroff.
      already installed in `/srv/n9-rootfs`. **Not booted yet.**
    - **Done, Task 4** (hardware 22:44-22:58, see Current state): v19 (core patch 0024), adapter
      up, paired with the PC, Review Focus 1, 2, 4 passed with runtime PM held on.
-   - **RX fix built, not booted: v20** (Stage 2 rows pulled forward): 0026 `serial: 8250_omap:
+   - **Done, RX fix: v20** (hardware 23:04-23:08, see Current state; Stage 2 rows pulled forward): 0026 `serial: 8250_omap:
      Raise RTS only after enabling autoRTS` (the MCR write came before the LCR 0xbf / EFR access,
      so the chip's first characters met parity + 2 stop bits), 0027 `Bluetooth: hci_nokia:
      Toggle only RTS on runtime suspend and resume`; LOCAL = 0028. (The spec's "autoRTS only if
      RTS rose after flow control" row is already fixed in 7.4: `restore_regs` re-applies mctrl
      last.) Images `build/zImage-n9-v20`, `-v20-rescue`; modules in `/srv/n9-rootfs`.
-   - **Next: boot v20** (`build/reference/wait-nolo.sh build/zImage-n9-v20`; if the phone is in
-     Harmattan/`0421:0518`, power it off and on with the cable in): two inquiry scans with runtime
-     PM `auto` = 0 new fe/pe/brk/reassembly errors and devices found; then load
-     `build/hci_nokia-v19.ko` (old runtime PM, 8250 fix only) for one scan to tell the two fixes
-     apart; back to v20's module, connect to the PC and 3 power cycles. Then Task 5. Owner:
+   - **Next: Task 5** on v20 (`build/reference/wait-nolo.sh build/zImage-n9-v20`; if the phone
+     is in Harmattan/`0421:0518`, power it off and on with the cable in). First re-pair with the
+     PC and check `Bonded: yes` survives a reconnect (v19's pairing left no link key). Owner:
      `sudo pacman -S bluez-obex` before Task 5's OBEX steps.
    - Task 5: profiles (session A host peer, session B the owner's devices). Task 6: handoff and
      the Stage 2 plan.
@@ -757,6 +769,8 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 ### Phone
 
+- At the end of the 2026-12-17 v20 RX-fix session (23:04-23:08): **powered off**
+  (`systemctl poweroff`, ~4 min, battery 95 %).
 - At the end of the 2026-12-17 Bluetooth bring-up session (v18 image + v19 modules, 22:44-22:58):
   **powered off** (`systemctl poweroff`, 14 min, battery 94 %).
 - At the end of the 2026-12-17 Bluetooth baseline session (v17, 22:16-22:23): **powered off**
