@@ -1,6 +1,6 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-17 (afternoon). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
+Last updated: 2026-12-17 (evening). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
 for the full findings, hardware table, risks and sources.
 
 ## Goal
@@ -37,6 +37,11 @@ Nokia N9 (RM-696, TI OMAP3630 HS, 1 GB RAM, stock MeeGo Harmattan PR1.3 on 2.6.3
 The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Phase 1a (the mainline kernel and rescue initramfs) passed its hardware exit checks on 2026-12-16. MyDocs (eMMC p1) was omitted from the backup at the owner's direction.
 
 ## Current state
+
+**2026-12-17 evening (no hardware):** the omapfb vs omapdrm comparison found one register
+difference in the DISPC → DSI path: the OMAP3 DSI FIFO-bug thresholds, which omapdrm never
+applies. Fixed in patch 0009, in **v10** (`build/zImage-n9-v10`, `build/zImage-n9-v10-rescue`,
+built, not booted). See [the comparison](#2026-12-17-omapfb-vs-omapdrm-comparison-fifo-thresholds).
 
 Last session: 2026-12-17 15:20–15:30, v9-rescue on the phone (display test, all switch values
 fail). Before that: 2026-12-17 morning, off the phone (source analysis, v9 built). Before
@@ -101,8 +106,8 @@ The local draft `scripts/backup-phone.sh` was not used for the verified backup. 
 
 | Step | Status |
 |---|---|
-| Kernel tree | **Done.** `external/linux` = mainline **v7.4-rc7** (`kernel/BASE`; rebase onto v7.4 when it ships) + `kernel/patches/` on branch `n9`. `scripts/kernel-prepare.sh` recreates it from scratch. After changing the tree, re-export: `rm kernel/patches/*.patch; git -C external/linux format-patch --no-signature -o ../../kernel/patches $(cat kernel/BASE)`. Keep the LOCAL patches last (0009 OneNAND, 0010 DSI debug switch). |
-| DT patches | **Done.** 0001 disables the TWL BCI `&charger` (N950/N9 dtsi: both are TWL5031). 0002 marks OneNAND `bootloader` + `config` read-only. 0003 adds ramoops @0x8f000000 to the N9 dts. 0004 adds the secure ROM RNG (`nokia,n900-rom-rng`, same node as the N900) to the N9 dts; without it the kernel has no entropy source and dropbear blocks in `getrandom()`. **LOCAL** (not upstream, now 0009): the whole-chip `omap2-onenand` partition read-only too, since it spans NOLO and CAL. `dtbs_check W=1`: no new warnings vs v7.4-rc7 (0004 rechecked on the N9). checkpatch: clean except for the missing `Signed-off-by` (the user must add it before sending; an AI may not) and the casing of the AI-attribution trailer. |
+| Kernel tree | **Done.** `external/linux` = mainline **v7.4-rc7** (`kernel/BASE`; rebase onto v7.4 when it ships) + `kernel/patches/` on branch `n9`. `scripts/kernel-prepare.sh` recreates it from scratch. After changing the tree, re-export: `rm kernel/patches/*.patch; git -C external/linux format-patch --no-signature -o ../../kernel/patches $(cat kernel/BASE)`. Keep the LOCAL patches last (0010 OneNAND, 0011 DSI debug switch). |
+| DT patches | **Done.** 0001 disables the TWL BCI `&charger` (N950/N9 dtsi: both are TWL5031). 0002 marks OneNAND `bootloader` + `config` read-only. 0003 adds ramoops @0x8f000000 to the N9 dts. 0004 adds the secure ROM RNG (`nokia,n900-rom-rng`, same node as the N900) to the N9 dts; without it the kernel has no entropy source and dropbear blocks in `getrandom()`. **LOCAL** (not upstream, now 0010): the whole-chip `omap2-onenand` partition read-only too, since it spans NOLO and CAL. `dtbs_check W=1`: no new warnings vs v7.4-rc7 (0004 rechecked on the N9). checkpatch: clean except for the missing `Signed-off-by` (the user must add it before sending; an AI may not) and the casing of the AI-attribution trailer. |
 | Config | **Done.** `kernel/n9.config` on `omap2plus_defconfig`. `ARCH_OMAP2PLUS_TYPICAL` off (it selects HIGHMEM), its other selects set by hand. Forced built-in cmdline `console=tty0 loglevel=7 printk.devkmsg=on panic=10`; `MTD_CMDLINE_PARTS` off; MUSB gadget-only; `HW_RANDOM` + `HW_RANDOM_OMAP3_ROM` built in. `scripts/check-config.sh` fails the build if any fragment line is lost. Still a broad multi-platform build (ARMv6, OMAP4/5, AM33xx, PCI, SATA come from omap2plus_defconfig); trimming is optional. |
 | Initramfs | **Verified on 7.4.** `initramfs/` + `scripts/build-initramfs.sh`: static busybox, Debian's dropbear + libs, ~4.3 MB. rcS: watchdog feeders on `/dev/watchdog0` (OMAP) and `watchdog1` (TWL), then `mdev -d` + `etc/mdev.conf` run `/sbin/n9-setro` for every `mmcblk*` device as it appears, heartbeat LED, ECM gadget (`1d6b:0104`, host MAC `02:4e:39:00:00:02`) at `192.168.2.15/24`, key-only dropbear, telnet fallback (`telnetd`, no password) on the USB IP. Host key persists in `build/keys/`. |
 | Image | **Built and booted.** `scripts/dev.sh scripts/build-kernel.sh` → `build/zImage-n9` (zImage + omap3-n9.dtb, ~7.9 MB). `build/zImage-n9-v2` is the image that passed the checks. `build/zImage-n9-v3` = v2 + the mdev hook in rcS: **built, not yet booted** (the hook itself was tested live on v2). |
@@ -200,7 +205,7 @@ Journal items seen in Debian (none block milestone 1):
 The screen shows NOLO's "device modified" disclaimer for the whole mainline session (burn-in risk).
 First step towards omapdrm + panel-dsi-cm:
 
-- Patches 0005–0007 (before the LOCAL patches, now 0009–0010): dt-binding `nokia,pyrenees`; a
+- Patches 0005–0007 (before the LOCAL patches, now 0010–0011): dt-binding `nokia,pyrenees`; a
   `pyrenees_data` entry in DRM `panel-dsi-cm` (480x**854**, 48x87 mm, no TE yet); the N9 display
   in `omap3-n9.dts` (as the N950's, lanes `<2 3 4 5 0 1>` and the pyrenees compatible, both from
   the reference port, which drives the panel with a heavily patched omapfb instead).
@@ -258,7 +263,7 @@ that upstream probably hasn't run lately (Droid 4, the main DSI CM user, is OMAP
    every frame ("XXX no need to send this every frame, but dsi break if not done"); DRM
    panel-dsi-cm sends it once at enable.
 
-Patch **0010 (LOCAL, debug)**: `omapdrm.n9_cm_preframe` (sysfs, read at every update): 0 = BTA
+Patch **0011 (LOCAL, debug; was 0010)**: `omapdrm.n9_cm_preframe` (sysfs, read at every update): 0 = BTA
 (mainline), bit 0 = NOP+BTA (pre-20207f78382), bit 1 = DCS window + BTA (omapfb), 3 = both.
 Config: `OMAP2_DSS_DEBUGFS`, `OMAP2_DSS_COLLECT_IRQ_STATS`, `DYNAMIC_DEBUG` (the v8 dump had no
 DSS registers). Set aside by reasoning, not measured (the debugfs dumps should confirm): lane order (the reference port drives pixels with the same
@@ -318,14 +323,51 @@ working system would settle it: stock Harmattan via `/dev/mem` (needs root with 
 which `devel-su` may lack) or the 6.18 reference kernel's omapfb (RAM boot it, dump
 `/sys/kernel/debug/omapdss`).
 
+#### 2026-12-17: omapfb vs omapdrm comparison, FIFO thresholds
+
+Code comparison of the reference port's omapfb (`external/linux_mainline_rm696`) with omapdrm
+(v7.4-rc7), against the v9 dumps. **The same in both:** `DSI_CTRL` (every field, incl. VP bus
+width 24, VP_CLK_RATIO, TRIGGER_RESET_MODE, EOT, DCS_CMD_ENABLE in DSI_CTRL on OMAP3), VC init and
+VC_VIDEO = VP source + HS, TE_SIZE/long-header computation, stall mode + FIFO handcheck, load
+mode, IO pad mode, GPOUT, TFT data lines, CM timings (hsw/hfp/hbp/vsw 1, so `DISPC_TIMING_H/V` = 0
+is right), and the enable order (manager not enabled at enable, `dispc_mgr_enable` per update,
+no GO bit). Re-applying timings and the VC source per frame (omapfb does) changes no register.
+
+**The difference:** `dispc_ovl_compute_fifo_thresholds()` has a branch for
+`FEAT_OMAP3_DSI_FIFO_BUG` (OMAP34xx/36xx) manual updates, but omapdrm only calls it from
+`dispc_init_fifos()` with `manual_update = false`. omapfb's `apply.c` passes
+`ovl_manual_update()` (= stall mode). The v9 dump has GFX `FIFO_THRESHOLD` = `03ff03c0`
+(high 1023, low 960); omapfb would write `03c00380` (high 960, low 896: unit 1 byte, burst
+64 bytes, FIFO 1024). **Hypothesis:** this is why DISPC never finishes a frame. Not confirmed
+until it runs.
+
+**Patch 0009** (upstream candidate, untested): `dispc_mgr_set_lcd_config()` recomputes every
+overlay's thresholds from `config->stallmode` on FIFO-bug SoCs. The DSI encoder calls it before
+the manager is enabled, so the first frame (0008) already gets them. Thresholds are in the saved
+context; a full DISPC context loss re-runs the initial config (defaults) but also loses stall
+mode itself, an existing limitation. For upstream: it sets all overlays, including any routed
+to VENC; maybe restrict to overlays on the stall-mode channel.
+
+**Next session (~5 min of screen):** power the phone off first, `scripts/boot.sh
+build/zImage-n9-v10-rescue`, then the `display-test.sh` steps (it copies `build/modules`, which
+are v10's). First check: `DISPC_OVL_FIFO_THRESHOLD(GFX)` = `03c00380` in the dump, then whether
+FRAMEDONE arrives with `n9_cm_preframe` = 0. Don't read omapdss debugfs after blanking. If it
+works, fix 0008's early first frame and drop 0011. `/srv/n9-rootfs` still has v9's modules.
+
+Noted, not understood: `DSI_TX_FIFO_VC_EMPTINESS` = `00001f00` (VC0 field 0, VC1 0x1f) while
+VC0's `TX_FIFO_NOT_EMPTY` (VC_CTRL bit 20) is 0. Check the TRM meaning if v10 still fails.
+
 - Not done yet: the 10 hidden rows (the reference uses DCS partial mode; check whether rows
   854–863 show), TE, rotation to landscape, backlight/brightness behaviour, and the
   reference's ULPS, L3-hold and low-power-mode handling.
 
 ### Next steps
 
-1. **Display:** v9 ran 2026-12-17 and all preframe values fail; next is the omapfb vs omapdrm
-   register comparison (see [v9 results](#2026-12-17-v9-on-hardware-all-preframe-values-fail)).
+1. **Display:** boot v10-rescue and run the display test (FIFO-threshold fix, see
+   [the comparison](#2026-12-17-omapfb-vs-omapdrm-comparison-fifo-thresholds)). If FRAMEDONE
+   still never comes, dump registers from a working system (6.18 reference omapfb debugfs).
+   v9 ran 2026-12-17 and all preframe values fail
+   (see [v9 results](#2026-12-17-v9-on-hardware-all-preframe-values-fail)).
    Earlier plan, done: run `scripts/display-test.sh` on v9-rescue (see the
    [2026-12-17 findings](#2026-12-17-findings-off-the-phone)); then make the winning
    `n9_cm_preframe` behaviour a proper patch, and drop 0010. Until then

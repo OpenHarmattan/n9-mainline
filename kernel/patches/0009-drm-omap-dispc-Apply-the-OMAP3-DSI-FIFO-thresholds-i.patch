@@ -1,0 +1,71 @@
+From e7c71f75021a6a81f1e7a6a71d5d692bc5f9a8bd Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Thu, 17 Dec 2026 15:38:52 +0100
+Subject: [PATCH 09/11] drm/omap: dispc: Apply the OMAP3 DSI FIFO thresholds in
+ stall mode
+
+dispc_ovl_compute_fifo_thresholds() has a branch for manually updated
+outputs on SoCs with FEAT_OMAP3_DSI_FIFO_BUG, but omapdrm only ever calls
+it from dispc_init_fifos() with manual_update = false. So an OMAP3 DSI
+command mode panel runs with the default thresholds (high = FIFO size - 1),
+not the lower ones omapfb used for a stall mode manager.
+
+On a Nokia N9 (OMAP3630, DSI command mode) with the defaults, no frame
+completes: DISPC_CONTROL keeps LCDENABLE set, DSI_VC_TE keeps TE_START
+set, and FRAMEDONE never comes, with no DSI error reported. omapfb drives
+the same panel with the lower thresholds.
+
+Recompute the overlay thresholds whenever the LCD manager's stall mode is
+configured: the manual update values when it is enabled, the defaults
+when it is disabled.
+
+Not yet tested on hardware.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ drivers/gpu/drm/omapdrm/dss/dispc.c | 25 +++++++++++++++++++++++++
+ 1 file changed, 25 insertions(+)
+
+diff --git a/drivers/gpu/drm/omapdrm/dss/dispc.c b/drivers/gpu/drm/omapdrm/dss/dispc.c
+index 2a23b4c59c2..35adcdab4d4 100644
+--- a/drivers/gpu/drm/omapdrm/dss/dispc.c
++++ b/drivers/gpu/drm/omapdrm/dss/dispc.c
+@@ -2944,6 +2944,30 @@ static void dispc_mgr_enable_stallmode(struct dispc_device *dispc,
+ 	mgr_fld_write(dispc, channel, DISPC_MGR_FLD_STALLMODE, enable);
+ }
+ 
++/*
++ * On OMAP3, a manually updated (stall mode) DSI output needs lower overlay
++ * FIFO thresholds than the defaults set at init (FEAT_OMAP3_DSI_FIFO_BUG).
++ * omapfb applied them for every overlay of a stall mode manager; do the same
++ * whenever the LCD manager's stall mode is configured. Only the LCD manager
++ * has a stall mode on OMAP3.
++ */
++static void dispc_setup_fifo_thresholds(struct dispc_device *dispc,
++					bool manual_update)
++{
++	unsigned int i;
++
++	if (!dispc_has_feature(dispc, FEAT_OMAP3_DSI_FIFO_BUG))
++		return;
++
++	for (i = 0; i < dispc_get_num_ovls(dispc); ++i) {
++		u32 low, high;
++
++		dispc_ovl_compute_fifo_thresholds(dispc, i, &low, &high,
++						  false, manual_update);
++		dispc_ovl_set_fifo_threshold(dispc, i, low, high);
++	}
++}
++
+ void dispc_mgr_set_lcd_config(struct dispc_device *dispc,
+ 				     enum omap_channel channel,
+ 				     const struct dss_lcd_mgr_config *config)
+@@ -2951,6 +2975,7 @@ void dispc_mgr_set_lcd_config(struct dispc_device *dispc,
+ 	dispc_mgr_set_io_pad_mode(dispc, config->io_pad_mode);
+ 
+ 	dispc_mgr_enable_stallmode(dispc, channel, config->stallmode);
++	dispc_setup_fifo_thresholds(dispc, config->stallmode);
+ 	dispc_mgr_enable_fifohandcheck(dispc, channel, config->fifohandcheck);
+ 
+ 	dispc_mgr_set_clock_div(dispc, channel, &config->clock_info);

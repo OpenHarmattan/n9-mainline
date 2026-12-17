@@ -1,7 +1,7 @@
 From 841ebb309238b4f3b86bfd016dd54d34cad6bafb Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 16 Dec 2026 23:00:05 +0100
-Subject: [PATCH 06/10] drm/panel: panel-dsi-cm: Add Nokia Pyrenees panel
+Subject: [PATCH 06/11] drm/panel: panel-dsi-cm: Add Nokia Pyrenees panel
 
 Add the Nokia N9's Pyrenees panel. Its frame is 480x864 like the N950's
 Himalaya panel, but only the first 854 rows are visible behind the N9's
