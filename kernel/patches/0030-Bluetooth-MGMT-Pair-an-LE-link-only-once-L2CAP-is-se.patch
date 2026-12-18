@@ -1,0 +1,104 @@
+From 547635d45022e87fe4f0a49394bff22c74cdb221 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Fri, 18 Dec 2026 17:57:25 +0100
+Subject: [PATCH 30/31] Bluetooth: MGMT: Pair an LE link only once L2CAP is set
+ up
+
+When Pair Device comes for an LE link that is already being set up,
+pair_device() finds the existing hci_conn in BT_CONFIG: the connection
+is complete, but the core is still reading the remote features and has
+not called hci_connect_cfm() yet. So hcon->l2cap_data is NULL, and
+smp_conn_security() returns 1, which pair_device() takes to mean that
+the security is already sufficient. Pair Device then completes with
+success at once, and its callbacks are cleared.
+
+Once the features are read, L2CAP starts SMP on its own (central role)
+with the pending security level. The confirmation request that follows
+reaches user space with no pairing in progress, so bluetoothd has no
+agent to ask, rejects it and reports Authentication Failed.
+
+Seen on the Nokia N9 with an LE keyboard: bluetoothd had started an
+auto-connection, and "pair" in bluetoothctl came 43 ms after LE
+Connection Complete, before LE Read Remote Used Features completed.
+btmon shows Pair Device answered with Success 2 ms after the command,
+then SMP Pairing Request, User Confirmation Request, a negative reply
+and SMP Pairing Failed. When Pair Device creates the connection itself,
+pairing works.
+
+BT_CONFIG is still fine for a BR/EDR link, whose security does not
+depend on L2CAP. For an LE link in BT_CONFIG, wait: a new connect
+callback calls hci_conn_security() once hci_connect_cfm() has set up
+L2CAP. As central, SMP is already running by then and the call does
+nothing; as peripheral, it sends the Security Request that nobody would
+send otherwise. If the security is already sufficient, Pair Device
+completes there.
+
+The "Pair Device - LE *" cases of BlueZ's mgmt-tester run the path
+where Pair Device creates the link, which now also goes through the
+new callback; none of them pairs over a link that already exists.
+---
+ net/bluetooth/mgmt.c | 37 +++++++++++++++++++++++++++++++++++--
+ 1 file changed, 35 insertions(+), 2 deletions(-)
+
+diff --git a/net/bluetooth/mgmt.c b/net/bluetooth/mgmt.c
+index e6876c76ca2..850dfdf239d 100644
+--- a/net/bluetooth/mgmt.c
++++ b/net/bluetooth/mgmt.c
+@@ -3854,6 +3854,34 @@ static void le_pairing_complete_cb(struct hci_conn *conn, u8 status)
+ 	mgmt_pending_free(cmd);
+ }
+ 
++static void le_pairing_connect_cb(struct hci_conn *conn, u8 status)
++{
++	struct mgmt_pending_cmd *cmd;
++
++	BT_DBG("status %u", status);
++
++	if (status) {
++		le_pairing_complete_cb(conn, status);
++		return;
++	}
++
++	/* L2CAP is set up now, so SMP can run. If Pair Device came while
++	 * the link was still in BT_CONFIG, nothing has started it yet in
++	 * the peripheral role; as central, L2CAP has already started it
++	 * and this does nothing.
++	 */
++	if (!hci_conn_security(conn, conn->pending_sec_level,
++			       HCI_AT_DEDICATED_BONDING, true))
++		return;
++
++	cmd = remove_pairing(conn);
++	if (!cmd)
++		return;
++
++	cmd->cmd_complete(cmd, 0);
++	mgmt_pending_free(cmd);
++}
++
+ static int pair_device(struct sock *sk, struct hci_dev *hdev, void *data,
+ 		       u16 len)
+ {
+@@ -3969,7 +3997,7 @@ static int pair_device(struct sock *sk, struct hci_dev *hdev, void *data,
+ 		conn->security_cfm_cb = pairing_complete_cb;
+ 		conn->disconn_cfm_cb = pairing_complete_cb;
+ 	} else {
+-		conn->connect_cfm_cb = le_pairing_complete_cb;
++		conn->connect_cfm_cb = le_pairing_connect_cb;
+ 		conn->security_cfm_cb = le_pairing_complete_cb;
+ 		conn->disconn_cfm_cb = le_pairing_complete_cb;
+ 	}
+@@ -3977,7 +4005,12 @@ static int pair_device(struct sock *sk, struct hci_dev *hdev, void *data,
+ 	conn->io_capability = cp->io_cap;
+ 	cmd->user_data = hci_conn_get(conn);
+ 
+-	if ((conn->state == BT_CONNECTED || conn->state == BT_CONFIG) &&
++	/* An LE link in BT_CONFIG has no L2CAP connection yet, so SMP
++	 * cannot start and smp_conn_security() would report success at
++	 * once. Leave it to le_pairing_connect_cb() instead.
++	 */
++	if ((conn->state == BT_CONNECTED ||
++	     (conn->state == BT_CONFIG && conn->type == ACL_LINK)) &&
+ 	    hci_conn_security(conn, sec_level, auth_type, true)) {
+ 		cmd->cmd_complete(cmd, 0);
+ 		mgmt_pending_remove(cmd);

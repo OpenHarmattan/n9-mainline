@@ -1,7 +1,7 @@
 From 34d5de4195b429395801f7930f9bdb74fa26e6c6 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 22:24:19 +0100
-Subject: [PATCH 25/30] Bluetooth: hci_nokia: Mark the TI1273 LE firmware's LE
+Subject: [PATCH 25/31] Bluetooth: hci_nokia: Mark the TI1273 LE firmware's LE
  states as broken
 
 With nokia/ti1273_le.bin loaded, the Nokia N9's WL1273 answers HCI LE
