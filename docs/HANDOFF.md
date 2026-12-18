@@ -45,13 +45,14 @@ The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Ph
 
 ## Current state
 
-**At a glance (2026-12-18).** Kernel **v25** = mainline v7.4-rc7 + 32 patches, booted in Stage 2
-session 3 (v25 adds only 0031 to v24, in `hci_nokia.ko`). Open: one unexplained kernel crash during
-an OBEX push (session 3 entry below). RAM-boot with a bare
-`0xFFFF -b` (`build/reference/wait-nolo.sh build/zImage-n9-v25`). `/srv/n9-rootfs` holds **v25's
-modules**: same release string (`7.4.0-rc7-n9+`) as v20-v24, so booting an older image would load
-v25 modules; boot v25 (or `-v25-nodma`, same kernel, different DTB). Debian 13
-armhf on an NFS root over USB ECM (`root@192.168.2.15`).
+**At a glance (2026-12-18).** Kernel **v26** = mainline v7.4-rc7 + 34 patches, booted (as
+`v26-dbg`) in Stage 2 session 7 (v26 adds 0032/0033 to v25, both in `hci_nokia.ko`). Open: a kernel
+crash during OBEX pushes, 2 in ~39 (SDMA read error at address 0 -> L3 timeout `BUG_ON`; session 6
+entry below). RAM-boot with a bare `0xFFFF -b` (`build/reference/wait-nolo.sh build/zImage-n9-v26-dbg`
+for hardware sessions, so a crash names its SDMA channel; plain `-v26` otherwise). `/srv/n9-rootfs`
+holds **v26's modules** under `7.4.0-rc7-n9+` (same release string as v20-v25, so an older image
+would load v26 modules) and the debug image's under `7.4.0-rc7-n9-dbg+`. Debian 13 armhf on an NFS
+root over USB ECM (`root@192.168.2.15`).
 
 | Works on hardware | Since |
 |---|---|
@@ -68,15 +69,18 @@ armhf on an NFS root over USB ECM (`root@192.168.2.15`).
 | Bluetooth: LE `pair` during link setup (Finding 1 fix), BLE clicker (HoG), natural wedge recovered, stress (inquiry, power, 20 MB OBEX both ways, 10 min A2DP) | v24 (Stage 2 session 2) |
 | Bluetooth: wedge during pure A2DP detected (0031) and recovered (0029) in ~5 s | v25 (Stage 2 session 3, again in session 4) |
 | Bluetooth: UART2 without DMA (PIO) at 3.69 Mbaud: A2DP clean by ear, OBEX intact | v25-nodma (session 4; experiment, not the default) |
+| Bluetooth: no UART line errors under load with runtime PM `auto` (suspend race fixed, 100 ms autosuspend) | v26 (Stage 2 session 7) |
+| Bluetooth input devices cannot power the phone off (udev rule, logind watches only the power key) | rootfs, session 7 |
 
-Not yet: A2DP to headphones (MOMENTUM 4 refused pairing), a Bluetooth mouse, SCO voice audio (later phase); the chip wedge (trigger unknown, did not happen on v21 in ~1.5 h of sessions A+B; v21 should make the
-re-probe that recovers it reliable, untested; automatic recovery is Stage 2), Wi-Fi, touchscreen, keys,
+Not yet: A2DP to headphones (MOMENTUM 4 refused pairing), a Bluetooth mouse, SCO voice audio (later phase); the chip wedge's own trigger (unknown; recovered automatically since v22), the
+OBEX-push crash (open, see above), Wi-Fi, touchscreen, keys,
 audio, modem, sensors, suspend. Accelerometer: broken on this unit (deferred).
 
 Patch stack (`kernel/patches/`): 0001-0004 DT basics (BCI off, NOLO/CAL read-only, ramoops,
 ROM RNG); 0005-0011 display; 0012-0013 gauge; 0014-0017 TWL5031 BCC; 0018-0022 bq2415x + charger
-DT; 0023 `hci_nokia` firmware by chip version, 0024 `hci_sync` tolerate broken LE states, 0025 `hci_nokia` LE states quirk (v19); 0026 8250_omap RTS after EFR, 0027 `hci_nokia` RTS-only runtime PM (v20); 0028 `hci_nokia` bounded TX drain wait + flush on close (v21; fixed and tested on a wedged chip in v23); 0029 `hci_nokia` automatic recovery from a wedged chip (v22); 0030 mgmt: Pair Device on an LE link still in `BT_CONFIG` waits for L2CAP (v24, Finding 1); 0031 `hci_nokia` checks a silent controller with a command (v25); **0032 LOCAL** (whole-chip OneNAND read-only,
-never upstream, always last). None sent
+DT; 0023 `hci_nokia` firmware by chip version, 0024 `hci_sync` tolerate broken LE states, 0025 `hci_nokia` LE states quirk (v19); 0026 8250_omap RTS after EFR, 0027 `hci_nokia` RTS-only runtime PM (v20); 0028 `hci_nokia` bounded TX drain wait + flush on close (v21; fixed and tested on a wedged chip in v23); 0029 `hci_nokia` automatic recovery from a wedged chip (v22); 0030 mgmt: Pair Device on an LE link still in `BT_CONFIG` waits for L2CAP (v24, Finding 1); 0031 `hci_nokia` checks a silent controller with a command (v25); 0032 `hci_nokia` no RTS drop while host-wakeup is high, 0033 `hci_nokia` 100 ms autosuspend (v26); **0034 LOCAL** (whole-chip OneNAND read-only,
+never upstream, always last). Debug-only, never in the series: `build/dbg-l3-sdma-dump.patch` (applied
+by `build/build-dbg.sh`). None sent
 upstream yet: the owner adds `Signed-off-by` first.
 
 **Bluetooth Stage 1: done (2026-12-18, kernel v21).** Stock trixie BlueZ 5.82 + PipeWire on
@@ -1281,6 +1285,11 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 ### Phone
 
+- 2026-12-18 ~22:35-22:52 (host time): Stage 2 session 7 on v26-dbg (RX fix, regressions), one reboot
+  after a Bluetooth KEY_POWER (fixed), battery 99-100 %. Ended with `systemctl poweroff`; the catcher
+  was stopped first.
+- 2026-12-18 ~22:14-22:35 (host time): Stage 2 session 6 on v25-dbg (RX trace), one crash caught and
+  rebooted by the catcher, battery 99-100 %. Ended with `systemctl poweroff`; the catcher was stopped first.
 - 2026-12-18 ~21:50-22:05 (host time): Stage 2 session 5 on v25-dbg (PM on vs auto), battery
   99-100 %. Ended with `systemctl poweroff`; the catcher was stopped first.
 - 2026-12-18 ~21:13-21:41 (host time): Stage 2 session 4 on v25-nodma, then v25-dbg (reboot through the
