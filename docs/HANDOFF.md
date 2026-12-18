@@ -1,6 +1,6 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-17 (~23:50: **Bluetooth Task 5 session A, partly done** on v20: lasting bond, RFCOMM, OBEX host->phone pass; the chip **wedged twice** and a stuck unload exposed an `hci_nokia` hang (fix next: Next steps 1). Before that (~23:10): **v20 booted, the Bluetooth RX fix works**: clean inquiry with runtime PM `auto`; 0027 is the cure. Before that: Task 4 got the adapter up (v19); battery plan done, **the N9 charges on our kernel** (v17)). Before that: battery plan done, **the N9 charges on our kernel** (v17)). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
+Last updated: 2026-12-18 (**kernel v21 built, not booted yet**: patch 0028 bounds `hci_nokia`'s wait for the UART to drain, so a re-probe recovers a wedged chip; next session boots v21 and finishes Task 5 (Next steps 1). Before that, 2026-12-17 ~23:50: **Bluetooth Task 5 session A, partly done** on v20: lasting bond, RFCOMM, OBEX host->phone pass; the chip **wedged twice** and a stuck unload exposed an `hci_nokia` hang (fix next: Next steps 1). Before that (~23:10): **v20 booted, the Bluetooth RX fix works**: clean inquiry with runtime PM `auto`; 0027 is the cure. Before that: Task 4 got the adapter up (v19); battery plan done, **the N9 charges on our kernel** (v17)). Before that: battery plan done, **the N9 charges on our kernel** (v17)). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
 for the full findings, hardware table, risks and sources.
 
 ## Goal
@@ -64,7 +64,7 @@ audio, modem, sensors, suspend. Accelerometer: broken on this unit (deferred).
 
 Patch stack (`kernel/patches/`): 0001-0004 DT basics (BCI off, NOLO/CAL read-only, ramoops,
 ROM RNG); 0005-0011 display; 0012-0013 gauge; 0014-0017 TWL5031 BCC; 0018-0022 bq2415x + charger
-DT; 0023 `hci_nokia` firmware by chip version, 0024 `hci_sync` tolerate broken LE states, 0025 `hci_nokia` LE states quirk (v19); 0026 8250_omap RTS after EFR, 0027 `hci_nokia` RTS-only runtime PM (v20); **0028 LOCAL** (whole-chip OneNAND read-only,
+DT; 0023 `hci_nokia` firmware by chip version, 0024 `hci_sync` tolerate broken LE states, 0025 `hci_nokia` LE states quirk (v19); 0026 8250_omap RTS after EFR, 0027 `hci_nokia` RTS-only runtime PM (v20); 0028 `hci_nokia` bounded TX drain wait + flush on close (v21, not booted yet); **0029 LOCAL** (whole-chip OneNAND read-only,
 never upstream, always last). None sent
 upstream yet: the owner adds `Signed-off-by` first.
 
@@ -768,11 +768,17 @@ fix the vblank wait, and blank + poweroff.
      RTS rose after flow control" row is already fixed in 7.4: `restore_regs` re-applies mctrl
      last.) Images `build/zImage-n9-v20`, `-v20-rescue`; modules in `/srv/n9-rootfs`.
    - **Task 5 session A partly done** on v20 (see the 23:12 entry in Current state).
-   - **Next (off the phone):** patch **0028** `Bluetooth: hci_nokia: Bound the wait for the UART
-     to drain` (timeout instead of 0 in `nokia_dequeue()`; LOCAL becomes 0029) -> kernel v21, so a
-     re-probe always recovers a wedged chip. Automatic recovery (`HCI_QUIRK_NON_PERSISTENT_SETUP`
+   - **Done, wedge-unload fix: v21** (2026-12-18, off the phone, **not booted yet**): patch
+     **0028** `Bluetooth: hci_nokia: Bound the wait for the UART to drain`: `nokia_dequeue()`
+     waits at most 1 s (`NOKIA_TX_DRAIN_TIMEOUT`) instead of forever, and `nokia_close()` flushes
+     the UART TX buffer (else `serdev_device_close()` waits the port's 30 s `closing_wait` on a
+     chip that never raises CTS). LOCAL = **0029**. Build, `W=1`, checkpatch (only Signed-off-by)
+     clean. Images `build/zImage-n9-v21`, `-v21-rescue`; modules in `/srv/n9-rootfs`. The commit
+     has no "Tested on" line yet: add it after the hardware check. Hardware check: if the chip
+     wedges, `modprobe -r hci_nokia` returns within seconds (no D state) and the re-probe brings
+     `hci0` back. Automatic recovery (`HCI_QUIRK_NON_PERSISTENT_SETUP`
      + `hdev->reset` on command timeout) goes into the Stage 2 plan.
-   - **Then on v21:** start `btmon -w` on the phone first (to catch a wedge); `bluetoothctl
+   - **Next, on v21** (boot: `build/reference/wait-nolo.sh build/zImage-n9-v21`): start `btmon -w` on the phone first (to catch a wedge); `bluetoothctl
      pairable on` before any pairing; finish session A (GATT read via gatttool, HoG, OBEX
      phone->host with the owner clicking Accept in KDE, PAN with the owner's sudo); then session
      B (owner's devices). If the chip wedges: `modprobe -r hci_nokia; modprobe hci_uart;

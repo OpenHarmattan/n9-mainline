@@ -1,0 +1,74 @@
+From 68e866fdaa07aef8963b4c14ca7314863e75ff44 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Fri, 18 Dec 2026 12:25:31 +0100
+Subject: [PATCH 28/29] Bluetooth: hci_nokia: Bound the wait for the UART to
+ drain
+
+When the transmit queue runs empty, nokia_dequeue() waits for the UART
+to send what it holds before lowering host-wakeup, with a timeout of 0,
+which means forever. With hardware flow control, the UART sends only
+while the chip raises CTS. A chip that has stopped answering never
+does, so write_work never finishes. Unbinding or unloading the driver
+then hangs in hci_uart_unregister_device(), which waits for that work,
+and the task stays in D state until the system is powered off.
+
+Seen on the Nokia N9 (WL1273): after the controller stopped responding
+(HCI command timeouts, nothing more received from the UART), "modprobe
+-r hci_nokia" hung in cancel_work_sync() behind
+serdev_device_wait_until_sent().
+
+Wait at most a second, which is far more than a full transmit buffer
+needs even at the init baud rate. Also flush the UART's transmit
+buffer in nokia_close(): the module is put in reset there, and closing
+the port would otherwise wait up to the port's closing_wait (30
+seconds) for the same bytes.
+---
+ drivers/bluetooth/hci_nokia.c | 21 ++++++++++++++++++++-
+ 1 file changed, 20 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/bluetooth/hci_nokia.c b/drivers/bluetooth/hci_nokia.c
+index 10ff1ae265d..157eb0cb78b 100644
+--- a/drivers/bluetooth/hci_nokia.c
++++ b/drivers/bluetooth/hci_nokia.c
+@@ -118,6 +118,12 @@ struct hci_nokia_neg_evt {
+ #define SETUP_BAUD_RATE		921600
+ #define INIT_BAUD_RATE		120000
+ 
++/*
++ * Bound on the wait for the UART to drain before host-wakeup is lowered:
++ * a full transmit buffer takes well under that even at INIT_BAUD_RATE.
++ */
++#define NOKIA_TX_DRAIN_TIMEOUT	msecs_to_jiffies(1000)
++
+ struct nokia_bt_dev {
+ 	struct hci_uart hu;
+ 	struct serdev_device *serdev;
+@@ -535,6 +541,13 @@ static int nokia_close(struct hci_uart *hu)
+ 
+ 	skb_queue_purge(&btdev->txq);
+ 
++	/*
++	 * The module is about to be held in reset: drop what it has not
++	 * read, so closing the port does not wait for a chip that may have
++	 * stopped raising CTS.
++	 */
++	serdev_device_write_flush(btdev->serdev);
++
+ 	kfree_skb(btdev->rx_skb);
+ 
+ 	/* disable module */
+@@ -697,7 +710,13 @@ static struct sk_buff *nokia_dequeue(struct hci_uart *hu)
+ 		pm_runtime_get_sync(dev);
+ 		gpiod_set_value_cansleep(btdev->wakeup_bt, 1);
+ 	} else {
+-		serdev_device_wait_until_sent(btdev->serdev, 0);
++		/*
++		 * Not forever: a chip that stopped answering never raises
++		 * CTS, and this runs in write_work, which unregistering the
++		 * device waits for.
++		 */
++		serdev_device_wait_until_sent(btdev->serdev,
++					      NOKIA_TX_DRAIN_TIMEOUT);
+ 		gpiod_set_value_cansleep(btdev->wakeup_bt, 0);
+ 		pm_runtime_put(dev);
+ 	}

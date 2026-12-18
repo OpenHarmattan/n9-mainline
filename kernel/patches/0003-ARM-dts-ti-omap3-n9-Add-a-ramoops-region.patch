@@ -1,7 +1,7 @@
 From d7aca81a4fede6b793559ae574082354ad810af9 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 16 Dec 2026 08:57:46 +0100
-Subject: [PATCH 03/28] ARM: dts: ti: omap3-n9: Add a ramoops region
+Subject: [PATCH 03/29] ARM: dts: ti: omap3-n9: Add a ramoops region
 
 The N9 has no accessible serial console, so a crash log kept in RAM
 across a warm reset is the main way to debug a kernel that does not come
