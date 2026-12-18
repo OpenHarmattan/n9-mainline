@@ -1,4 +1,4 @@
-From 048896caed4b2384b2401d876f76c58981d7e3d4 Mon Sep 17 00:00:00 2001
+From 993605e646f1e5b15a0433d9f1feb14e382d34fe Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Fri, 18 Dec 2026 17:17:27 +0100
 Subject: [PATCH 29/30] Bluetooth: hci_nokia: Recover from a controller that
@@ -29,13 +29,18 @@ HCI_SETUP only after a recovery, so that the reopen counts as a power
 on and mgmt state comes back; the first setup still leaves it to
 hci_power_on(), which announces the controller.
 
-N950 (TI1271) and N900 (BCM2048) untested.
+Tested on the N9 (ver_id 0xd1) by stalling the UART on purpose: one
+reset per stall, the controller is back within three seconds with mgmt
+powered on, and a bonded keyboard reconnects without pairing again. A
+chip held dead gets one attempt; it then stays down until
+"hciconfig hci0 up" (bluetoothd cannot power it on while HCI_SETUP is
+set). N950/N900 untested.
 ---
  drivers/bluetooth/hci_nokia.c | 52 +++++++++++++++++++++++++++++++++++
  1 file changed, 52 insertions(+)
 
 diff --git a/drivers/bluetooth/hci_nokia.c b/drivers/bluetooth/hci_nokia.c
-index 157eb0cb78b..5436dff59a3 100644
+index c044837d521..98c49fadf80 100644
 --- a/drivers/bluetooth/hci_nokia.c
 +++ b/drivers/bluetooth/hci_nokia.c
 @@ -124,6 +124,9 @@ struct hci_nokia_neg_evt {
