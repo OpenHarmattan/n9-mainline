@@ -1,7 +1,7 @@
-From 547635d45022e87fe4f0a49394bff22c74cdb221 Mon Sep 17 00:00:00 2001
+From b9a59e2942155e08d9ec4866208cb7e1c531d603 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Fri, 18 Dec 2026 17:57:25 +0100
-Subject: [PATCH 30/31] Bluetooth: MGMT: Pair an LE link only once L2CAP is set
+Subject: [PATCH 30/32] Bluetooth: MGMT: Pair an LE link only once L2CAP is set
  up
 
 When Pair Device comes for an LE link that is already being set up,
@@ -36,6 +36,11 @@ completes there.
 The "Pair Device - LE *" cases of BlueZ's mgmt-tester run the path
 where Pair Device creates the link, which now also goes through the
 new callback; none of them pairs over a link that already exists.
+
+Tested on the Nokia N9 (WL1273, ver_id 0xd1) against an LE HID
+keyboard: Pair Device came 37 ms after LE Connection Complete, while LE
+Read Remote Used Features was still pending, and now waited for SMP and
+bonded. Pairing over a fresh link (an LE HID clicker) still works.
 ---
  net/bluetooth/mgmt.c | 37 +++++++++++++++++++++++++++++++++++--
  1 file changed, 35 insertions(+), 2 deletions(-)
