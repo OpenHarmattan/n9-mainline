@@ -91,8 +91,8 @@ our kernel; the WL1273 (ver_id 0xd1, LE firmware) runs at mainline's 3.69 Mbaud 
 
 Open from Stage 1 (none blocking): the chip **wedged twice on v20** (after LE activity to the
 dual-mode PC, then a BR/EDR Create Connection timed out and RX went silent) and never on v21, so its
-trigger and 0028's recovery path are unseen on hardware; LE `pair` fails against a device that
-sends a Security Request at connect (Finding 1 below, workaround `connect`); MOMENTUM 4 headphones
+trigger and 0028's recovery path are unseen on hardware; LE `pair` fails when the link is still being set up (Finding 1 below, workaround `connect`;
+cause found in Stage 2 Task 3, fixed in v24 by 0030); MOMENTUM 4 headphones
 refused pairing; no Bluetooth mouse tested. Not needed after all: UART2 without DMA and a separate
 3.69 Mbaud opt-in (mainline already runs at 3.69 Mbaud; A2DP and 3 MB OBEX were clean). Upstream:
 0023-0028 not sent (the owner adds `Signed-off-by`).
@@ -171,7 +171,11 @@ refused pairing; no Bluetooth mouse tested. Not needed after all: UART2 without 
   `JustWorksRepairing = never` sends a negative reply -> SMP "Passkey entry failed". Workaround: LE
   `connect` (not `pair`), the agent answers "Accept pairing" -> bonded. Upstream-worthy; which path in
   `pair_device()`/`hci_conn_security()` returns 1 early is not pinned down yet (pairing already started by
-  the Security Request is the suspect). Stage 2 plan item.
+  the Security Request is the suspect). Stage 2 plan item. **Resolved in Stage 2 Task 3 (v24,
+  patch 0030; see Next steps 1):** the Security Request was not the cause (none in the Stage 2
+  captures). Pair Device came while the LE link was still in `BT_CONFIG`, so `smp_conn_security()`
+  hit `!conn` (no L2CAP yet) and returned 1; the rest of this paragraph (bluetoothd thinks it is paired,
+  negative reply to the confirm) follows from that.
 - **Finding 2:** the first Keychron bond never reconnected (no advertising heard for minutes; LED
   blue on key press). A second bond (owner re-entered pairing) stayed connected and worked. Probably
   keyboard-side; re-check after a power cycle when the Keychron is used again.
