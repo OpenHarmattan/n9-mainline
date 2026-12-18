@@ -1,6 +1,6 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-18 ~16:35 (**Bluetooth Task 5 session B done** on v21 with the owner's devices: classic HID keyboard, LE HID keyboard (HoG), A2DP to a speaker (clean by ear) and HFP signalling pass, 0 UART/HCI errors, no wedge; MOMENTUM 4 headphones refused pairing (their side); next is Task 6 (Next steps 1). Earlier on 2026-12-18 ~14:45: **v21 booted, Bluetooth Task 5 session A finished** on the host peer: GATT read, OBEX phone->host and PAN pass; HoG not done (harness, not the chip); no wedge, 0 UART/HCI errors; next is session B with the owner's devices (Next steps 1). Earlier on 2026-12-18: v21 built: patch 0028 bounds `hci_nokia`'s wait for the UART to drain, so a re-probe recovers a wedged chip. Before that, 2026-12-17 ~23:50: **Bluetooth Task 5 session A, partly done** on v20: lasting bond, RFCOMM, OBEX host->phone pass; the chip **wedged twice** and a stuck unload exposed an `hci_nokia` hang (fixed in v21). Before that (~23:10): **v20 booted, the Bluetooth RX fix works**: clean inquiry with runtime PM `auto`; 0027 is the cure. Before that: Task 4 got the adapter up (v19); battery plan done, **the N9 charges on our kernel** (v17)). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
+Last updated: 2026-12-18 ~17:30 (**Bluetooth Stage 1 done** (plan Task 6): summary under Current state, Stage 2 being re-planned with the owner (Next steps 1). Earlier, ~16:35: **Bluetooth Task 5 session B done** on v21 with the owner's devices: classic HID keyboard, LE HID keyboard (HoG), A2DP to a speaker (clean by ear) and HFP signalling pass, 0 UART/HCI errors, no wedge; MOMENTUM 4 headphones refused pairing (their side); next is Task 6 (Next steps 1). Earlier on 2026-12-18 ~14:45: **v21 booted, Bluetooth Task 5 session A finished** on the host peer: GATT read, OBEX phone->host and PAN pass; HoG not done (harness, not the chip); no wedge, 0 UART/HCI errors; next is session B with the owner's devices (Next steps 1). Earlier on 2026-12-18: v21 built: patch 0028 bounds `hci_nokia`'s wait for the UART to drain, so a re-probe recovers a wedged chip. Before that, 2026-12-17 ~23:50: **Bluetooth Task 5 session A, partly done** on v20: lasting bond, RFCOMM, OBEX host->phone pass; the chip **wedged twice** and a stuck unload exposed an `hci_nokia` hang (fixed in v21). Before that (~23:10): **v20 booted, the Bluetooth RX fix works**: clean inquiry with runtime PM `auto`; 0027 is the cure. Before that: Task 4 got the adapter up (v19); battery plan done, **the N9 charges on our kernel** (v17)). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
 for the full findings, hardware table, risks and sources.
 
 ## Goal
@@ -61,6 +61,7 @@ armhf on an NFS root over USB ECM (`root@192.168.2.15`).
 | Bluetooth: lasting bond with the PC, RFCOMM, OBEX push to the phone, LE scan + connect | v20 (Task 5 session A) |
 | Bluetooth: GATT read over LE, OBEX phone->host, PAN (bnep0, 0 % loss) | v21 (Task 5 session A) |
 | Bluetooth: classic HID keyboard, LE HID keyboard (HoG), A2DP (SBC, clean), HFP signalling (mSBC) | v21 (Task 5 session B) |
+| **Bluetooth Stage 1 complete** (summary under Current state) | v21 |
 
 Not yet: A2DP to headphones (MOMENTUM 4 refused pairing), a Bluetooth mouse, SCO voice audio (later phase); the chip wedge (trigger unknown, did not happen on v21 in ~1.5 h of sessions A+B; v21 should make the
 re-probe that recovers it reliable, untested; automatic recovery is Stage 2), Wi-Fi, touchscreen, keys,
@@ -71,6 +72,27 @@ ROM RNG); 0005-0011 display; 0012-0013 gauge; 0014-0017 TWL5031 BCC; 0018-0022 b
 DT; 0023 `hci_nokia` firmware by chip version, 0024 `hci_sync` tolerate broken LE states, 0025 `hci_nokia` LE states quirk (v19); 0026 8250_omap RTS after EFR, 0027 `hci_nokia` RTS-only runtime PM (v20); 0028 `hci_nokia` bounded TX drain wait + flush on close (v21; booted, its wedge path not exercised yet); **0029 LOCAL** (whole-chip OneNAND read-only,
 never upstream, always last). None sent
 upstream yet: the owner adds `Signed-off-by` first.
+
+**Bluetooth Stage 1: done (2026-12-18, kernel v21).** Stock trixie BlueZ 5.82 + PipeWire on
+our kernel; the WL1273 (ver_id 0xd1, LE firmware) runs at mainline's 3.69 Mbaud with UART2 DMA on.
+
+| Area | Result | Patches / where |
+|---|---|---|
+| Bring-up: firmware by chip version, LE states quirk | adapter up, scans, pairs | 0023, 0024 (core), 0025 |
+| Receive errors under runtime PM | fe/pe/brk 0 through every session since v20 | 0026 (8250_omap), 0027 |
+| Unload on a wedged chip | no D-state hang; checked in code, not yet on a wedged chip | 0028 |
+| Power cycles, rfkill, re-probe, missing firmware file | pass (Review Focus 1, 2, 4, 5) | Task 4 |
+| Bond, RFCOMM, OBEX both ways (3 MB, sha256 ok), PAN, GATT read, LE connect | pass with the host peer | Task 5 session A |
+| Classic HID keyboard, LE HID keyboard (HoG), A2DP to a speaker (clean), HFP signalling | pass with the owner's devices | Task 5 session B |
+| Rootfs: firmware, BlueZ, PipeWire, user `n9`, obexd drop-in | in `scripts/build-rootfs.sh` and the overlay | Tasks 1, 5 |
+
+Open from Stage 1 (none blocking): the chip **wedged twice on v20** (after LE activity to the
+dual-mode PC, then a BR/EDR Create Connection timed out and RX went silent) and never on v21, so its
+trigger and 0028's recovery path are unseen on hardware; LE `pair` fails against a device that
+sends a Security Request at connect (Finding 1 below, workaround `connect`); MOMENTUM 4 headphones
+refused pairing; no Bluetooth mouse tested. Not needed after all: UART2 without DMA and a separate
+3.69 Mbaud opt-in (mainline already runs at 3.69 Mbaud; A2DP and 3 MB OBEX were clean). Upstream:
+0023-0028 not sent (the owner adds `Signed-off-by`).
 
 **2026-12-18 ~14:12-15:31 phone time (UTC; host 15:12-16:31 CET) (hardware, v21): Task 5 session B done.**
 - Log `build/hw/bt-20261218-sessB2/` (gitignored; `snap.log` has before/after snaps per device);
@@ -860,8 +882,8 @@ fix the vblank wait, and blank + poweroff.
      A2DP (speaker), HFP signalling pass, 0 errors, no wedge. Open from Task 5 (none blocking):
      MOMENTUM 4 A2DP (headphones refused pairing; retry with the owner's other devices' Bluetooth
      off), a Bluetooth mouse, Finding 1 (LE `pair` vs Security Request) for upstream.
-   - **Next: Task 6** (plan): HANDOFF Stage 1 summary + re-plan Stage 2 with the owner in a new
-     plan file. Stage 2 inputs from Task 5: automatic wedge recovery (`HCI_QUIRK_NON_PERSISTENT_SETUP`
+   - **Done, Task 6 step 1** (2026-12-18): Stage 1 summary in Current state. **Next: Task 6
+     step 2**, re-plan Stage 2 with the owner in a new plan file. Stage 2 inputs from Task 5: automatic wedge recovery (`HCI_QUIRK_NON_PERSISTENT_SETUP`
      + `hdev->reset`), Finding 1, 0028's wedge path still to see on hardware, A2DP already clean at
      3.69 Mbaud (so the "UART2 without DMA" row may not be needed).
    - Hardware session recipe (v21): boot `build/reference/wait-nolo.sh build/zImage-n9-v21`; on the
