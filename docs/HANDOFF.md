@@ -1018,7 +1018,7 @@ fix the vblank wait, and blank + poweroff.
      confirmed, stress pass (inquiry 95/100, power 12/12, OBEX 20 MB both ways, A2DP 10 min), a natural
      wedge recovered by 0029. The owner then ruled on two findings ("do both", see Task 5 below), then Task 5 (reference-port
      rows: the line-error row is now "seen"): (a) **a wedge during pure A2DP/ACL is never detected**
-     (Review Focus 4 fails; candidate: 0028's TX-drain timeout calls `hci_reset_dev()`, kernel v25);
+     (Review Focus 4 fails; candidate: 0028's TX-drain timeout calls `hci_reset_dev()`; not taken, see Task 5 below);
      (b) **UART fe/pe under sustained RX** at 3.69 Mbaud (payload intact; check whether LE links being
      up matters, and the reference port's RX handling). "Tested on" in 0030: done (v25). `scripts/bt-stress.sh` power mode should time the
      kernel side, not two `bluetoothctl` starts.
