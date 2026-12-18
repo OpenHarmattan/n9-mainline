@@ -1,4 +1,4 @@
-From 031eb9dbb9c329aa66893afa57bc38104da91cf1 Mon Sep 17 00:00:00 2001
+From 97949412dd3a9fdf9c86e36bfad848c2a4420b88 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Fri, 18 Dec 2026 19:50:14 +0100
 Subject: [PATCH 31/32] Bluetooth: hci_nokia: Check a silent controller with a
@@ -20,6 +20,13 @@ once; a stuck one lets it time out, and the reset hook recovers the
 chip as for any other command timeout. Silence alone never resets the
 chip, because a peer that went away keeps a link quiet until its
 supervision timeout, up to 40.9 seconds.
+
+Tested on the N9 (ver_id 0xd1) by stalling the UART on purpose during
+A2DP playback, twice: the check went out after three seconds, timed
+out, and the reset brought the controller back within about five
+seconds of the stall; the stream and an LE HID device came back by
+themselves. In normal use (A2DP, LE HID, OBEX) the check never fired.
+N950/N900 untested.
 ---
  drivers/bluetooth/hci_nokia.c | 57 +++++++++++++++++++++++++++++++++++
  1 file changed, 57 insertions(+)
