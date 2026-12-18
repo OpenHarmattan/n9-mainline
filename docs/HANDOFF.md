@@ -1,6 +1,6 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-18 (**kernel v21 built, not booted yet**: patch 0028 bounds `hci_nokia`'s wait for the UART to drain, so a re-probe recovers a wedged chip; next session boots v21 and finishes Task 5 (Next steps 1). Before that, 2026-12-17 ~23:50: **Bluetooth Task 5 session A, partly done** on v20: lasting bond, RFCOMM, OBEX host->phone pass; the chip **wedged twice** and a stuck unload exposed an `hci_nokia` hang (fixed in v21). Before that (~23:10): **v20 booted, the Bluetooth RX fix works**: clean inquiry with runtime PM `auto`; 0027 is the cure. Before that: Task 4 got the adapter up (v19); battery plan done, **the N9 charges on our kernel** (v17)). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
+Last updated: 2026-12-18 ~14:45 (**v21 booted, Bluetooth Task 5 session A finished** on the host peer: GATT read, OBEX phone->host and PAN pass; HoG not done (harness, not the chip); no wedge, 0 UART/HCI errors; next is session B with the owner's devices (Next steps 1). Earlier on 2026-12-18: v21 built: patch 0028 bounds `hci_nokia`'s wait for the UART to drain, so a re-probe recovers a wedged chip. Before that, 2026-12-17 ~23:50: **Bluetooth Task 5 session A, partly done** on v20: lasting bond, RFCOMM, OBEX host->phone pass; the chip **wedged twice** and a stuck unload exposed an `hci_nokia` hang (fixed in v21). Before that (~23:10): **v20 booted, the Bluetooth RX fix works**: clean inquiry with runtime PM `auto`; 0027 is the cure. Before that: Task 4 got the adapter up (v19); battery plan done, **the N9 charges on our kernel** (v17)). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
 for the full findings, hardware table, risks and sources.
 
 ## Goal
@@ -45,8 +45,8 @@ The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Ph
 
 ## Current state
 
-**At a glance (2026-12-18).** Kernel **v21** = mainline v7.4-rc7 + 29 patches, built, **not booted
-yet** (last booted: v20). RAM-boot with a bare `0xFFFF -b` (`build/reference/wait-nolo.sh
+**At a glance (2026-12-18).** Kernel **v21** = mainline v7.4-rc7 + 29 patches, **booted
+2026-12-18** (session A finished on it). RAM-boot with a bare `0xFFFF -b` (`build/reference/wait-nolo.sh
 build/zImage-n9-v21`). `/srv/n9-rootfs` now holds **v21's modules**: same release string
 (`7.4.0-rc7-n9+`) as v20, so booting `zImage-n9-v20` would load v21 modules; boot v21. Debian 13
 armhf on an NFS root over USB ECM (`root@192.168.2.15`).
@@ -59,16 +59,46 @@ armhf on an NFS root over USB ECM (`root@192.168.2.15`).
 | USB charging: TWL5031 BCC switch + guard, bq24153 at our limits | v16 / v17 |
 | Bluetooth adapter (WL1273, LE firmware), pairing with the PC, power/rfkill cycles, re-probe | v19; clean RX under runtime PM: v20 |
 | Bluetooth: lasting bond with the PC, RFCOMM, OBEX push to the phone, LE scan + connect | v20 (Task 5 session A) |
+| Bluetooth: GATT read over LE, OBEX phone->host, PAN (bnep0, 0 % loss) | v21 (Task 5 session A) |
 
-Not yet: the remaining Bluetooth profiles; the chip wedge (trigger unknown; v21 should make the
+Not yet: HoG and the session B profiles (owner's devices: HID, A2DP, HFP); the chip wedge (trigger unknown, did not happen on v21; v21 should make the
 re-probe that recovers it reliable, untested; automatic recovery is Stage 2), Wi-Fi, touchscreen, keys,
 audio, modem, sensors, suspend. Accelerometer: broken on this unit (deferred).
 
 Patch stack (`kernel/patches/`): 0001-0004 DT basics (BCI off, NOLO/CAL read-only, ramoops,
 ROM RNG); 0005-0011 display; 0012-0013 gauge; 0014-0017 TWL5031 BCC; 0018-0022 bq2415x + charger
-DT; 0023 `hci_nokia` firmware by chip version, 0024 `hci_sync` tolerate broken LE states, 0025 `hci_nokia` LE states quirk (v19); 0026 8250_omap RTS after EFR, 0027 `hci_nokia` RTS-only runtime PM (v20); 0028 `hci_nokia` bounded TX drain wait + flush on close (v21, not booted yet); **0029 LOCAL** (whole-chip OneNAND read-only,
+DT; 0023 `hci_nokia` firmware by chip version, 0024 `hci_sync` tolerate broken LE states, 0025 `hci_nokia` LE states quirk (v19); 0026 8250_omap RTS after EFR, 0027 `hci_nokia` RTS-only runtime PM (v20); 0028 `hci_nokia` bounded TX drain wait + flush on close (v21; booted, its wedge path not exercised yet); **0029 LOCAL** (whole-chip OneNAND read-only,
 never upstream, always last). None sent
 upstream yet: the owner adds `Signed-off-by` first.
+
+**2026-12-18 ~13:27-13:45 phone time (UTC; host 14:27-14:45 CET) (hardware, v21): Task 5 session A finished.**
+- Log `build/hw/bt-20261218-v21/` (gitignored); phone btmon capture `/root/btmon-v21.snoop` on the
+  live root (`systemd-run --unit=btmon-cap btmon -w ...` at boot). Battery 100 % at boot.
+- **No wedge** in this session (LE GATT, BR/EDR OBEX + PAN, LE connects interleaved). End snap:
+  `hci0` UP RUNNING, HCI errors 0, UART2 fe/pe/brk 0, ~3 MB TX. So 0028's wedge path
+  (`modprobe -r` returns, re-probe recovers) is **still unchecked on hardware**.
+- **GATT read: pass.** Host `bt-peer.py gatt` + `agent`; phone `gatttool -t public -b <host>
+  --char-read --uuid=6e390002-...` -> `n9-gatt-ok`. LE only, no pairing needed.
+- **The host had lost its half of the bond** (host `Paired: no`, phone still bonded; cause not in
+  the host journal, maybe removed in KDE). Symptom: phone sends its link key, host asks for SSP,
+  auth failure 0x05, obexd "Connection refused". Fix: `bluetoothctl remove` on both sides,
+  phone `pairable on`, `pair`, `trust`: bonded both sides.
+- **OBEX phone->host: pass.** Phone as `n9`: `runuser -u n9 -- env XDG_RUNTIME_DIR=/run/user/1000
+  DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus bt-obex -p <host> <file>`; owner clicked
+  Accept in KDE; 3 MB lands in `~/Downloads`, sha256 matches. (bt-obex prints two harmless
+  GLib-CRITICAL ref-count lines at exit.)
+- **PAN: pass.** Owner ran `sudo host/bt-peer.py nap`. The phone first said "Network service is
+  not supported" (its SDP cache of the host predates NAP): `bluetoothctl connect <host>` refreshes
+  it. Then `bt-network -c <host> nap`, `bnep0` up, `ping -I bnep0` 20/20, RTT 13-63 ms.
+  **Ping with `-I bnep0`**: without it, 10.77.0.1 answers over USB (the host owns it) and a broken
+  PAN looks like a pass (happened once).
+- **HoG: not done (harness).** The phone's LE SMP failed with "Numeric comparison failed" sent by
+  the phone itself: one-shot `bluetoothctl` leaves no agent, and `bt-agent` asks yes/no on stdin
+  (EOF = no). `yes yes | bt-agent -c NoInputNoOutput` (unit `bt-agent-yes`) answers, but then
+  `bluetoothctl connect` picked BR/EDR (the dual-mode host is BR/EDR-bonded), so no HoG input
+  device. Next try: a real LE device in session B, or connect LE explicitly (pair LE right after
+  `scan le` with the agent running, or remove the device and `ConnectDevice` with
+  `AddressType public`).
 
 **2026-12-17 23:12-23:42 (hardware, v20): Bluetooth Task 5 session A (host peer), partly done.**
 - Log `build/hw/bt-20261217-t5/` (gitignored). 26 min, battery 98 % (charging). Ledger has the detail.
@@ -780,10 +810,14 @@ fix the vblank wait, and blank + poweroff.
      wedges, `modprobe -r hci_nokia` returns within seconds (no D state) and the re-probe brings
      `hci0` back. Automatic recovery (`HCI_QUIRK_NON_PERSISTENT_SETUP`
      + `hdev->reset` on command timeout) goes into the Stage 2 plan.
+   - **Done, session A on v21** (2026-12-18, see Current state): GATT read, OBEX phone->host,
+     PAN pass; HoG not done (harness); no wedge.
    - **Next, on v21** (boot: `build/reference/wait-nolo.sh build/zImage-n9-v21`): start `btmon -w` on the phone first (to catch a wedge); `bluetoothctl
-     pairable on` before any pairing; finish session A (GATT read via gatttool, HoG, OBEX
-     phone->host with the owner clicking Accept in KDE, PAN with the owner's sudo); then session
-     B (owner's devices). If the chip wedges: `modprobe -r hci_nokia; modprobe hci_uart;
+     pairable on` before any pairing, and keep an agent alive (`yes yes | bt-agent -c
+     NoInputNoOutput` as root, or `bluetoothctl` interactively as `n9`); session B (owner's
+     devices: keyboard/mouse, A2DP headphones + speaker, HFP, the LE clicker, which also covers
+     HoG). If the chip wedges, check 0028 (`modprobe -r` returns in seconds), then add the
+     "Tested on" line to its commit. If the chip wedges: `modprobe -r hci_nokia; modprobe hci_uart;
      modprobe hci_nokia`. The live root already has the obexd drop-in.
    - Task 5: profiles (session A host peer, session B the owner's devices). Task 6: handoff and
      the Stage 2 plan.
@@ -810,7 +844,11 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 ### Phone
 
-- 2026-12-18: no phone session (v21 built off the phone). The phone is as the 2026-12-17
+- 2026-12-18 ~14:27-14:45 (host time): v21 session A, battery 100 % at boot. Ended with
+  `systemctl poweroff` (battery 100 %; off the bus within ~10 s), bonded with the host. Note:
+  `systemctl stop bt-agent-yes` hangs (the `yes | bt-agent` pipe ignores SIGTERM): use
+  `systemctl kill -s KILL bt-agent-yes`. The btmon capture stays in `/root/btmon-v21.snoop`.
+- 2026-12-18 earlier: no phone session (v21 built off the phone). The phone is as the 2026-12-17
   session left it (Harmattan, on the charger).
 - At the end of the 2026-12-17 Task 5 session A (v20, 23:12-23:42): `systemctl poweroff`
   (98 %, ~3.5 min because of the hung unload), then it powered up into Harmattan on the charger.
