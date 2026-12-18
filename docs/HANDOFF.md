@@ -1,6 +1,6 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-18 ~14:45 (**v21 booted, Bluetooth Task 5 session A finished** on the host peer: GATT read, OBEX phone->host and PAN pass; HoG not done (harness, not the chip); no wedge, 0 UART/HCI errors; next is session B with the owner's devices (Next steps 1). Earlier on 2026-12-18: v21 built: patch 0028 bounds `hci_nokia`'s wait for the UART to drain, so a re-probe recovers a wedged chip. Before that, 2026-12-17 ~23:50: **Bluetooth Task 5 session A, partly done** on v20: lasting bond, RFCOMM, OBEX host->phone pass; the chip **wedged twice** and a stuck unload exposed an `hci_nokia` hang (fixed in v21). Before that (~23:10): **v20 booted, the Bluetooth RX fix works**: clean inquiry with runtime PM `auto`; 0027 is the cure. Before that: Task 4 got the adapter up (v19); battery plan done, **the N9 charges on our kernel** (v17)). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
+Last updated: 2026-12-18 ~16:35 (**Bluetooth Task 5 session B done** on v21 with the owner's devices: classic HID keyboard, LE HID keyboard (HoG), A2DP to a speaker (clean by ear) and HFP signalling pass, 0 UART/HCI errors, no wedge; MOMENTUM 4 headphones refused pairing (their side); next is Task 6 (Next steps 1). Earlier on 2026-12-18 ~14:45: **v21 booted, Bluetooth Task 5 session A finished** on the host peer: GATT read, OBEX phone->host and PAN pass; HoG not done (harness, not the chip); no wedge, 0 UART/HCI errors; next is session B with the owner's devices (Next steps 1). Earlier on 2026-12-18: v21 built: patch 0028 bounds `hci_nokia`'s wait for the UART to drain, so a re-probe recovers a wedged chip. Before that, 2026-12-17 ~23:50: **Bluetooth Task 5 session A, partly done** on v20: lasting bond, RFCOMM, OBEX host->phone pass; the chip **wedged twice** and a stuck unload exposed an `hci_nokia` hang (fixed in v21). Before that (~23:10): **v20 booted, the Bluetooth RX fix works**: clean inquiry with runtime PM `auto`; 0027 is the cure. Before that: Task 4 got the adapter up (v19); battery plan done, **the N9 charges on our kernel** (v17)). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
 for the full findings, hardware table, risks and sources.
 
 ## Goal
@@ -60,8 +60,9 @@ armhf on an NFS root over USB ECM (`root@192.168.2.15`).
 | Bluetooth adapter (WL1273, LE firmware), pairing with the PC, power/rfkill cycles, re-probe | v19; clean RX under runtime PM: v20 |
 | Bluetooth: lasting bond with the PC, RFCOMM, OBEX push to the phone, LE scan + connect | v20 (Task 5 session A) |
 | Bluetooth: GATT read over LE, OBEX phone->host, PAN (bnep0, 0 % loss) | v21 (Task 5 session A) |
+| Bluetooth: classic HID keyboard, LE HID keyboard (HoG), A2DP (SBC, clean), HFP signalling (mSBC) | v21 (Task 5 session B) |
 
-Not yet: HoG and the session B profiles (owner's devices: HID, A2DP, HFP); the chip wedge (trigger unknown, did not happen on v21; v21 should make the
+Not yet: A2DP to headphones (MOMENTUM 4 refused pairing), a Bluetooth mouse, SCO voice audio (later phase); the chip wedge (trigger unknown, did not happen on v21 in ~1.5 h of sessions A+B; v21 should make the
 re-probe that recovers it reliable, untested; automatic recovery is Stage 2), Wi-Fi, touchscreen, keys,
 audio, modem, sensors, suspend. Accelerometer: broken on this unit (deferred).
 
@@ -70,6 +71,49 @@ ROM RNG); 0005-0011 display; 0012-0013 gauge; 0014-0017 TWL5031 BCC; 0018-0022 b
 DT; 0023 `hci_nokia` firmware by chip version, 0024 `hci_sync` tolerate broken LE states, 0025 `hci_nokia` LE states quirk (v19); 0026 8250_omap RTS after EFR, 0027 `hci_nokia` RTS-only runtime PM (v20); 0028 `hci_nokia` bounded TX drain wait + flush on close (v21; booted, its wedge path not exercised yet); **0029 LOCAL** (whole-chip OneNAND read-only,
 never upstream, always last). None sent
 upstream yet: the owner adds `Signed-off-by` first.
+
+**2026-12-18 ~14:12-15:31 phone time (UTC; host 15:12-16:31 CET) (hardware, v21): Task 5 session B done.**
+- Log `build/hw/bt-20261218-sessB2/` (gitignored; `snap.log` has before/after snaps per device);
+  phone btmon captures `/root/btmon-sessB2b.snoop` and `/root/btmon-sessB2c.snoop` on the live root.
+  Two boots (the owner powered the phone off by mistake after the first). Battery 100 % throughout.
+- An earlier session B attempt the same afternoon (host 14:47-15:05, log `build/hw/bt-20261218-sessB/`,
+  never written up) got the Samsung keyboard connected but not bonded, and hit the Keychron failure below.
+- **Result table** (all 0 HCI errors, UART2 fe/pe/brk 0, no wedge; ~1.8 MB TX by the end):
+
+  | Profile | Peer | Result |
+  |---|---|---|
+  | Classic HID keyboard | Samsung EJ-CT800 (SSP passkey entry) | pass: bonded (authenticated key, stored), reconnects on a key press, 129 key presses in `evtest` |
+  | LE HID keyboard (HoG) | Keychron V3 Max (LE, legacy Just Works) | pass: bonded, keyboard + mouse uhid inputs, 262 key events |
+  | A2DP | Sony ULT FIELD 3 | pass: SBC, `a2dp-sink`, 30 s WAV via `pw-play` as `n9`, owner: clean; ~1.6 MB over the UART during playback |
+  | HFP/HSP signalling | Sony ULT FIELD 3 | pass: `headset-head-unit`, mSBC, sink + mic source appear; back to A2DP. No SCO audio opened (later phase) |
+  | A2DP | Sennheiser MOMENTUM 4 | not done: the headphones answer the IO capability reply with "Pairing Not Allowed" (0x18), 3 tries; plain ACL connects. Retry with Bluetooth off on the owner's other devices |
+  | Mouse | none | not done (no Bluetooth mouse at hand; the Keychron's mouse interface appeared) |
+- **Agent harness that works** (no tty needed): `systemd-run --unit=btctl sh -c 'tail -n0 -f /root/btctl.in |
+  bluetoothctl --agent KeyboardDisplay > /root/btctl.out 2>&1'`, then append commands (`power on`,
+  `pairable on`, `default-agent`, `pair <addr>`, `yes`) to `/root/btctl.in` and read `btctl.out`.
+  Helpers on the live root: `/root/pairpk.sh <name-regex> [le]` (scan, pair, print the passkey at once),
+  `/root/connpk.sh <name-regex>` (LE: remove, `scan le`, `connect` instead of `pair`, answer yes),
+  `/root/pkwatch.sh` (passkey to the console; unused in the end, the passkey was given in chat).
+  The keyboard gives 30 s for passkey entry. `pgrep -f`/`pkill -f` over ssh match their own command
+  line: twice this killed the session's own ssh or the btmon capture.
+- **Finding 1 (LE pairing, kernel/BlueZ interplay):** `pair` to the Keychron fails every time with
+  `auth failed 0x05` and leaves `Paired: yes, Bonded: no`. btmon: the keyboard sends an SMP Security
+  Request as soon as the link is up; the kernel answers MGMT Pair Device with **Success 7 ms after the
+  command, before SMP ran**; bluetoothd marks the device paired; when the real Just Works confirm
+  (hint 1) comes, BlueZ 5.82 `device_confirm_passkey()` sees a "paired" device and its default
+  `JustWorksRepairing = never` sends a negative reply -> SMP "Passkey entry failed". Workaround: LE
+  `connect` (not `pair`), the agent answers "Accept pairing" -> bonded. Upstream-worthy; which path in
+  `pair_device()`/`hci_conn_security()` returns 1 early is not pinned down yet (pairing already started by
+  the Security Request is the suspect). Stage 2 plan item.
+- **Finding 2:** the first Keychron bond never reconnected (no advertising heard for minutes; LED
+  blue on key press). A second bond (owner re-entered pairing) stayed connected and worked. Probably
+  keyboard-side; re-check after a power cycle when the Keychron is used again.
+- **Finding 3:** the ULT FIELD 3 in pairing mode was never found by the phone's inquiry (only its
+  "LE-ULT FIELD 3" companion advertisement). It was paired by paging its known classic address:
+  `l2ping` loop until the link is up (holds the ACL so bluetoothd creates the device), then `pair`.
+  `hcitool cc` alone drops the link before bluetoothd registers the device. bluetoothd has no
+  `ConnectDevice` (needs `-E`). Inquiry finds other classic devices fine, so likely speaker-side.
+- 0028's wedge path is still unchecked on hardware (no wedge in A or B).
 
 **2026-12-18 ~13:27-13:45 phone time (UTC; host 14:27-14:45 CET) (hardware, v21): Task 5 session A finished.**
 - Log `build/hw/bt-20261218-v21/` (gitignored); phone btmon capture `/root/btmon-v21.snoop` on the
@@ -812,15 +856,19 @@ fix the vblank wait, and blank + poweroff.
      + `hdev->reset` on command timeout) goes into the Stage 2 plan.
    - **Done, session A on v21** (2026-12-18, see Current state): GATT read, OBEX phone->host,
      PAN pass; HoG not done (harness); no wedge.
-   - **Next, on v21** (boot: `build/reference/wait-nolo.sh build/zImage-n9-v21`): start `btmon -w` on the phone first (to catch a wedge); `bluetoothctl
-     pairable on` before any pairing, and keep an agent alive (`yes yes | bt-agent -c
-     NoInputNoOutput` as root, or `bluetoothctl` interactively as `n9`); session B (owner's
-     devices: keyboard/mouse, A2DP headphones + speaker, HFP, the LE clicker, which also covers
-     HoG). If the chip wedges, check 0028 (`modprobe -r` returns in seconds), then add the
-     "Tested on" line to its commit. If the chip wedges: `modprobe -r hci_nokia; modprobe hci_uart;
-     modprobe hci_nokia`. The live root already has the obexd drop-in.
-   - Task 5: profiles (session A host peer, session B the owner's devices). Task 6: handoff and
-     the Stage 2 plan.
+   - **Done, session B on v21** (2026-12-18, see Current state): classic HID, LE HID (HoG),
+     A2DP (speaker), HFP signalling pass, 0 errors, no wedge. Open from Task 5 (none blocking):
+     MOMENTUM 4 A2DP (headphones refused pairing; retry with the owner's other devices' Bluetooth
+     off), a Bluetooth mouse, Finding 1 (LE `pair` vs Security Request) for upstream.
+   - **Next: Task 6** (plan): HANDOFF Stage 1 summary + re-plan Stage 2 with the owner in a new
+     plan file. Stage 2 inputs from Task 5: automatic wedge recovery (`HCI_QUIRK_NON_PERSISTENT_SETUP`
+     + `hdev->reset`), Finding 1, 0028's wedge path still to see on hardware, A2DP already clean at
+     3.69 Mbaud (so the "UART2 without DMA" row may not be needed).
+   - Hardware session recipe (v21): boot `build/reference/wait-nolo.sh build/zImage-n9-v21`; on the
+     phone `systemd-run --unit=btmon-cap btmon -w ...` first; the fifo `bluetoothctl` agent and
+     helpers in the session B entry; `pairable on` before pairing. If the chip wedges: check 0028
+     (`modprobe -r hci_nokia` returns in seconds), `modprobe hci_uart; modprobe hci_nokia`, then add
+     the "Tested on" line to 0028's commit. The live root already has the obexd drop-in.
    - Firmware and BD addresses never in the repo or this file: logs stay in `build/hw/bt-*/`.
 2. Battery follow-ups, none blocking:
    - a charge to full (termination at 100 mA, ~1 h with the display off): **only when the owner
@@ -844,6 +892,9 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 ### Phone
 
+- 2026-12-18 ~15:12-16:31 (host time): v21 session B (two boots), battery 100 %. Ended with
+  `systemctl poweroff` (off the network in ~18 s). Bonded on the phone: the PC, Samsung keyboard,
+  Keychron, ULT FIELD 3.
 - 2026-12-18 ~14:27-14:45 (host time): v21 session A, battery 100 % at boot. Ended with
   `systemctl poweroff` (battery 100 %; off the bus within ~10 s), bonded with the host. Note:
   `systemctl stop bt-agent-yes` hangs (the `yes | bt-agent` pipe ignores SIGTERM): use
