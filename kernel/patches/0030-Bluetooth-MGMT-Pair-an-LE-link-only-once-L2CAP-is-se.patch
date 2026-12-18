@@ -1,7 +1,7 @@
 From b9a59e2942155e08d9ec4866208cb7e1c531d603 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Fri, 18 Dec 2026 17:57:25 +0100
-Subject: [PATCH 30/32] Bluetooth: MGMT: Pair an LE link only once L2CAP is set
+Subject: [PATCH 30/34] Bluetooth: MGMT: Pair an LE link only once L2CAP is set
  up
 
 When Pair Device comes for an LE link that is already being set up,

@@ -1,7 +1,7 @@
 From 24890c4a7c9ccba2eeb068300edd263981da76e0 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 17:28:11 +0100
-Subject: [PATCH 13/32] ARM: dts: ti: omap3-n9: Add the battery fuel gauge
+Subject: [PATCH 13/34] ARM: dts: ti: omap3-n9: Add the battery fuel gauge
 
 The N9 has a bq27521 fuel gauge on the second I2C bus at 0x55. Add it,
 with its BV-5JW battery (1450 mAh, 4.2 V Li-ion). The bq27521 has no
