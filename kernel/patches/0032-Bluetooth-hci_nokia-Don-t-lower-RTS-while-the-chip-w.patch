@@ -1,4 +1,4 @@
-From 80ef939f9bc0ffafde951679f8d5ae884e66dabe Mon Sep 17 00:00:00 2001
+From cc910201f3428015f6ed1ca1aef1aa3088d33f2c Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Fri, 18 Dec 2026 22:31:08 +0100
 Subject: [PATCH 32/34] Bluetooth: hci_nokia: Don't lower RTS while the chip
@@ -24,6 +24,13 @@ ACL packet for an unknown connection handle.
 Return -EBUSY from the suspend callback while host-wakeup is high. The
 runtime PM core leaves the device active and the wakeup handler's put
 starts the next suspend.
+
+Tested on the Nokia N9 (ver_id 0xd1) with 0033, under ftrace: four
+5 MB OBEX pushes from a PC with btmon and a poller loading the CPU gave
+no line error and no RTS drop with host-wakeup raised during the
+suspend (the same run without this fix: 6 errors in 4 pushes, all of
+them this race). Inquiry, A2DP to a speaker, an LE HID clicker and the
+recovery from a stalled UART still work. N950/N900 untested.
 ---
  drivers/bluetooth/hci_nokia.c | 12 ++++++++++++
  1 file changed, 12 insertions(+)

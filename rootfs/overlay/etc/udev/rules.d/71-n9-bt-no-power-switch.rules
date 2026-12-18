@@ -1,0 +1,3 @@
+# A Bluetooth keyboard, clicker or speaker (AVRCP) can send KEY_POWER; logind
+# would power the phone off (seen 2026-12-18). Only the phone's own power key counts.
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_BUS}=="bluetooth", TAG-="power-switch"
