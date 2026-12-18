@@ -1,7 +1,7 @@
 From a0052ba32d5cecd2b47d05c9a9e9beeec0b87386 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 16 Dec 2026 08:57:46 +0100
-Subject: [PATCH 02/29] ARM: dts: ti: omap3-n950-n9: Mark bootloader and config
+Subject: [PATCH 02/30] ARM: dts: ti: omap3-n950-n9: Mark bootloader and config
  partitions read-only
 
 The "bootloader" OneNAND partition holds NOLO and the "config" partition

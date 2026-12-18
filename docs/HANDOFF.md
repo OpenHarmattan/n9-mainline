@@ -1,6 +1,6 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-18 ~17:30 (**Bluetooth Stage 1 done** (plan Task 6): summary under Current state, Stage 2 planned in `docs/superpowers/plans/2026-12-18-n9-bluetooth-stage2.md`, awaiting the owner's review (Next steps 1). Earlier, ~16:35: **Bluetooth Task 5 session B done** on v21 with the owner's devices: classic HID keyboard, LE HID keyboard (HoG), A2DP to a speaker (clean by ear) and HFP signalling pass, 0 UART/HCI errors, no wedge; MOMENTUM 4 headphones refused pairing (their side); next is Task 6 (Next steps 1). Earlier on 2026-12-18 ~14:45: **v21 booted, Bluetooth Task 5 session A finished** on the host peer: GATT read, OBEX phone->host and PAN pass; HoG not done (harness, not the chip); no wedge, 0 UART/HCI errors; next is session B with the owner's devices (Next steps 1). Earlier on 2026-12-18: v21 built: patch 0028 bounds `hci_nokia`'s wait for the UART to drain, so a re-probe recovers a wedged chip. Before that, 2026-12-17 ~23:50: **Bluetooth Task 5 session A, partly done** on v20: lasting bond, RFCOMM, OBEX host->phone pass; the chip **wedged twice** and a stuck unload exposed an `hci_nokia` hang (fixed in v21). Before that (~23:10): **v20 booted, the Bluetooth RX fix works**: clean inquiry with runtime PM `auto`; 0027 is the cure. Before that: Task 4 got the adapter up (v19); battery plan done, **the N9 charges on our kernel** (v17)). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
+Last updated: 2026-12-18 ~17:17 (**Kernel v22 built, not booted** (Bluetooth Stage 2 Task 1, plan approved by the owner): patch 0029 makes `hci_nokia` recover a wedged chip by itself (command timeout -> injected Hardware Error -> close/open re-runs `nokia_setup()`); LOCAL is now 0030; v22 modules in `/srv/n9-rootfs`. Next: Stage 2 Task 2, hardware session 1 on v22 (Next steps 1). Earlier the same afternoon: **Bluetooth Stage 1 done** (plan Task 6): summary under Current state, Stage 2 planned in `docs/superpowers/plans/2026-12-18-n9-bluetooth-stage2.md`, awaiting the owner's review (Next steps 1). Earlier, ~16:35: **Bluetooth Task 5 session B done** on v21 with the owner's devices: classic HID keyboard, LE HID keyboard (HoG), A2DP to a speaker (clean by ear) and HFP signalling pass, 0 UART/HCI errors, no wedge; MOMENTUM 4 headphones refused pairing (their side); next is Task 6 (Next steps 1). Earlier on 2026-12-18 ~14:45: **v21 booted, Bluetooth Task 5 session A finished** on the host peer: GATT read, OBEX phone->host and PAN pass; HoG not done (harness, not the chip); no wedge, 0 UART/HCI errors; next is session B with the owner's devices (Next steps 1). Earlier on 2026-12-18: v21 built: patch 0028 bounds `hci_nokia`'s wait for the UART to drain, so a re-probe recovers a wedged chip. Before that, 2026-12-17 ~23:50: **Bluetooth Task 5 session A, partly done** on v20: lasting bond, RFCOMM, OBEX host->phone pass; the chip **wedged twice** and a stuck unload exposed an `hci_nokia` hang (fixed in v21). Before that (~23:10): **v20 booted, the Bluetooth RX fix works**: clean inquiry with runtime PM `auto`; 0027 is the cure. Before that: Task 4 got the adapter up (v19); battery plan done, **the N9 charges on our kernel** (v17)). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
 for the full findings, hardware table, risks and sources.
 
 ## Goal
@@ -45,10 +45,11 @@ The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Ph
 
 ## Current state
 
-**At a glance (2026-12-18).** Kernel **v21** = mainline v7.4-rc7 + 29 patches, **booted
-2026-12-18** (session A finished on it). RAM-boot with a bare `0xFFFF -b` (`build/reference/wait-nolo.sh
-build/zImage-n9-v21`). `/srv/n9-rootfs` now holds **v21's modules**: same release string
-(`7.4.0-rc7-n9+`) as v20, so booting `zImage-n9-v20` would load v21 modules; boot v21. Debian 13
+**At a glance (2026-12-18).** Kernel **v22** = mainline v7.4-rc7 + 30 patches, built, **not
+booted yet** (Stage 2 Task 1, see Next steps 1). v21 (29 patches) was the last booted kernel
+(Stage 1, sessions A and B). RAM-boot with a bare `0xFFFF -b` (`build/reference/wait-nolo.sh
+build/zImage-n9-v22`). `/srv/n9-rootfs` now holds **v22's modules**: same release string
+(`7.4.0-rc7-n9+`) as v20/v21, so booting an older image would load v22 modules; boot v22. Debian 13
 armhf on an NFS root over USB ECM (`root@192.168.2.15`).
 
 | Works on hardware | Since |
@@ -892,6 +893,14 @@ fix the vblank wait, and blank + poweroff.
      of Stage 2. Stage 2 inputs from Task 5: automatic wedge recovery (`HCI_QUIRK_NON_PERSISTENT_SETUP`
      + `hdev->reset`), Finding 1, 0028's wedge path still to see on hardware, A2DP already clean at
      3.69 Mbaud (so the "UART2 without DMA" row may not be needed).
+   - **Stage 2 approved by the owner (2026-12-18); Task 1 done:** kernel **v22** = v21 + **0029**
+     `Bluetooth: hci_nokia: Recover from a controller that stopped answering` (`hdev->reset` ->
+     `hci_reset_dev()`; `hdev->hw_error` sets `HCI_SETUP`; `nokia_setup()` clears it only after a
+     recovery; no reset while `HCI_INIT` or a recovery is pending). LOCAL = **0030**. Build, `W=1`,
+     checkpatch (only Signed-off-by) clean. Images `build/zImage-n9-v22`, `-v22-rescue`; modules in
+     `/srv/n9-rootfs` (same release string: boot v22, not v21). **Not booted.** Next: plan Task 2
+     (hardware session 1: cold boot announces `hci0`, provoked wedge recovers, 0028's unload path).
+     Ledger: `.superpowers/sdd/2026-12-18-n9-bluetooth-stage2/progress.md`.
    - Hardware session recipe (v21): boot `build/reference/wait-nolo.sh build/zImage-n9-v21`; on the
      phone `systemd-run --unit=btmon-cap btmon -w ...` first; the fifo `bluetoothctl` agent and
      helpers in the session B entry; `pairable on` before pairing. If the chip wedges: check 0028
