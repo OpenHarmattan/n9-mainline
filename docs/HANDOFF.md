@@ -118,6 +118,8 @@ refused pairing; no Bluetooth mouse tested. Not needed after all: UART2 without 
 - Reading: the crash came only on v25, i.e. with ~14 600 RTS changes per push (each in an LCR 0xbf window,
   where offset 0 is DLL, not RHR) and ~7 300 serial0-0 suspend/resume cycles; v26 removed both. How that
   would give an SDMA in-band error is not understood, so this is a strong correlation, not a cause.
+- Ended with `systemctl poweroff` at 22:47:39, catcher stopped first, battery 100 %. Session 3's load (LE
+  clicker + speaker + PC, a wedge recovery, then pushes) not repeated: next session, then the rest of Stage 2.
 
 **2026-12-18 ~21:35-21:52 phone time (UTC; host 22:35-22:52 CET) (hardware, v26-dbg): Stage 2, hardware session 7, the RX fix.**
 - Log `build/hw/bt-20261218-s7/` (gitignored): `rxtrace-load-{1..4}.txt`, `wedge-a2dp.log`, `uartpoll-s7.log`,
