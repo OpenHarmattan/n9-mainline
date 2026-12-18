@@ -1,6 +1,6 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-18 (**kernel v21 built, not booted yet**: patch 0028 bounds `hci_nokia`'s wait for the UART to drain, so a re-probe recovers a wedged chip; next session boots v21 and finishes Task 5 (Next steps 1). Before that, 2026-12-17 ~23:50: **Bluetooth Task 5 session A, partly done** on v20: lasting bond, RFCOMM, OBEX host->phone pass; the chip **wedged twice** and a stuck unload exposed an `hci_nokia` hang (fix next: Next steps 1). Before that (~23:10): **v20 booted, the Bluetooth RX fix works**: clean inquiry with runtime PM `auto`; 0027 is the cure. Before that: Task 4 got the adapter up (v19); battery plan done, **the N9 charges on our kernel** (v17)). Before that: battery plan done, **the N9 charges on our kernel** (v17)). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
+Last updated: 2026-12-18 (**kernel v21 built, not booted yet**: patch 0028 bounds `hci_nokia`'s wait for the UART to drain, so a re-probe recovers a wedged chip; next session boots v21 and finishes Task 5 (Next steps 1). Before that, 2026-12-17 ~23:50: **Bluetooth Task 5 session A, partly done** on v20: lasting bond, RFCOMM, OBEX host->phone pass; the chip **wedged twice** and a stuck unload exposed an `hci_nokia` hang (fixed in v21). Before that (~23:10): **v20 booted, the Bluetooth RX fix works**: clean inquiry with runtime PM `auto`; 0027 is the cure. Before that: Task 4 got the adapter up (v19); battery plan done, **the N9 charges on our kernel** (v17)). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
 for the full findings, hardware table, risks and sources.
 
 ## Goal
@@ -45,9 +45,11 @@ The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Ph
 
 ## Current state
 
-**At a glance (2026-12-17 ~23:10).** Kernel v20 = mainline v7.4-rc7 + 28 patches, RAM-booted with a
-bare `0xFFFF -b` (`build/reference/wait-nolo.sh build/zImage-n9-v20`; `/srv/n9-rootfs` holds v20's modules), Debian 13 armhf on an
-NFS root over USB ECM (`root@192.168.2.15`).
+**At a glance (2026-12-18).** Kernel **v21** = mainline v7.4-rc7 + 29 patches, built, **not booted
+yet** (last booted: v20). RAM-boot with a bare `0xFFFF -b` (`build/reference/wait-nolo.sh
+build/zImage-n9-v21`). `/srv/n9-rootfs` now holds **v21's modules**: same release string
+(`7.4.0-rc7-n9+`) as v20, so booting `zImage-n9-v20` would load v21 modules; boot v21. Debian 13
+armhf on an NFS root over USB ECM (`root@192.168.2.15`).
 
 | Works on hardware | Since |
 |---|---|
@@ -56,10 +58,10 @@ NFS root over USB ECM (`root@192.168.2.15`).
 | Battery gauge (bq27521, OCV-based capacity) | v15 |
 | USB charging: TWL5031 BCC switch + guard, bq24153 at our limits | v16 / v17 |
 | Bluetooth adapter (WL1273, LE firmware), pairing with the PC, power/rfkill cycles, re-probe | v19; clean RX under runtime PM: v20 |
-
 | Bluetooth: lasting bond with the PC, RFCOMM, OBEX push to the phone, LE scan + connect | v20 (Task 5 session A) |
 
-Not yet: the remaining Bluetooth profiles and a fix for the chip wedge (in progress; see Next steps), Wi-Fi, touchscreen, keys,
+Not yet: the remaining Bluetooth profiles; the chip wedge (trigger unknown; v21 should make the
+re-probe that recovers it reliable, untested; automatic recovery is Stage 2), Wi-Fi, touchscreen, keys,
 audio, modem, sensors, suspend. Accelerometer: broken on this unit (deferred).
 
 Patch stack (`kernel/patches/`): 0001-0004 DT basics (BCI off, NOLO/CAL read-only, ramoops,
@@ -808,6 +810,8 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 ### Phone
 
+- 2026-12-18: no phone session (v21 built off the phone). The phone is as the 2026-12-17
+  session left it (Harmattan, on the charger).
 - At the end of the 2026-12-17 Task 5 session A (v20, 23:12-23:42): `systemctl poweroff`
   (98 %, ~3.5 min because of the hung unload), then it powered up into Harmattan on the charger.
 - At the end of the 2026-12-17 v20 RX-fix session (23:04-23:08): **powered off**
