@@ -1,6 +1,7 @@
 #!/bin/sh
 # Phase 1b: build the Debian 13 (trixie) armhf rootfs and install it as the N9's NFS root.
-# Run on the host as the normal user: scripts/build-rootfs.sh [build|install|modules|firmware|all]  (default all)
+# Run on the host as the normal user: scripts/build-rootfs.sh [build|install|modules|firmware|packages|all]
+# (default all)
 #   build    mmdebstrap -> build/rootfs/trixie-armhf.tar (root-owned files, so this runs in a
 #            privileged root container; the host's qemu binfmt (flag F) runs the armhf hooks)
 #   install  unpack the tarball into $NFSROOT (default /srv/n9-rootfs) and copy the kernel
@@ -10,7 +11,12 @@
 #            rebuild; keeps everything else in the NFS root).
 #   firmware copy the Bluetooth firmware (nokia/ti1273*.bin) from the phone's firmware harvest
 #            ($FWTAR) into $NFSROOT/usr/lib/firmware/nokia/. Nokia's files: never committed.
+#            Also this phone's Wi-Fi NVS, build/wifi/wl127x-nvs.bin (scripts/wifi-nvs.py, from the
+#            CAL backup), into $NFSROOT/usr/lib/firmware/updates/ti-connectivity/ so it wins over
+#            firmware-ti-connectivity's placeholder (a missing file is only a warning).
 #            install runs it too (a missing tarball is only a warning there).
+#   packages add non-free-firmware to $NFSROOT's sources and apt-get install $PACKAGES into it
+#            (chroot; the host's qemu binfmt runs armhf). For packages added after the build.
 # The host side of NFS (directory, export, nfs-server) is host/n9-nfs-setup.sh, run with sudo.
 set -eu
 cd "$(dirname "$0")/.."
@@ -18,6 +24,10 @@ NFSROOT=${NFSROOT:-/srv/n9-rootfs}
 TAR=build/rootfs/trixie-armhf.tar
 STEP=${1:-all}
 FWTAR=${FWTAR:-firmware/n9-20261216-200141/firmware-stock.tar.gz}
+NVS=build/wifi/wl127x-nvs.bin
+# Wi-Fi: firmware (wl127x-fw-5-sr.bin, non-free-firmware) and tools; also in the build's --include.
+PACKAGES="firmware-ti-connectivity iw wpasupplicant iperf3"
+PACKAGES_CSV=$(echo $PACKAGES | tr ' ' ,)
 
 # Extra docker args first (the install step mounts $NFSROOT; build must not, or docker would
 # create it as root), then the command.
@@ -29,12 +39,12 @@ in_root_container() {
 if [ "$STEP" = inner-build ]; then
     mkdir -p build/rootfs
     mmdebstrap --arch=armhf --variant=minbase --mode=root --format=tar \
-        --include=systemd-sysv,udev,dbus,systemd-timesyncd,openssh-server,busybox,kmod,iproute2,iputils-ping,netbase,ca-certificates,procps,less,nano,psmisc,util-linux,i2c-tools,bluez,bluez-obexd,bluez-tools,pipewire,wireplumber,pipewire-audio,libspa-0.2-bluetooth,dbus-user-session,libpam-systemd,rfkill,evtest \
+        --include=systemd-sysv,udev,dbus,systemd-timesyncd,openssh-server,busybox,kmod,iproute2,iputils-ping,netbase,ca-certificates,procps,less,nano,psmisc,util-linux,i2c-tools,bluez,bluez-obexd,bluez-tools,pipewire,wireplumber,pipewire-audio,libspa-0.2-bluetooth,dbus-user-session,libpam-systemd,rfkill,evtest,$PACKAGES_CSV \
         --customize-hook='/work/scripts/build-rootfs.sh inner-customize "$1"' \
         trixie "$TAR.tmp" \
-        "deb http://deb.debian.org/debian trixie main" \
-        "deb http://deb.debian.org/debian trixie-updates main" \
-        "deb http://security.debian.org/debian-security trixie-security main"
+        "deb http://deb.debian.org/debian trixie main non-free-firmware" \
+        "deb http://deb.debian.org/debian trixie-updates main non-free-firmware" \
+        "deb http://security.debian.org/debian-security trixie-security main non-free-firmware"
     mv "$TAR.tmp" "$TAR"
     chown "$(stat -c %u:%g /work)" build/rootfs "$TAR"
     exit 0
@@ -92,6 +102,32 @@ if [ "$STEP" = inner-firmware ]; then
     exit 0
 fi
 
+if [ "$STEP" = inner-nvs ]; then
+    [ -x /target/sbin/init ] || { echo "$NFSROOT holds no rootfs (run install first)" >&2; exit 1; }
+    install -d -o root -g root /target/usr/lib/firmware/updates/ti-connectivity
+    install -m 644 -o root -g root "$NVS" /target/usr/lib/firmware/updates/ti-connectivity/wl127x-nvs.bin
+    echo "firmware: updates/ti-connectivity/wl127x-nvs.bin"
+    exit 0
+fi
+
+if [ "$STEP" = inner-packages ]; then
+    [ -x /target/sbin/init ] || { echo "$NFSROOT holds no rootfs (run install first)" >&2; exit 1; }
+    sed -i '/^deb /{/non-free-firmware/!s/$/ non-free-firmware/}' /target/etc/apt/sources.list
+    # The container's DNS, /proc and /dev for apt, and no service starts in the chroot.
+    cp -p /target/etc/resolv.conf /tmp/resolv.conf.n9
+    cp /etc/resolv.conf /target/etc/resolv.conf
+    mount -t proc proc /target/proc
+    mount --bind /dev /target/dev
+    printf '#!/bin/sh\nexit 101\n' >/target/usr/sbin/policy-rc.d
+    chmod 755 /target/usr/sbin/policy-rc.d
+    rc=0
+    chroot /target sh -c "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y $PACKAGES" || rc=$?
+    rm -f /target/usr/sbin/policy-rc.d
+    umount /target/dev /target/proc
+    cp -p /tmp/resolv.conf.n9 /target/etc/resolv.conf
+    exit $rc
+fi
+
 if [ "$STEP" = inner-install ]; then
     if [ -n "$(ls -A /target)" ]; then
         [ "${FORCE:-0}" = 1 ] || { echo "$NFSROOT is not empty (FORCE=1 wipes it)" >&2; exit 1; }
@@ -119,9 +155,14 @@ install) [ -d "$NFSROOT" ] || { echo "$NFSROOT missing: run sudo host/n9-nfs-set
          else echo "WARNING: no $FWTAR: no Bluetooth firmware (FWTAR=... $0 firmware)" >&2; fi ;;
 firmware) [ -s "$FWTAR" ] || { echo "$FWTAR missing (set FWTAR)" >&2; exit 1; }
          [ -d "$NFSROOT" ] || { echo "$NFSROOT missing: run sudo host/n9-nfs-setup.sh" >&2; exit 1; }
-         in_root_container -v "$NFSROOT:/target" n9-build env NFSROOT="$NFSROOT" FWTAR="$FWTAR" scripts/build-rootfs.sh inner-firmware ;;
+         in_root_container -v "$NFSROOT:/target" n9-build env NFSROOT="$NFSROOT" FWTAR="$FWTAR" scripts/build-rootfs.sh inner-firmware
+         if [ -s "$NVS" ]; then
+             in_root_container -v "$NFSROOT:/target" n9-build env NFSROOT="$NFSROOT" scripts/build-rootfs.sh inner-nvs
+         else echo "WARNING: no $NVS: no Wi-Fi calibration (scripts/wifi-nvs.py CAL_DUMP $NVS)" >&2; fi ;;
+packages) [ -d "$NFSROOT" ] || { echo "$NFSROOT missing: run sudo host/n9-nfs-setup.sh" >&2; exit 1; }
+         in_root_container -v "$NFSROOT:/target" n9-build env NFSROOT="$NFSROOT" scripts/build-rootfs.sh inner-packages ;;
 all)     "$0" build && "$0" install ;;
 modules) [ -d build/modules/lib/modules ] || { echo "no build/modules (run scripts/dev.sh scripts/build-kernel.sh)" >&2; exit 1; }
          in_root_container -v "$NFSROOT:/target" n9-build env NFSROOT="$NFSROOT" scripts/build-rootfs.sh inner-modules ;;
-*)       echo "usage: $0 [build|install|modules|firmware|all]" >&2; exit 1 ;;
+*)       echo "usage: $0 [build|install|modules|firmware|packages|all]" >&2; exit 1 ;;
 esac
