@@ -1,0 +1,294 @@
+#!/bin/sh
+# One short Wi-Fi session on Debian (kernel v30+, WL1271 on mmc2 = DT mmc3, mainline wlcore).
+# Usage: scripts/wifi-test.sh [--keep] [probe|connect|stress|idle|all]   (default all)
+#        scripts/wifi-test.sh --summary DIR      (off the phone: redo summary.txt from DIR/results.txt)
+#   Boot the Debian image first (build/reference/wait-nolo.sh build/zImage-n9-v30) and wait for SSH.
+#   A single stage leaves the phone running and appends to $OUT (default: a new build/hw/wifi-<time>/;
+#   OUT=build/hw/wifi-... continues one). "all" blanks fb0 and powers off at the end, unless --keep.
+#
+# The Wi-Fi password never reaches the host. The NFS root is on the host's disk, so the network
+# config lives in the phone's RAM: the owner creates /run/n9-wifi.conf over their own SSH (prompted
+# below). This script never reads, prints or copies that file, nor anything under
+# /etc/wpa_supplicant/, and keeps scan results and the SSID out of the logs (counts, lengths only).
+#
+# Stages, each appending to $OUT/notes.txt and KEY=value lines to $OUT/results.txt:
+#   probe    boot messages; reload with wlcore debug_level PROBE|BOOT (chip id, PG version, fuse MAC);
+#            wlan0's MAC; the NVS in updates/ vs build/wifi/wl127x-nvs.bin; firmware Rev (link up);
+#            the wlan IRQ count over 10 s with the link down.
+#   connect  owner writes /run/n9-wifi.conf; wpa_supplicant on wlan0; scan count; link (SSID as its
+#            length); DHCP (udhcpc with our own script: address only, no default route, no DNS);
+#            20 pings to the gateway; iperf3 both ways to this host if it is on the Wi-Fi subnet.
+#   stress   link down/up twice, module reload twice; each re-associates within 30 s and pings 5x.
+#   idle     battery gauge every 10 s: 3 min associated, then 3 min with wlan0 down and wl12xx
+#            unloaded, fb0 blanked. With USB connected the gauge reads net charge current, so the
+#            owner is asked whether to put the bq24153 in high-impedance mode for the measurement
+#            (restored afterwards).
+# Everything lands in build/hw/wifi-<time>/. Last step: grep -rl 'psk=' $OUT must print nothing.
+# shellcheck disable=SC2016  # single-quoted commands are meant to expand on the phone
+set -eu
+cd "$(dirname "$0")/.."
+
+summary() {
+    python3 -I - "$1" <<'EOF'
+import os, sys
+d = sys.argv[1]
+r = {}
+p = os.path.join(d, "results.txt")
+if os.path.exists(p):
+    for line in open(p, errors="replace"):
+        k, sep, v = line.strip().partition("=")
+        if sep:
+            r[k] = v
+
+def num(k):
+    try:
+        return float(r[k])
+    except (KeyError, ValueError):
+        return None
+
+def line(name, verdict, detail=""):
+    print(f"{name:28s} {verdict:4s} {detail}".rstrip())
+
+def check(name, key, ok, detail=None):
+    if key not in r:
+        line(name, "n/a")
+    elif r[key].startswith("skipped"):
+        line(name, "skip", r[key])
+    else:
+        line(name, "pass" if ok(r[key]) else "FAIL", detail if detail is not None else r[key])
+
+check("MAC (OUI non-zero)", "mac", lambda v: not v.startswith("00:00:00"))
+check("PG version / fuse MAC", "pg", lambda v: "MAC is present" in v)
+check("firmware", "fw_rev", lambda v: "6.3.10" in v)
+check("NVS in updates/ = host's", "nvs_match", lambda v: v == "yes")
+check("IRQ idle growth (link down)", "irq_idle_growth", lambda v: v == "0")
+check("scan", "scan_bss", lambda v: v.isdigit() and int(v) > 0, f"{r.get('scan_bss')} BSS")
+check("associated", "link", lambda v: v == "yes")
+check("DHCP lease", "lease", lambda v: v != "none")
+check("ping loss (20)", "ping_loss", lambda v: v == "0%")
+for k in ("iperf_up", "iperf_down"):
+    check(k, k, lambda v: v.endswith("bits/sec"))
+for k in ("downup_1", "downup_2", "reload_1", "reload_2"):
+    check("stress " + k, k, lambda v: v.startswith("ok"))
+a, o = num("idle_assoc_ma"), num("idle_off_ma")
+if a is None and o is None:
+    line("idle current", "n/a")
+else:
+    line("idle current", "info",
+         f"associated {a} mA, Wi-Fi off {o} mA, charger high-impedance: {r.get('idle_hz', '?')}"
+         " (reference port ~120 mA with wlcore, stock ~10 mA)")
+check("no psk= in the logs", "psk_leak", lambda v: v == "none")
+EOF
+}
+
+KEEP=0
+case "${1:-}" in
+--summary) summary "$2" | tee "$2/summary.txt"; exit ;;
+--keep) KEEP=1; shift ;;
+esac
+STAGE=${1:-all}
+case $STAGE in probe|connect|stress|idle|all) ;; *) sed -n 3,7p "$0" >&2; exit 1 ;; esac
+
+SSH="ssh -o UserKnownHostsFile=build/reference/known_hosts_debian -o HostKeyAlias=n9-debian -o ConnectTimeout=5 root@192.168.2.15"
+ph() { $SSH "$@"; }
+$SSH true || { echo "no SSH to Debian on the phone (boot build/zImage-n9-v30 first)" >&2; exit 1; }
+ph 'test -d /sys/module/wlcore_sdio || modprobe wlcore_sdio' ||
+    { echo "no wlcore_sdio on the phone (kernel v30 + its modules?)" >&2; exit 1; }
+
+OUT=${OUT:-build/hw/wifi-$(date +%Y%m%d-%H%M%S)}
+mkdir -p "$OUT"
+log() { echo "$(date +%T) $*" | tee -a "$OUT/notes.txt"; }
+ask() { printf '%s\n> ' "$1"; read -r a; echo "$(date +%T) Q: $1 A: $a" >>"$OUT/notes.txt"; }
+res() { echo "$1=$2" >>"$OUT/results.txt"; log "result $1=$2"; }
+
+HZ=""
+DONE=0
+cleanup() {
+    [ -n "$HZ" ] && ph "echo 0 >$HZ" >/dev/null 2>&1 || true
+    if [ $DONE = 0 ] && [ "$STAGE" = all ] && [ $KEEP = 0 ]; then
+        echo "aborted: blanking and powering off" >&2
+        ph 'echo 4 >/sys/class/graphics/fb0/blank; sleep 1; systemctl poweroff' >/dev/null 2>&1 || true
+    fi
+}
+trap cleanup EXIT INT TERM
+
+irq() { ph 'grep -i -e wl12 -e wlcore -e wl1271 /proc/interrupts' | awk '{print $2}' | head -1; }
+
+# wpa_supplicant on wlan0 from the owner's /run/n9-wifi.conf (never read here).
+wpa_start() {
+    ph 'test -s /run/n9-wifi.conf || exit 1
+        [ -f /run/n9-wpa.pid ] && kill "$(cat /run/n9-wpa.pid)" 2>/dev/null; sleep 1
+        wpa_supplicant -B -i wlan0 -c /run/n9-wifi.conf -P /run/n9-wpa.pid >/dev/null'
+}
+# Wait up to $1 s for association; prints the seconds taken or "timeout".
+wait_assoc() {
+    ph "i=0; while [ \$i -lt $1 ]; do iw dev wlan0 link 2>/dev/null | grep -q '^Connected' && { echo \$i; exit; }
+        sleep 1; i=\$((i+1)); done; echo timeout"
+}
+# DHCP on wlan0 with our own udhcpc script: the address only (no default route, no resolv.conf).
+dhcp() {
+    ph 'cat >/run/n9-udhcpc.sh <<"EOS"
+#!/bin/sh
+case $1 in
+bound|renew) ip addr flush dev "$interface"; ip addr add "$ip/$mask" dev "$interface"
+             echo "$ip $mask $router" >/run/n9-wifi-lease ;;
+deconfig)    ip addr flush dev "$interface" ;;
+esac
+EOS
+        chmod 755 /run/n9-udhcpc.sh; rm -f /run/n9-wifi-lease
+        busybox udhcpc -i wlan0 -s /run/n9-udhcpc.sh -n -q -t 5 -T 3 >/dev/null 2>&1
+        cat /run/n9-wifi-lease 2>/dev/null || echo none'
+}
+lost() { sed -n 's/.* \([0-9.]*%\) packet loss.*/\1/p' "$1"; }
+
+stage_probe() {
+    log "probe: boot messages"
+    ph 'dmesg | grep -i -e wl1271 -e wl12xx -e wlcore -e "mmc2" -e sdio -e vwlan' >"$OUT/dmesg-boot.txt" 2>&1 || true
+    tail -20 "$OUT/dmesg-boot.txt" | tee -a "$OUT/notes.txt"
+    log "probe: reload with debug_level PROBE|BOOT"
+    ph 'ip link set wlan0 down 2>/dev/null; modprobe -r wl12xx wlcore_sdio; sleep 1
+        dmesg -C; modprobe wlcore debug_level=0x40004; modprobe wl12xx dyndbg=+p
+        modprobe wlcore dyndbg=+p 2>/dev/null; modprobe wlcore_sdio; sleep 5
+        dmesg; echo 0 >/sys/module/wlcore/parameters/debug_level' >"$OUT/dmesg-reload.txt" 2>&1 || true
+    grep -i -e 'chip id' -e 'PG Ver' -e 'wlan0' -e error -e fail "$OUT/dmesg-reload.txt" | tee -a "$OUT/notes.txt" || true
+    res pg "$(sed -n 's/.*\(PG Ver major = [0-9]* minor = [0-9]*, MAC [a-z ]*present\).*/\1/p' "$OUT/dmesg-reload.txt" | head -1)"
+    ph 'ip -br link show wlan0' 2>&1 | tee -a "$OUT/notes.txt"
+    res mac "$(ph 'cat /sys/class/net/wlan0/address' 2>/dev/null || echo none)"
+    want=$(sha256sum build/wifi/wl127x-nvs.bin | cut -d' ' -f1)
+    have=$(ph 'sha256sum /usr/lib/firmware/updates/ti-connectivity/wl127x-nvs.bin' | cut -d' ' -f1)
+    [ "$want" = "$have" ] && res nvs_match yes || res nvs_match "no ($have)"
+    log "probe: firmware (link up)"
+    ph 'ip link set wlan0 up; sleep 3; dmesg | grep -i "firmware booted"; ip link set wlan0 down' \
+        >"$OUT/fw.txt" 2>&1 || true
+    cat "$OUT/fw.txt" | tee -a "$OUT/notes.txt"
+    res fw_rev "$(sed -n 's/.*firmware booted (\(.*\))/\1/p' "$OUT/fw.txt" | head -1)"
+    i0=$(irq); sleep 10; i1=$(irq)
+    log "wlan IRQ, link down: $i0 -> $i1 over 10 s"
+    res irq_idle_growth "$(( ${i1:-0} - ${i0:-0} ))"
+}
+
+stage_connect() {
+    if ! ph 'test -s /run/n9-wifi.conf'; then
+        ask "On the phone, over your own SSH (root@192.168.2.15), run:
+    (umask 077; wpa_passphrase 'YOUR SSID' | grep -v '#psk' >/run/n9-wifi.conf)
+and type the password at its prompt. /run is the phone's RAM: nothing reaches the NFS root.
+Press Enter when done."
+    fi
+    ph 'test -s /run/n9-wifi.conf' || { log "no /run/n9-wifi.conf: stopping"; exit 1; }
+    ph 'ip link set wlan0 up'; sleep 2
+    res scan_bss "$(ph 'iw dev wlan0 scan 2>/dev/null | grep -c "^BSS "' || echo 0)"
+    wpa_start || { log "wpa_supplicant failed"; exit 1; }
+    t=$(wait_assoc 30)
+    log "association: $t s"
+    ph 'iw dev wlan0 link' 2>&1 | awk '/SSID:/ { sub(/SSID: .*/, "SSID: <" length($0) - 7 " chars>") } { print }' \
+        | tee -a "$OUT/notes.txt"
+    [ "$t" = timeout ] && { res link no; exit 1; }
+    res link yes
+    lease=$(dhcp)
+    res lease "$lease"
+    [ "$lease" = none ] && exit 1
+    set -- $lease
+    case $1 in 192.168.2.*) log "Wi-Fi lease $1 is in the USB subnet: stopping"; exit 1 ;; esac
+    echo "$1" >"$OUT/phone-ip"; echo "$3" >"$OUT/gateway"
+    ph "ping -c 20 -I wlan0 $3" >"$OUT/ping.txt" 2>&1 || true
+    tail -2 "$OUT/ping.txt" | tee -a "$OUT/notes.txt"
+    res ping_loss "$(lost "$OUT/ping.txt")"
+    # iperf3 to this host, if one of its addresses is on the phone's Wi-Fi subnet.
+    host=$(python3 -I -c 'import ipaddress, sys
+net = ipaddress.ip_network(sys.argv[1] + "/" + sys.argv[2], strict=False)
+for a in sys.argv[3:]:
+    if ipaddress.ip_address(a.split("/")[0]) in net:
+        print(a.split("/")[0]); break' "$1" "$2" $(ip -4 -o addr show | awk '{print $4}'))
+    if [ -z "$host" ]; then
+        res iperf_up "skipped (host not on the Wi-Fi subnet)"; res iperf_down skipped
+        return
+    fi
+    for dir in up down; do
+        timeout 40 iperf3 -s -1 -B "$host" >"$OUT/iperf-server-$dir.txt" 2>&1 &
+        sleep 1
+        r=""; [ $dir = down ] && r=-R
+        ph "iperf3 -c $host -B $1 -t 20 $r" >"$OUT/iperf-$dir.txt" 2>&1 || true
+        wait || true
+        res "iperf_$dir" "$(awk '/receiver/ { print $(NF-2), $(NF-1) }' "$OUT/iperf-$dir.txt" | tail -1)"
+    done
+}
+
+# Re-association and 5 pings after a disruption.
+recheck() {
+    t=$(wait_assoc 30)
+    [ "$t" = timeout ] && { res "$1" "fail (no association in 30 s)"; return; }
+    gw=$(cat "$OUT/gateway" 2>/dev/null || echo none)
+    ph "ping -c 5 -I wlan0 $gw" >"$OUT/ping-$1.txt" 2>&1 || true
+    res "$1" "ok, associated in $t s, loss $(lost "$OUT/ping-$1.txt")"
+}
+
+stage_stress() {
+    ph 'test -s /run/n9-wifi.conf' || { log "stress needs the connect stage first"; exit 1; }
+    for n in 1 2; do
+        log "stress: link down/up $n"
+        ph 'ip link set wlan0 down; sleep 2; ip link set wlan0 up'
+        recheck "downup_$n"
+    done
+    for n in 1 2; do
+        log "stress: module reload $n"
+        ph 'ip link set wlan0 down; modprobe -r wl12xx wlcore_sdio; sleep 1; modprobe wlcore_sdio
+            i=0; while [ $i -lt 10 ] && ! [ -e /sys/class/net/wlan0 ]; do sleep 1; i=$((i+1)); done
+            ip link set wlan0 up'
+        wpa_start || true
+        recheck "reload_$n"
+        if ! dhcp >/dev/null; then log "DHCP after reload $n failed"; fi
+    done
+}
+
+gauge() {
+    ph 'g=$(ls -d /sys/class/power_supply/bq27* | head -1)
+        i=0; while [ $i -lt 18 ]; do echo "$(cut -d" " -f1 /proc/uptime) $(cat $g/current_now) $(cat $g/capacity)"
+        sleep 10; i=$((i+1)); done' >"$OUT/idle-$1.txt" 2>&1 || true
+    python3 -I -c 'import sys
+v = [abs(int(l.split()[1])) / 1000 for l in open(sys.argv[1]) if len(l.split()) == 3]
+print(round(sum(v) / len(v), 1) if v else "none")' "$OUT/idle-$1.txt"
+}
+
+stage_idle() {
+    ph 'echo 4 >/sys/class/graphics/fb0/blank; true'
+    hz=$(ph 'ls -d /sys/class/power_supply/bq2415*/high_impedance_enable 2>/dev/null | head -1' || true)
+    usb=$(ph 'cat /sys/class/power_supply/twl5031-bcc-usb/online 2>/dev/null' || echo "?")
+    log "idle: USB online=$usb, charger attribute ${hz:-none}"
+    a=n
+    if [ -n "$hz" ] && [ "$usb" = 1 ]; then
+        ask "USB is charging the phone, so the gauge would read net charge current. Put the bq24153 in
+high-impedance mode (no charging, the battery carries the load) for the 6 min measurement, restored
+afterwards? [y/N]"
+    fi
+    if [ "$a" = y ] || [ "$a" = Y ]; then
+        ph "echo 1 >$hz"; HZ=$hz; res idle_hz yes
+    else
+        res idle_hz "no (USB online=$usb)"
+    fi
+    log "idle: 3 min associated"
+    res idle_assoc_ma "$(gauge assoc)"
+    log "idle: 3 min with wlan0 down and wl12xx unloaded"
+    ph '[ -f /run/n9-wpa.pid ] && kill "$(cat /run/n9-wpa.pid)" 2>/dev/null
+        ip link set wlan0 down 2>/dev/null; modprobe -r wl12xx wlcore_sdio; true'
+    res idle_off_ma "$(gauge off)"
+    if [ -n "$HZ" ]; then ph "echo 0 >$HZ"; HZ=""; log "charger high-impedance off"; fi
+}
+
+case $STAGE in
+probe) stage_probe ;;
+connect) stage_connect ;;
+stress) stage_stress ;;
+idle) stage_idle ;;
+all) stage_probe; stage_connect; stage_stress; stage_idle ;;
+esac
+
+ph dmesg >"$OUT/dmesg-end.txt" 2>&1 || true
+leak=$(grep -rl 'psk=' "$OUT" || true)
+res psk_leak "${leak:-none}"
+summary "$OUT" | tee "$OUT/summary.txt"
+if [ "$STAGE" = all ] && [ $KEEP = 0 ]; then
+    log "blanking and powering off"
+    ph 'echo 4 >/sys/class/graphics/fb0/blank; sleep 1; systemctl poweroff' >/dev/null 2>&1 || true
+fi
+DONE=1
+log "done: $OUT"
