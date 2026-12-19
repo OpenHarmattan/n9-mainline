@@ -1,6 +1,6 @@
 #!/bin/sh
 # One short Wi-Fi session on Debian (kernel v30+, WL1271 on mmc2 = DT mmc3, mainline wlcore).
-# Usage: scripts/wifi-test.sh [--keep] [probe|connect|stress|idle|all|rxdiag|authdbg]   (default all)
+# Usage: scripts/wifi-test.sh [--keep] [probe|connect|stress|idle|all|rxdiag|authdbg|txauth|coexab|btab]   (default all)
 #        scripts/wifi-test.sh --summary DIR      (off the phone: redo summary.txt from DIR/results.txt)
 #   Boot the Debian image first (build/reference/wait-nolo.sh build/zImage-n9-v30) and wait for SSH.
 #   A single stage leaves the phone running and appends to $OUT (default: a new build/hw/wifi-<time>/;
@@ -88,7 +88,7 @@ else:
          f"associated {a} mA, Wi-Fi off {o} mA, charger high-impedance: {r.get('idle_hz', '?')}"
          " (reference port ~120 mA with wlcore, stock ~10 mA)")
 for k, v in r.items():
-    if k.startswith(("rxdiag_", "authdbg_")):
+    if k.startswith(("rxdiag_", "authdbg_", "txauth_")):
         line(k, "info", v)
 check("no psk in the logs", "psk_leak", lambda v: v == "none")
 EOF
@@ -100,7 +100,7 @@ case "${1:-}" in
 --keep) KEEP=1; shift ;;
 esac
 STAGE=${1:-all}
-case $STAGE in probe|connect|stress|idle|all|rxdiag|authdbg) ;; *) sed -n 3,7p "$0" >&2; exit 1 ;; esac
+case $STAGE in probe|connect|stress|idle|all|rxdiag|authdbg|txauth|coexab|btab) ;; *) sed -n 3,7p "$0" >&2; exit 1 ;; esac
 
 SSH="ssh -n -o UserKnownHostsFile=build/reference/known_hosts_debian -o HostKeyAlias=n9-debian -o ConnectTimeout=5 root@192.168.2.15"
 ph() { $SSH "$@"; }
@@ -396,7 +396,68 @@ stage_authdbg() {
     if [ "$t" != timeout ]; then res authdbg_lease "$(dhcp)"; fi
 }
 
+# --- txauth: is the first auth after a firmware boot acked at a given TX power? ---
+# Per variant (TXP overrides the list; mBm, "c" = bt_coex_state 0 before the login): reload with debug
+# EVENT|TX|MAC80211|CMD|ACX, iw set txpower fixed, wpa_supplicant, until the first auth is decided
+# (max 25 s): acked if "authenticated" comes before any "timed out". The host pings the gateway
+# meanwhile (side by side, lossy stretches).
+stage_txauth() {
+    ph 'test -s /run/n9-wifi.conf' || { log "txauth needs /run/n9-wifi.conf (connect stage)"; exit 1; }
+    gw=$(cat "$OUT/gateway" 2>/dev/null || true)
+    for v in ${TXP:-2000 2000c 100 100c 2000c 2000 100c 100}; do
+        mbm=${v%c}; p=$(date +%H%M%S)-$v
+        log "txauth $p mBm: reload with debug_level 0x3860"
+        ph '[ -f /run/n9-wpa.pid ] && kill "$(cat /run/n9-wpa.pid)" 2>/dev/null; sleep 1
+            ip link set wlan0 down 2>/dev/null; modprobe -r wl12xx wlcore_sdio; sleep 1; dmesg -C
+            modprobe wlcore debug_level=0x3860 dyndbg=+p; modprobe wl12xx dyndbg=+p; modprobe wlcore_sdio
+            i=0; while [ $i -lt 10 ] && ! [ -e /sys/class/net/wlan0 ]; do sleep 1; i=$((i+1)); done
+            ip link set wlan0 up'
+        ph "iw dev wlan0 set txpower fixed $mbm; iw dev wlan0 info | grep -i txpower" | tee -a "$OUT/notes.txt" || true
+        [ "$v" = "$mbm" ] || ph "echo 0 >$COEX; echo coex \$(head -1 $COEX)" | tee -a "$OUT/notes.txt"
+        [ -n "$gw" ] && { ping -c 25 -i 0.2 "$gw" >"$OUT/txauth-$p-hostping.txt" 2>&1 & }
+        wpa_start || { log "wpa_supplicant failed"; exit 1; }
+        ph 'i=0; while [ $i -lt 50 ]; do dmesg | grep -q -e ": authenticated" -e "authentication with .* timed out" && break
+            sleep 0.5; i=$((i+1)); done; sleep 1'
+        t=$(wait_assoc 3)
+        ph 'echo 0 >/sys/module/wlcore/parameters/debug_level; dmesg' >"$OUT/dmesg-txauth-$p.txt" 2>&1 || true
+        wait || true
+        f="$OUT/dmesg-txauth-$p.txt"
+        ap=$(sed -n 's/.*authenticate with \([0-9a-f:]*\).*/\1/p' "$f" | head -1)
+        [ -n "$ap" ] && sed -i "s/$ap/<AP>/gI" "$f"
+        first=$(grep -m1 -o -e 'authenticated' -e 'authentication with .* timed out' "$f" || true)
+        case $first in authenticated) v=acked ;; '') v=none ;; *) v=no-ack ;; esac
+        pw=$(grep -o 'dot11_cur_tx_pwr [0-9]*' "$f" | awk '{print $2}' | tr '\n' ',')
+        grep -i -e 'send auth' -e 'authenticat' -e 'dot11_cur_tx_pwr' -e 'failures' "$f" | head -20 >>"$OUT/notes.txt" || true
+        res "txauth_${p}" "first=$v assoc=$t pwr_acx=${pw:-none} hostloss=$(lost "$OUT/txauth-$p-hostping.txt" 2>/dev/null)"
+    done
+    # leave it usable for coexab: restart the supplicant if needed, then a lease
+    [ "$(wait_assoc 1)" = timeout ] && wpa_start
+    [ "$(wait_assoc 30)" = timeout ] && { log "txauth: not associated at the end"; return; }
+    lease=$(dhcp); [ "$lease" != none ] && echo "${lease%% *}" >"$OUT/phone-ip"
+    log "txauth: lease $lease"
+}
+# --- coexab: download with Bluetooth coexistence on / off / on (after connect, host on the hotspot) ---
+stage_coexab() {
+    ph 'iw dev wlan0 link' | grep -q '^Connected' || { log "coexab: wlan0 not associated"; exit 1; }
+    log "coexab: on1"; rxrun coexon1
+    log "coexab: off"; ph "echo 0 >$COEX"; sleep 1; rxrun coexoff2; ph "echo 1 >$COEX"; sleep 1
+    log "coexab: on2"; rxrun coexon2
+}
+
+# --- btab: coexistence on, Bluetooth on / rfkill-blocked / on ---
+stage_btab() {
+    ph 'iw dev wlan0 link' | grep -q '^Connected' || { log "btab: wlan0 not associated"; exit 1; }
+    ph "echo 1 >$COEX"; sleep 1
+    log "btab: on1"; rxrun bton1
+    log "btab: blocked"; ph "$(echo "$BTSOFT" | sed 's/X/1/')"; sleep 2; rxrun btblocked
+    ph "$(echo "$BTSOFT" | sed 's/X/0/')"; sleep 2
+    log "btab: on2"; rxrun bton2
+}
+
 case $STAGE in
+btab) stage_btab ;;
+txauth) stage_txauth ;;
+coexab) stage_coexab ;;
 probe) stage_probe ;;
 connect) stage_connect ;;
 stress) stage_stress ;;
