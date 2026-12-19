@@ -3,7 +3,7 @@
 # Usage: scripts/touch-test.sh [--keep]
 #        scripts/touch-test.sh --marker W H STRIDE BPP CORNER >file.raw   (off the phone: one marker frame)
 #        scripts/touch-test.sh --summary DIR                              (off the phone: redo summary.txt)
-#   Boot the Debian image first (build/reference/wait-nolo.sh build/zImage-n9-v28) and wait for SSH.
+#   Boot the Debian image first (build/reference/wait-nolo.sh build/zImage-n9-v29) and wait for SSH.
 #   --keep: leave the phone running at the end (default: blank fb0, then systemctl poweroff).
 #
 # The chip runs its own factory (NVM) settings. Nothing is written to it: the script refuses to
@@ -13,14 +13,14 @@
 # What it does, in this order:
 #   1. checks, then installs build/modules into the live root and makes sure the loaded
 #      atmel_mxt_ts is the one just built;
-#   2. saves the driver's boot messages, the input device's ranges (evtest), the GPIO 61 pad mux
-#      (debugfs pinctrl), the chip's firmware/hardware version, and the IRQ count before and after
-#      10 s idle;
+#   2. saves the driver's boot messages, the chip's configuration objects (read only), the input
+#      device's ranges (evtest), the GPIO 61 pad mux (debugfs pinctrl), the chip's firmware and
+#      hardware version, and the IRQ count before and after 10 s idle;
 #   3. for each corner of the native 480x854 frame and the centre: draws a white 40x40 square on
-#      fb0 (fbcon unbound), the owner taps it while evtest logs;
+#      fb0 (fbcon unbound); the owner taps it 3 times while evtest logs, IRQ count before/after;
 #   4. two swipes along the long axis;
 #   5. IRQ count again, rebind fbcon, blank, poweroff;
-#   6. summary.txt: first touch position of each tap vs the square's centre.
+#   6. summary.txt: first position of each touch-down vs the square's centre.
 # Everything lands in build/hw/touch-<time>/.
 # shellcheck disable=SC2016  # single-quoted commands are meant to expand on the phone
 set -eu
@@ -47,7 +47,7 @@ def marker(w, h, stride, bpp, name):
         out[off:off + len(white)] = white
     sys.stdout.buffer.write(out)
 
-EV = re.compile(r"^Event: time [0-9.]+, type 3 \(EV_ABS\), code \d+ \((ABS_MT_POSITION_[XY]|ABS_[XY])\), value (-?\d+)")
+EV = re.compile(r"^Event: time [0-9.]+, type 3 \(EV_ABS\), code \d+ \((ABS_MT_POSITION_[XY]|ABS_MT_TRACKING_ID|ABS_[XY])\), value (-?\d+)")
 def events(path):
     if not os.path.exists(path):
         return []
@@ -75,13 +75,26 @@ def summary(d):
     print(f"panel {w}x{h}; reported range X 0..{mx} Y 0..{my}")
     for name in ("top-left", "top-right", "bottom-left", "bottom-right", "centre"):
         ev = events(os.path.join(d, f"corner-{name}.log"))
-        x = next((v for c, v in ev if c == "ABS_MT_POSITION_X"), None)
-        y = next((v for c, v in ev if c == "ABS_MT_POSITION_Y"), None)
         cx, cy = centre(name, w, h)
-        if x is None or y is None:
+        # Each touch-down (tracking id >= 0) is followed by its first X and Y.
+        downs, cur = [], None
+        for c, v in ev:
+            if c == "ABS_MT_TRACKING_ID":
+                cur = [None, None] if v >= 0 else None
+                if cur is not None:
+                    downs.append(cur)
+            elif cur is not None and c in ("ABS_MT_POSITION_X", "ABS_MT_POSITION_Y"):
+                i = c[-1] == "Y"
+                if cur[i] is None:
+                    cur[i] = v
+        if not downs:
             print(f"{name:13s} marker ({cx},{cy}) touch: none logged")
             continue
-        print(f"{name:13s} marker ({cx},{cy}) touch ({x},{y}) difference ({x - cx},{y - cy})")
+        for x, y in downs:
+            if x is None or y is None:
+                print(f"{name:13s} marker ({cx},{cy}) touch ({x},{y}) incomplete")
+            else:
+                print(f"{name:13s} marker ({cx},{cy}) touch ({x},{y}) difference ({x - cx},{y - cy})")
     for name in ("swipe-1", "swipe-2"):
         ev = events(os.path.join(d, f"{name}.log"))
         for axis in ("ABS_MT_POSITION_X", "ABS_MT_POSITION_Y"):
@@ -108,7 +121,7 @@ ph() { $SSH "$@"; }
 for f in /srv/n9-rootfs/lib/firmware/maxtouch.cfg /srv/n9-rootfs/usr/lib/firmware/maxtouch.cfg; do
     [ -e "$f" ] && { echo "$f exists: the driver would write it to the chip's NVM. Remove it first." >&2; exit 1; }
 done
-$SSH true || { echo "no SSH to Debian on the phone (boot build/zImage-n9-v28 first)" >&2; exit 1; }
+$SSH true || { echo "no SSH to Debian on the phone (boot build/zImage-n9-v29 first)" >&2; exit 1; }
 REL=$(ls build/modules/lib/modules)
 [ "$(ph uname -r)" = "$REL" ] || { echo "phone runs $(ph uname -r), build/modules is $REL" >&2; exit 1; }
 ph 'ls /lib/firmware/maxtouch.cfg /usr/lib/firmware/maxtouch.cfg 2>/dev/null' | grep -q . &&
@@ -145,6 +158,8 @@ log "2. driver, ranges, pad, IRQ"
 ph 'dmesg | grep -i -e mxt -e maxtouch -e 1-004b; echo "driver: $(readlink /sys/bus/i2c/devices/1-004b/driver)"
     cd /sys/bus/i2c/devices/1-004b && echo "fw_version $(cat fw_version 2>/dev/null) hw_version $(cat hw_version 2>/dev/null)"' \
     2>&1 | tee "$OUT/dmesg.txt"
+# The chip's configuration objects, read only (the driver's "object" attribute).
+ph 'cat /sys/bus/i2c/devices/1-004b/object' >"$OUT/object.txt" 2>&1 || true
 EV=$(ph 'for e in /sys/class/input/event*; do
              [ "$(cat $e/device/name)" = "Atmel maXTouch Touchscreen" ] && echo /dev/input/${e##*/}; done; true')
 [ -n "$EV" ] || { log "no 'Atmel maXTouch Touchscreen' input device"; exit 1; }
@@ -166,15 +181,20 @@ GEOM=$(ph 'cd /sys/class/graphics/fb0 && echo $(cat virtual_size | tr , " ") $(c
 echo "$GEOM" >"$OUT/geom.txt"
 log "fb0 geometry: $GEOM (width height stride bpp)"
 # One evtest run, logged; the owner touches while it runs.
+# The IRQ count around it tells "chip never interrupted" from "interrupted, nothing reported".
+irqn() { ph 'grep -i -e maxtouch -e mxt /proc/interrupts' | awk '{print $2}'; }
 capture() {
+    i0=$(irqn)
     ph "timeout $2 stdbuf -oL evtest $EV </dev/null" >"$OUT/$1.log" 2>&1 || true
-    log "$1: $(grep -c '^Event: time' "$OUT/$1.log" || true) events"
+    i1=$(irqn)
+    log "$1: $(grep -c '^Event: time' "$OUT/$1.log" || true) events," \
+        "$(grep -c 'ABS_MT_TRACKING_ID), value [0-9]' "$OUT/$1.log" || true) touch-downs, IRQs $i0 -> $i1"
 }
 for c in top-left top-right bottom-left bottom-right centre; do
     # shellcheck disable=SC2086
     py marker $GEOM "$c" | ph 'cat >/dev/fb0'
-    ask "A white square is on the screen. Which physical corner is it in (phone held how)? Press Enter, then tap it ONCE within 8 s."
-    capture "corner-$c" 8
+    ask "A white square is on the screen. Which physical corner is it in (phone held how)? Press Enter, then within 10 s tap it 3 times, a short pause between taps."
+    capture "corner-$c" 10
 done
 
 log "4. swipes"

@@ -1,4 +1,4 @@
-From 5c648f1e6113aece3910b21a6990a3f502bb054d Mon Sep 17 00:00:00 2001
+From 4626ce936618d89bc6b83a6da3fff8788d697fbc Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Sat, 19 Dec 2026 11:54:24 +0100
 Subject: [PATCH 34/35] ARM: dts: ti: omap3-n9: Add the touchscreen
@@ -9,18 +9,20 @@ the analog supply is VAUX1 (2.8 V) and the digital supply VIO (1.8 V),
 as in Nokia's board file (board-rm696-peripherals.c).
 
 The controller runs the configuration stored in its own non-volatile
-memory, so no configuration file is needed.
+memory, so no configuration file is needed. That configuration reports
+X along the panel's long side and Y running against the panel's X, so
+swap the axes and invert Y to match the 480x854 panel.
 
 The node is based on the one in zsavajji's rm696 port.
 ---
- arch/arm/boot/dts/ti/omap/omap3-n9.dts | 9 +++++++++
- 1 file changed, 9 insertions(+)
+ arch/arm/boot/dts/ti/omap/omap3-n9.dts | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
 
 diff --git a/arch/arm/boot/dts/ti/omap/omap3-n9.dts b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
-index fbeb904706f..8e8c89a4bb8 100644
+index fbeb904706f..099ef74a55d 100644
 --- a/arch/arm/boot/dts/ti/omap/omap3-n9.dts
 +++ b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
-@@ -103,6 +103,15 @@ smia_1_1: endpoint {
+@@ -103,6 +103,17 @@ smia_1_1: endpoint {
  		};
  	};
  
@@ -31,6 +33,8 @@ index fbeb904706f..8e8c89a4bb8 100644
 +		reset-gpios = <&gpio3 17 GPIO_ACTIVE_LOW>; /* gpio 81 */
 +		vdda-supply = <&vaux1>;
 +		vdd-supply = <&vio>;
++		touchscreen-swapped-x-y;
++		touchscreen-inverted-y;
 +	};
 +
  	bq27521: fuel-gauge@55 {
