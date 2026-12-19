@@ -1,7 +1,7 @@
 # n9-refresh: handoff
 
 Last updated: 2026-12-19 ~23:05 CET (**Keys pass on v32 (first boot of `zImage-n9-v32`), no kernel work
-needed** (`build/hw/keys-20261219-225541/`, branch `n9-keys`). Phone powered off with its own power key.
+needed** (`build/hw/keys-20261219-225541/`, branch `n9-keys`, merged into `main`). Phone powered off with its own power key.
 Next: the magnetometer (Next steps 0).** Earlier, ~16:40 CET (**Wi-Fi session 5 (`build/hw/wifi-20261219-162521/`): the
 first-auth no-ack is FIXED, Wi-Fi passes everything. Kernel v32** = v31 + patch 0038 (throwaway device
 role before the first join after a firmware boot; LOCAL now 0039). `n9-wifi` reviewed and merged into
@@ -1180,9 +1180,26 @@ fix the vblank wait, and blank + poweroff.
 
 ### Next steps
 
-0. **NEXT: magnetometer. Not started.** The `ak8975` module loads on v32; nothing else checked.
-   Then cpufreq/cpuidle (largest, riskiest, matters most for battery life).
+0. **NEXT: magnetometer (AK8975, i2c3 0x0f = `2-000f`). Start here; phone is off.** Looked up off the phone
+   on 2026-12-19, no readings taken yet:
+   - The driver (`ak8975.ko`, `CONFIG_AK8975=m`, not pinned in `n9.config`) runs its probe on v32 and logs
+     no error (`build/hw/keys-20261219-225541/dmesg-end.txt`), so the chip probably answers. Not checked:
+     that the IIO device exists or gives sane values.
+   - Mainline's `omap3-n9.dts` node `ak8975@f` has only `compatible` and `reg`: the driver logs "supply vdd /
+     vid not found, using dummy regulator" and "mounting matrix not found: using identity". So nothing on
+     its behalf keeps the sensor powered.
+   - The reference port (`external/linux_mainline_rm696`, `omap3-n9-nokia.dtsi`, `magnetometer@f`) has
+     AVdd = `vaux1` (2.8 V), DVdd = `vio`; mainline's names are `vdd-supply` / `vid-supply`. Its axis mapping
+     (`drivers/misc/nokia-ak8975.c`, from Nokia's board-rm696-peripherals.c): x = chip Z, y = -chip X,
+     z = -chip Y. Candidate `mount-matrix` rows: (0,0,1), (-1,0,0), (0,-1,0); check its sign convention
+     against the IIO mount-matrix binding and on the phone, do not trust it as is.
+   - No data-ready GPIO in either tree; the driver then polls.
+   Plan: patch `ARM: dts: ti: omap3-n9: ...` with the supplies and mount matrix (takes number 0039, LOCAL
+   becomes 0040), pin `CONFIG_AK8975=m`, kernel v33; a short `scripts/mag-test.sh` (raw + scale per axis,
+   noise at rest, field strength: ~50 uT expected in total); one session where the owner turns the phone
+   through its axes, away from magnets and metal.
    Cheap extras for the same session: Wi-Fi during A2DP, idle current at 20 dBm (1a, "Not measured").
+   After that: cpufreq/cpuidle (largest, riskiest, matters most for battery life).
 0a. **Keys: done (2026-12-19, v32, branch `n9-keys`).** Mainline's DT and drivers work as they are; both
    options are now pinned in `kernel/n9.config` (no rebuild: the config already had them).
    `scripts/keys-test.sh start` / `stop DIR` logs both devices with the power key inhibited. Results:
@@ -1191,8 +1208,9 @@ fix the vblank wait, and blank + poweroff.
    - power: 2 of 3 short presses seen, one 1.85 s hold seen; 6 IRQs for 6 edges, so the missed click never
      reached the chip. The owner says this unit's power button is worn: do not chase missed presses;
    - one press without the inhibitor: the phone turned off (owner) and left USB and the network.
-     Not confirmed from the journal that the shutdown was orderly: `journalctl -D` on the host skipped
-     the live `system.journal` (EAGAIN, most likely the gone NFS client's lease); read a copy instead.
+     Orderly shutdown seen by the owner on the panel (systemd stopping its services). The journal was not
+     read: `journalctl -D` on the host skipped the live `system.journal` (EAGAIN; needs sudo, and most
+     likely a copy, if a later session wants it).
    - For the owner later: what a short power press should do once there is a UI (blank the display rather
      than power off).
 1. **Touchscreen: done on factory settings (2026-12-19, kernel v29, branch `n9-touchscreen`,
