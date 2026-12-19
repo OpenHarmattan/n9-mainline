@@ -221,7 +221,8 @@ refused pairing; no Bluetooth mouse tested. Not needed after all: UART2 without 
   3 s after an A2DP start; not a crash, pstore unchanged). logind watched **Bluetooth input devices as power
   buttons** (udev's 70-power-switch.rules tags every key device: the speaker's AVRCP input and the clicker's
   keyboard); one of them sent KEY_POWER (which one unknown). Fix: `rootfs/overlay/etc/udev/rules.d/
-  71-n9-bt-no-power-switch.rules` (`ID_BUS=="bluetooth"` -> `TAG-="power-switch"`), also on the live root;
+  71-n9-bt-no-power-switch.rules` (`ID_BUS=="bluetooth"` -> `TAG-="power-switch"`; **it never worked,
+  replaced 2026-12-19 by `70-power-switch.rules`, Next steps 1a/4a item 2**), also on the live root;
   after it logind watches only `twl4030_pwrbutton`.
 - The OBEX crash did not recur (4 pushes; ~39 pushes since the first crash, 2 crashes).
 - Ended with `systemctl poweroff` at ~21:52, catcher stopped first, battery 100 %.
@@ -1191,8 +1192,15 @@ fix the vblank wait, and blank + poweroff.
    Hard rule stays: **no `maxtouch.cfg` in the rootfs**, never `update_fw`/`update_cfg`. Later (design
    Approach 2): Nokia's `RM-696_Pyrenees_SMD_ES40_V1_6.bin` into the chip's RAM only, at probe and
    reset, when a UI needs edge swipes; it may change T9 ORIENT, so recheck the DT axis properties then.
-1a. **Wi-Fi: works on v30, but receive is poor (two sessions 2026-12-19, branch `n9-wifi`, not merged).**
-   **Next steps, in order:**
+1a. **Wi-Fi: works on v30 at 24-26 Mbit/s down, 12 up (four sessions 2026-12-19, branch `n9-wifi`, not
+   merged). One bug left: the first auth after every firmware boot is not acked.**
+   **Start here:** list 4a, item 3 (off the phone), then item 4 (one session), then step 6 (review,
+   merge). Phone off, no waiter running, nothing half-done. Everything else below is history.
+   - Open: first-auth no-ack; `wlcore` resetting TX power to 0 dBm on idle changes.
+   - Closed: slow download and ping loss (BlueZ LE background scan, 4a item 2); TX power and BT coex
+     as causes of the no-ack; RX aggregation, STBC, RX overruns, ROC timing.
+   - Not measured: Wi-Fi during A2DP; 5 GHz connect; any first auth on a channel other than 1, 6, 10.
+   **History, in order:**
    1. **Done (off the phone, 2026-12-19 ~14:30): findings and ranked hypotheses below.**
    2. **Done (off the phone): the first-auth no-ack, hypothesis A below.**
    3. **Done: no kernel build needed for the next session.** Every test below runs on v30 as it is:
@@ -1266,7 +1274,7 @@ fix the vblank wait, and blank + poweroff.
            `scripts/wifi-nvs.py` gives us. Even when applied, OFDM 36 trims ~1 dB from ch 1/11. Not a
            suspect for the no-ack; recorded so nobody chases it again. `wl1271-cal` also pushes a
            regulatory domain from the MCC (we run with the world default).
-         - So the TX power test in step 2 is still worth one pass (it is cheap), but expect it may not
+         - (Before session 4, which ruled TX power out, item 2:) the TX power test in step 2 is still worth one pass (it is cheap), but expect it may not
            separate "power" from "first attempt after a firmware boot/channel tune". Next suspects if
            low power fails too: the 6.3 firmware's per-channel RF calibration on the first tune (stock
            6.1 joined with `JOIN_EVENT_COMPLETE` waits, mainline's role start doesn't wait), and the
@@ -1296,10 +1304,18 @@ fix the vblank wait, and blank + poweroff.
            (`build/uhidtest/uhidtest3.c`): logind watched it before, not after;
            confirmed with the real Free3-R (has KEY_POWER, no power-switch tag, not watched).
          - New `wifi-test.sh` stages: `txauth`, `coexab`, `btab`.
-      3. **First-auth no-ack (the last Wi-Fi bug):** off the phone, read what the first `role start sta`
-         after boot lacks (wlcore boot/init vs Nokia's join, which waits for `JOIN_EVENT_COMPLETE`);
-         candidate workaround: a throwaway role start/stop after boot. Then kernel v31, together with
-         the `op_config` 0 dBm reset (take the vif's `bss_conf.txpower`).
+      3. **NEXT, off the phone: first-auth no-ack (the last Wi-Fi bug).** Logs to compare: attempts 1
+         and 2 in `build/hw/wifi-20261219-160139/dmesg-txauth-160634-2000.txt` (fails at 638.5,
+         acked at 642.0). Known: 1 Mbit/s auth, 10 retries, status 3, three times; the next STA
+         session (session 2) is acked on its first frame. Not yet separated, since all of these
+         happen between the attempts: role stop, power ACX 0, scans, the ~3.5 s.
+         - Read what the first `role start sta` after boot lacks: wlcore boot/init (`wlcore/init.c`,
+           `wl12xx_cmd_role_start_sta`) vs Nokia's join, which waits for `JOIN_EVENT_COMPLETE`
+           (`wl1271/cmd.c`); also the radio calibration on the first tune.
+         - Candidate workaround, untested: a throwaway role start/stop after boot.
+         - Then kernel v31 with that fix and the `op_config` 0 dBm reset (use the vif's
+           `bss_conf.txpower`). `scripts/wifi-test.sh txauth` with `TXP="2000 2000"` is the check:
+           `first=acked` both times.
       4. Pass session: `all --keep`, side-by-side pings, iperf3 -R; pass = several Mbit/s down, phone
          loss ~ PC's, reloads associate within 30 s.
    **Off-phone findings (2026-12-19), what the code and the session-2 logs say:**
@@ -1336,7 +1352,9 @@ fix the vblank wait, and blank + poweroff.
      matching the NVS's 0x02; the NVS is this phone's own CAL data, as stock used. Not a suspect.
    - Bluetooth: `bluetooth.service` is enabled on the rootfs, so BlueZ powers the controller (page
      scan) whenever `hci_nokia` probes; the WL1271's soft-gemini coexistence is on by default.
-   **Ranked hypotheses for the slow download, each with its `rxdiag` variant:**
+   **Ranked hypotheses for the slow download, each with its `rxdiag` variant** (**settled in session 4:
+   it was number 4, BT coexistence serving BlueZ's LE scan; 1-3 and 5 are not the cause. The "lost
+   after the ACK" reasoning above was wrong.**):
    1. *RX aggregation (A-MPDU/BA) frames lost after the block-ACK*: firmware 6.3 on a PG 3.1 wl127x
       dropping frames from aggregates, or mac80211 dropping late frames as "older than the window"
       (not counted in `iw`'s rx drop misc). Test: `noht` (`disable_ht=1`: no aggregation at all,
@@ -1356,7 +1374,8 @@ fix the vblank wait, and blank + poweroff.
    5. *FM coexistence config* changing the PLL: only testable with a module rebuild (`fm_coex.enable
       = false`); only if 1-4 are all negative.
    `base` and `base2` bracket the run (same config before and after), so drift shows.
-   **Hypothesis A, the first-auth no-ack.** mac80211 tells the driver the BSSID (`wlcore_set_bssid` ->
+   **Hypothesis A, the first-auth no-ack (WRONG, session 3: the ROC-complete event comes before the
+   auth, so waiting for it fixes nothing; kept for the code references).** mac80211 tells the driver the BSSID (`wlcore_set_bssid` ->
    `wl12xx_cmd_role_start_sta`), then inserts the station (`wl12xx_update_sta_state` -> `wl12xx_roc`
    on the STA role), then sends the auth frame (`net/mac80211/mlme.c` `ieee80211_prep_connection`
    ~9840-9851). `wl12xx_cmd_roc` returns once the command is accepted; the firmware raises
@@ -1372,10 +1391,11 @@ fix the vblank wait, and blank + poweroff.
    status 0x..`. **Settled if** the auth TX statuses fail before the ROC-complete event. Fix then:
    wait for `REMAIN_ON_CHANNEL_COMPLETE_EVENT_ID` in `wl12xx_roc` for the STA role (add it to
    `wl12xx_wait_for_event`, ~1-2 s timeout), or implement `mgd_prepare_tx`.
-   5. Optional, same session: 5 GHz connect (hotspot on a non-DFS 5 GHz channel 36-48, connect stage
+   5. Optional, in the pass session: 5 GHz connect (hotspot on a non-DFS 5 GHz channel 36-48, connect stage
       only; 802.11a, so up to 54 Mbit/s).
-   6. **Task 4 of the plan**: HANDOFF, whole-branch review, merge `n9-wifi` into `main` after the
-      owner's OK. The owner may also choose to merge before steps 1-5, since Wi-Fi already works.
+   6. **Task 4 of the plan**, after the pass session: HANDOFF, whole-branch review, merge `n9-wifi`
+      into `main` after the owner's OK. The owner may also choose to merge earlier, since Wi-Fi
+      already works. The branch now also carries two rootfs fixes (BlueZ scan, power-switch rule).
    Session details follow.
    **Session 1 (~12:52-13:08, v30):**
    Results in `build/hw/wifi-20261219-125225/` (`summary.txt`; stages run one by one, not `all`).
