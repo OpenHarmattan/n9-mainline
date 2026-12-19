@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-19 ~23:55 CET (**Kernel v34: CPU voltage fixed, cpuidle reaches C3** = v33 + patch 0040 (VDD1
 through the voltage controller; LOCAL now 0041), `omap3_isp` out of the config; `build/hw/pmstress-20261219-234758/`,
-`build/hw/pm-20261219-234915/`, branch `n9-cpuidle`. Phone powered off. Next: CORE and PER retention (Next steps 0).**
+`build/hw/pm-20261219-234915/`, branch `n9-cpuidle`, merged into `main`. Phone powered off. Next: CORE and PER retention (Next steps 0).**
 Earlier, ~23:20 CET (**Magnetometer passes on kernel v33** = v32 + DT patch 0039 (supplies, mount
 matrix; LOCAL now 0040), `build/hw/mag-20261219-230733/`, `n9-magnetometer` merged into `main`. Phone powered
 off.** Earlier, ~23:05 CET (**Keys pass on v32 (first boot of `zImage-n9-v32`), no kernel work
@@ -1185,7 +1185,7 @@ fix the vblank wait, and blank + poweroff.
 
 ### Next steps
 
-0. **NEXT: cpufreq/cpuidle, second half (branch `n9-cpuidle`). Start here: find what keeps CORE and PER on.**
+0. **NEXT: cpufreq/cpuidle, second half (first half merged into `main`; new branch for v35). Start here: find what keeps CORE and PER on.**
    First half done on v34 (2026-12-19; v33 before it: `build/hw/pm-20261219-231544/`). Phone off.
    - **v34 needs its own modules** (now in `/srv/n9-rootfs`; same release string). To boot v33 or older, first
      put its modules back: `build/modules-v33` has v33's, the module step is `scripts/build-rootfs.sh modules`.
