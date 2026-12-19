@@ -1,4 +1,4 @@
-From dcb58e08b1583f68985e096d5278e0f09f5107de Mon Sep 17 00:00:00 2001
+From 3e10497393bd32a921e8b5ef52701391cf014c74 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Fri, 18 Dec 2026 22:31:08 +0100
 Subject: [PATCH 09/10] Bluetooth: hci_nokia: Don't lower RTS while the chip

@@ -1,4 +1,4 @@
-From 0e4975ca7645ed93f4dd725c2805b01779f029b4 Mon Sep 17 00:00:00 2001
+From d5af6c0e0eed5e55a50087e3f0819e7b68b92a77 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Fri, 18 Dec 2026 17:17:27 +0100
 Subject: [PATCH 07/10] Bluetooth: hci_nokia: Recover from a controller that
@@ -45,9 +45,10 @@ reset per stall, the controller is back within three seconds with mgmt
 powered on, and a bonded keyboard reconnects without pairing again. A
 chip held dead gets one attempt; it then stays down until
 "hciconfig hci0 up" (bluetoothd cannot power it on while HCI_SETUP is
-set). The guards for a device that is not up and for a user channel,
-and the dropping of a stale frame, were added after that test and are
-untested. N950/N900 untested.
+set). Tested again with the guards and the stale frame drop: no
+reassembly failure in the recovery's setup, and recovery still armed
+after down/up and rfkill cycles; the device-not-up and user channel
+paths themselves were not hit. N950/N900 untested.
 ---
  drivers/bluetooth/hci_nokia.c | 74 +++++++++++++++++++++++++++++++++++
  1 file changed, 74 insertions(+)

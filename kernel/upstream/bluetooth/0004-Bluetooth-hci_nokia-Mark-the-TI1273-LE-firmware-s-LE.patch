@@ -1,4 +1,4 @@
-From 8077dbb98a54aaf7779249508fe768c3acd1fd26 Mon Sep 17 00:00:00 2001
+From 1f7b972c1d29eae40c5bd423ced8d765d338c4c1 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 22:24:19 +0100
 Subject: [PATCH 04/10] Bluetooth: hci_nokia: Mark the TI1273 LE firmware's LE

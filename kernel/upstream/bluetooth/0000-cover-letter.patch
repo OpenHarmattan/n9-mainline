@@ -1,6 +1,6 @@
-From 28cce43bbdaffadba45de57fbe06ee842ce83244 Mon Sep 17 00:00:00 2001
+From 25c92595cb40ff528934f2a7fa5f3f8b4fe3c2b0 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
-Date: Sat, 19 Dec 2026 11:32:43 +0100
+Date: Sat, 19 Dec 2026 11:39:11 +0100
 Subject: [PATCH 00/10] Bluetooth: hci_nokia: Make the Nokia N9's WL1273 work
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
@@ -65,10 +65,7 @@ Tested on the Nokia N9 (WL1273, ver_id 0xd1, nokia/ti1273_le.bin) at
 
 The N950 (TI1271) and the N900 (BCM2048) are untested. The firmware
 selection keeps their previous files, and it falls back to
-nokia/ti1273.bin if a version-specific file is missing. Three late
-changes from review haven't run on hardware yet: the fallback, the
-recovery guards for a device that isn't up or has a user channel
-bound, and dropping a stale RX frame before the recovery setup.
+nokia/ti1273.bin if a version-specific file is missing.
 
 Patches 1, 3, 4 and 5 and the serial patch are based on findings by
 zsavajji in rm696_mainline_port.

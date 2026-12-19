@@ -1,4 +1,4 @@
-From 2db16f1ee9e58aa4399b4917619007c24cc38bbf Mon Sep 17 00:00:00 2001
+From e13fb5fea663fc0bc26c924e77ac392a0c167554 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 22:24:10 +0100
 Subject: [PATCH 03/10] Bluetooth: hci_nokia: Load the TI1273 firmware by chip
@@ -27,8 +27,9 @@ never did, so that initramfs tools and packagers can find them.
 
 Found by zsavajji in rm696_mainline_port.
 
-Tested on the Nokia N9 (ver_id 0xd1); the fallback and N950/N900 are
-untested.
+Tested on the Nokia N9 (ver_id 0xd1), the fallback by hiding
+nokia/ti1273_le.bin: the driver warns and loads nokia/ti1273.bin.
+N950/N900 untested.
 ---
  drivers/bluetooth/hci_nokia.c | 30 ++++++++++++++++++++++++++++--
  1 file changed, 28 insertions(+), 2 deletions(-)

@@ -1,4 +1,4 @@
-From c844a978d17d55c4e8b2949ffa75e0f03cf90b9e Mon Sep 17 00:00:00 2001
+From 189d0bb1798c9f8e3522d0b8fd91b2921e076477 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 22:46:19 +0100
 Subject: [PATCH 24/34] Bluetooth: hci_sync: Don't fail init on broken LE Read

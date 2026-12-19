@@ -1,4 +1,4 @@
-From 04273eb55ee64e6d2f6e647a09fb179334631154 Mon Sep 17 00:00:00 2001
+From ede6b317a74a9e72f7c6380bc073aa5e68630349 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Fri, 18 Dec 2026 12:25:31 +0100
 Subject: [PATCH 06/10] Bluetooth: hci_nokia: Bound the wait for the UART to
