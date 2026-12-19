@@ -1,6 +1,6 @@
 #!/bin/sh
 # One short Wi-Fi session on Debian (kernel v30+, WL1271 on mmc2 = DT mmc3, mainline wlcore).
-# Usage: scripts/wifi-test.sh [--keep] [probe|connect|stress|idle|all|rxdiag|authdbg|txauth|coexab|btab]   (default all)
+# Usage: scripts/wifi-test.sh [--keep] [probe|connect|stress|idle|all|rxdiag|authdbg|txauth|firstjoin|coexab|btab]   (default all)
 #        scripts/wifi-test.sh --summary DIR      (off the phone: redo summary.txt from DIR/results.txt)
 #   Boot the Debian image first (build/reference/wait-nolo.sh build/zImage-n9-v30) and wait for SSH.
 #   A single stage leaves the phone running and appends to $OUT (default: a new build/hw/wifi-<time>/;
@@ -31,6 +31,7 @@
 #            coexoff (bt_coex_state 0), btblock (Bluetooth rfkill-blocked), then reconnected with
 #            nostbc (rx_stbc=0), noampdu (ampdu_factor=0: still aggregates, smaller), noht
 #            (disable_ht=1: no A-MPDU, STBC or greenfield), base2 (the original config again).
+#   firstjoin  the first-auth no-ack: experimental wlcore.ko variants (see the stage).
 #   authdbg  the first-auth no-ack: reload with wlcore debug_level EVENT|TX|MAC80211|CMD, link up,
 #            wpa_supplicant, log until associated (90 s), debug off, DHCP. AP MAC redacted.
 # Everything lands in build/hw/wifi-<time>/. Last step: grep -rl 'psk=' $OUT must print nothing.
@@ -88,7 +89,7 @@ else:
          f"associated {a} mA, Wi-Fi off {o} mA, charger high-impedance: {r.get('idle_hz', '?')}"
          " (reference port ~120 mA with wlcore, stock ~10 mA)")
 for k, v in r.items():
-    if k.startswith(("rxdiag_", "authdbg_", "txauth_")):
+    if k.startswith(("rxdiag_", "authdbg_", "txauth_", "firstjoin_")):
         line(k, "info", v)
 check("no psk in the logs", "psk_leak", lambda v: v == "none")
 EOF
@@ -100,7 +101,7 @@ case "${1:-}" in
 --keep) KEEP=1; shift ;;
 esac
 STAGE=${1:-all}
-case $STAGE in probe|connect|stress|idle|all|rxdiag|authdbg|txauth|coexab|btab) ;; *) sed -n 3,7p "$0" >&2; exit 1 ;; esac
+case $STAGE in probe|connect|stress|idle|all|rxdiag|authdbg|txauth|firstjoin|coexab|btab) ;; *) sed -n 3,7p "$0" >&2; exit 1 ;; esac
 
 SSH="ssh -n -o UserKnownHostsFile=build/reference/known_hosts_debian -o HostKeyAlias=n9-debian -o ConnectTimeout=5 root@192.168.2.15"
 ph() { $SSH "$@"; }
@@ -436,6 +437,52 @@ stage_txauth() {
     lease=$(dhcp); [ "$lease" != none ] && echo "${lease%% *}" >"$OUT/phone-ip"
     log "txauth: lease $lease"
 }
+# --- firstjoin: what makes the first auth after a firmware boot fail? (experiment) ---
+# Loads build/wifi/exp/wlcore.ko (build/dbg-wlcore-first-join.patch) from the phone's RAM. Per variant
+# mode:ms (FJ overrides the list): 0 control, 1 throwaway STA role first, 2 wait ms between the role
+# start and the auth, 3 throwaway device role + ROC first. acked/no-ack as in txauth; first_tx and the
+# later auths' "failures" are in the dmesg files. ~15-20 s per variant. Ends on the normal module.
+stage_firstjoin() {
+    ph 'test -s /run/n9-wifi.conf' || { log "firstjoin needs /run/n9-wifi.conf (connect stage)"; exit 1; }
+    [ -s build/wifi/exp/wlcore.ko ] || { log "no build/wifi/exp/wlcore.ko"; exit 1; }
+    ${SSH% -n *} -o UserKnownHostsFile=build/reference/known_hosts_debian -o HostKeyAlias=n9-debian \
+        root@192.168.2.15 'cat >/run/wlcore-exp.ko' <build/wifi/exp/wlcore.ko
+    gw=$(cat "$OUT/gateway" 2>/dev/null || true)
+    for v in ${FJ:-0:0 1:0 3:0 2:1000}; do
+        mode=${v%:*}; ms=${v#*:}; p=$(date +%H%M%S)-m$mode-$ms
+        log "firstjoin $p"
+        ph "[ -f /run/n9-wpa.pid ] && kill \"\$(cat /run/n9-wpa.pid)\" 2>/dev/null; sleep 1
+            ip link set wlan0 down 2>/dev/null; modprobe -r wl12xx wlcore_sdio; modprobe -r wlcore 2>/dev/null
+            sleep 1; dmesg -C; modprobe mac80211
+            insmod /run/wlcore-exp.ko debug_level=0x3860 dyndbg=+p first_join=$mode first_join_ms=$ms || exit 1
+            modprobe wl12xx dyndbg=+p; modprobe wlcore_sdio
+            i=0; while [ \$i -lt 10 ] && ! [ -e /sys/class/net/wlan0 ]; do sleep 1; i=\$((i+1)); done
+            ip link set wlan0 up" || { log "firstjoin: module load failed"; exit 1; }
+        [ -n "$gw" ] && { ping -c 25 -i 0.2 "$gw" >"$OUT/firstjoin-$p-hostping.txt" 2>&1 & }
+        wpa_start || { log "wpa_supplicant failed"; exit 1; }
+        ph 'i=0; while [ $i -lt 50 ]; do dmesg | grep -q -e ": authenticated" -e "authentication with .* timed out" && break
+            sleep 0.5; i=$((i+1)); done; sleep 1'
+        t=$(wait_assoc 5)
+        f="$OUT/dmesg-firstjoin-$p.txt"
+        ph 'echo 0 >/sys/module/wlcore/parameters/debug_level; dmesg' >"$f" 2>&1 || true
+        wait || true
+        ap=$(sed -n 's/.*authenticate with \([0-9a-f:]*\).*/\1/p' "$f" | head -1)
+        [ -n "$ap" ] && sed -i "s/$ap/<AP>/gI" "$f"
+        first=$(grep -m1 -o -e ': authenticated' -e 'authentication with .* timed out' "$f" || true)
+        case $first in ': authenticated') r=acked ;; '') r=none ;; *) r=no-ack ;; esac
+        ran=$(grep -c 'first_join: ' "$f" || true)
+        grep -i -e 'first_join' -e 'send auth' -e 'authenticat' -e 'dot11_cur_tx_pwr' -e 'failures' "$f" |
+            head -20 >>"$OUT/notes.txt" || true
+        res "firstjoin_$p" "first=$r assoc=$t exp_lines=$ran hostloss=$(lost "$OUT/firstjoin-$p-hostping.txt" 2>/dev/null)"
+    done
+    log "firstjoin: back to the installed module"
+    ph 'kill "$(cat /run/n9-wpa.pid)" 2>/dev/null; sleep 1; ip link set wlan0 down
+        modprobe -r wl12xx wlcore_sdio; modprobe -r wlcore 2>/dev/null; modprobe wlcore_sdio; modprobe wl12xx; sleep 2'
+    wpa_start; [ "$(wait_assoc 90)" = timeout ] && { log "firstjoin: not associated at the end"; return; }
+    lease=$(dhcp); [ "$lease" != none ] && echo "${lease%% *}" >"$OUT/phone-ip"
+    log "firstjoin: lease $lease"
+}
+
 # --- coexab: download with Bluetooth coexistence on / off / on (after connect, host on the hotspot) ---
 stage_coexab() {
     ph 'iw dev wlan0 link' | grep -q '^Connected' || { log "coexab: wlan0 not associated"; exit 1; }
@@ -457,6 +504,7 @@ stage_btab() {
 case $STAGE in
 btab) stage_btab ;;
 txauth) stage_txauth ;;
+firstjoin) stage_firstjoin ;;
 coexab) stage_coexab ;;
 probe) stage_probe ;;
 connect) stage_connect ;;

@@ -1,0 +1,96 @@
+From 742f65cab7cdd41fdc0394d93364a3d3648cd6ea Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Sat, 19 Dec 2026 16:18:39 +0100
+Subject: [PATCH 36/38] wifi: wlcore: Don't reset the TX power on idle changes
+
+wl1271_op_config() sends hw->conf.power_level to the firmware whenever
+it differs from the interface's power level. mac80211 doesn't maintain
+that field for drivers with channel contexts, which wlcore has been
+since it got them, so it stays 0. Every config call then sets the TX
+power to 0 dBm, and the next BSS_CHANGED_TXPOWER comes only if
+mac80211's own value changes.
+
+On the Nokia N9 (WL1271) the first connection attempt after loading the
+driver asked for 20 dBm, the idle change after it set 0 dBm, and all
+later connections ran at 0 dBm.
+
+The TX power already comes with BSS_CHANGED_TXPOWER and the channel
+with the channel context, so do nothing in the config callback.
+---
+ drivers/net/wireless/ti/wlcore/main.c | 56 ++-------------------------
+ 1 file changed, 4 insertions(+), 52 deletions(-)
+
+diff --git a/drivers/net/wireless/ti/wlcore/main.c b/drivers/net/wireless/ti/wlcore/main.c
+index 26aabf4ea12..58e88c3dc64 100644
+--- a/drivers/net/wireless/ti/wlcore/main.c
++++ b/drivers/net/wireless/ti/wlcore/main.c
+@@ -3153,65 +3153,17 @@ static void wl1271_sta_handle_idle(struct wl1271 *wl, struct wl12xx_vif *wlvif,
+ 	}
+ }
+ 
+-static int wl12xx_config_vif(struct wl1271 *wl, struct wl12xx_vif *wlvif,
+-			     struct ieee80211_conf *conf, u32 changed)
+-{
+-	int ret;
+-
+-	if (wlcore_is_p2p_mgmt(wlvif))
+-		return 0;
+-
+-	if (conf->power_level != wlvif->power_level) {
+-		ret = wl1271_acx_tx_power(wl, wlvif, conf->power_level);
+-		if (ret < 0)
+-			return ret;
+-
+-		wlvif->power_level = conf->power_level;
+-	}
+-
+-	return 0;
+-}
+-
+ static int wl1271_op_config(struct ieee80211_hw *hw, int radio_idx, u32 changed)
+ {
+-	struct wl1271 *wl = hw->priv;
+-	struct wl12xx_vif *wlvif;
+ 	struct ieee80211_conf *conf = &hw->conf;
+-	int ret = 0;
+ 
+-	wl1271_debug(DEBUG_MAC80211, "mac80211 config psm %s power %d %s"
+-		     " changed 0x%x",
++	/* channel and TX power come with the chanctx and bss_conf instead */
++	wl1271_debug(DEBUG_MAC80211, "mac80211 config psm %s %s changed 0x%x",
+ 		     conf->flags & IEEE80211_CONF_PS ? "on" : "off",
+-		     conf->power_level,
+ 		     conf->flags & IEEE80211_CONF_IDLE ? "idle" : "in use",
+-			 changed);
+-
+-	mutex_lock(&wl->mutex);
+-
+-	if (changed & IEEE80211_CONF_CHANGE_POWER)
+-		wl->power_level = conf->power_level;
++		     changed);
+ 
+-	if (unlikely(wl->state != WLCORE_STATE_ON))
+-		goto out;
+-
+-	ret = pm_runtime_resume_and_get(wl->dev);
+-	if (ret < 0)
+-		goto out;
+-
+-	/* configure each interface */
+-	wl12xx_for_each_wlvif(wl, wlvif) {
+-		ret = wl12xx_config_vif(wl, wlvif, conf, changed);
+-		if (ret < 0)
+-			goto out_sleep;
+-	}
+-
+-out_sleep:
+-	pm_runtime_put_autosuspend(wl->dev);
+-
+-out:
+-	mutex_unlock(&wl->mutex);
+-
+-	return ret;
++	return 0;
+ }
+ 
+ struct wl1271_filter_params {

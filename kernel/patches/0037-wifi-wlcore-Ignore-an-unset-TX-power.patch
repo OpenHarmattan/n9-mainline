@@ -1,0 +1,44 @@
+From 1477ceea6d070aa8db59aea3c5f666f738f18e3f Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Sat, 19 Dec 2026 16:18:39 +0100
+Subject: [PATCH 37/38] wifi: wlcore: Ignore an unset TX power
+
+mac80211 reports BSS_CHANGED_TXPOWER with txpower still INT_MIN when the
+user sets a TX power before the interface has a channel. wlcore tries to
+send it, fails the range check and leaves without dropping the runtime PM
+reference it took, so the chip is never put to sleep again.
+
+Skip an unset TX power, and drop the reference when setting the power
+fails.
+---
+ drivers/net/wireless/ti/wlcore/main.c | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/ti/wlcore/main.c b/drivers/net/wireless/ti/wlcore/main.c
+index 58e88c3dc64..974d02c18e2 100644
+--- a/drivers/net/wireless/ti/wlcore/main.c
++++ b/drivers/net/wireless/ti/wlcore/main.c
+@@ -4647,12 +4647,14 @@ static void wl1271_op_bss_info_changed(struct ieee80211_hw *hw,
+ 	if (ret < 0)
+ 		goto out;
+ 
++	/* txpower is INT_MIN until the interface has a channel */
+ 	if ((changed & BSS_CHANGED_TXPOWER) &&
++	    bss_conf->txpower != INT_MIN &&
+ 	    bss_conf->txpower != wlvif->power_level) {
+ 
+ 		ret = wl1271_acx_tx_power(wl, wlvif, bss_conf->txpower);
+ 		if (ret < 0)
+-			goto out;
++			goto out_sleep;
+ 
+ 		wlvif->power_level = bss_conf->txpower;
+ 	}
+@@ -4662,6 +4664,7 @@ static void wl1271_op_bss_info_changed(struct ieee80211_hw *hw,
+ 	else
+ 		wl1271_bss_info_changed_sta(wl, vif, bss_conf, changed);
+ 
++out_sleep:
+ 	pm_runtime_put_autosuspend(wl->dev);
+ 
+ out:

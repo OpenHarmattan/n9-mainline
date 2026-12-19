@@ -1,7 +1,7 @@
 From 08ccbe08cdc41a9c41387ee2d13a8018c2c465ae Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 23:00:34 +0100
-Subject: [PATCH 27/36] Bluetooth: hci_nokia: Toggle only RTS on runtime
+Subject: [PATCH 27/38] Bluetooth: hci_nokia: Toggle only RTS on runtime
  suspend and resume
 
 The chip raises host-wakeup before it sends, which runtime-resumes the
