@@ -1,4 +1,4 @@
-From 5f50de165134db4cdebf02ab6123c5402e0055f4 Mon Sep 17 00:00:00 2001
+From d7bad905e7df70cef60b6b01788e0142705139db Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Fri, 18 Dec 2026 12:25:31 +0100
 Subject: [PATCH 06/10] Bluetooth: hci_nokia: Bound the wait for the UART to
@@ -36,7 +36,7 @@ back. N950/N900 untested.
  1 file changed, 22 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/bluetooth/hci_nokia.c b/drivers/bluetooth/hci_nokia.c
-index 10ff1ae265d..c044837d521 100644
+index 257198872e5..c7f82b4d20a 100644
 --- a/drivers/bluetooth/hci_nokia.c
 +++ b/drivers/bluetooth/hci_nokia.c
 @@ -118,6 +118,12 @@ struct hci_nokia_neg_evt {
@@ -52,7 +52,7 @@ index 10ff1ae265d..c044837d521 100644
  struct nokia_bt_dev {
  	struct hci_uart hu;
  	struct serdev_device *serdev;
-@@ -535,6 +541,15 @@ static int nokia_close(struct hci_uart *hu)
+@@ -544,6 +550,15 @@ static int nokia_close(struct hci_uart *hu)
  
  	skb_queue_purge(&btdev->txq);
  
@@ -68,7 +68,7 @@ index 10ff1ae265d..c044837d521 100644
  	kfree_skb(btdev->rx_skb);
  
  	/* disable module */
-@@ -697,7 +712,13 @@ static struct sk_buff *nokia_dequeue(struct hci_uart *hu)
+@@ -706,7 +721,13 @@ static struct sk_buff *nokia_dequeue(struct hci_uart *hu)
  		pm_runtime_get_sync(dev);
  		gpiod_set_value_cansleep(btdev->wakeup_bt, 1);
  	} else {

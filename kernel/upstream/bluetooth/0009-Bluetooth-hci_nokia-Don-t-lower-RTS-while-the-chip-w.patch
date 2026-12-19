@@ -1,4 +1,4 @@
-From fe47b3b5498ab7f06489bf93131bce92eddd8b59 Mon Sep 17 00:00:00 2001
+From 1b9a20e1f0f310496a9a0835d704b4d9f517c211 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Fri, 18 Dec 2026 22:31:08 +0100
 Subject: [PATCH 09/10] Bluetooth: hci_nokia: Don't lower RTS while the chip
@@ -40,10 +40,10 @@ work. N950/N900 untested.
  1 file changed, 12 insertions(+)
 
 diff --git a/drivers/bluetooth/hci_nokia.c b/drivers/bluetooth/hci_nokia.c
-index be87489a380..5d914698270 100644
+index 1a8e4a8529e..0a659fc0687 100644
 --- a/drivers/bluetooth/hci_nokia.c
 +++ b/drivers/bluetooth/hci_nokia.c
-@@ -939,10 +939,22 @@ static void nokia_bluetooth_serdev_remove(struct serdev_device *serdev)
+@@ -971,10 +971,22 @@ static void nokia_bluetooth_serdev_remove(struct serdev_device *serdev)
   * on OMAP3 clears the RX FIFO and can drop or misframe what the chip is
   * already sending. Flow control itself is set up in nokia_setup() and
   * nokia_reset().

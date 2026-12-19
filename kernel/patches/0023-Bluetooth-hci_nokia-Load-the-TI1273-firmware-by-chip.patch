@@ -1,4 +1,4 @@
-From d9f39e702a80aa3adc6f8f78759bd7878e491113 Mon Sep 17 00:00:00 2001
+From 8129e7d96c00ee48144f7908eaf94a74131a8e2e Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 22:24:10 +0100
 Subject: [PATCH 23/34] Bluetooth: hci_nokia: Load the TI1273 firmware by chip
@@ -14,20 +14,24 @@ Pick the file by chip version, with the mapping Nokia's hci_h4p driver
 used: 0xd1 and 0xf1 get nokia/ti1273_le.bin, 0xe1 gets
 nokia/ti1273_prele.bin, and any other version keeps nokia/ti1273.bin,
 so other TI1271 based devices such as the N950 load the same file as
-before. The BCM2048 path (N900) is unchanged.
+before. If a version-specific file is missing, fall back to
+nokia/ti1273.bin with a warning, so that a system with only the file
+the driver used to load keeps working. The BCM2048 path (N900) is
+unchanged.
 
 Also declare the firmware files with MODULE_FIRMWARE(), which the driver
 never did, so that initramfs tools and packagers can find them.
 
 Found by zsavajji in rm696_mainline_port.
 
-Tested on the Nokia N9 (ver_id 0xd1); N950/N900 untested.
+Tested on the Nokia N9 (ver_id 0xd1); the fallback and N950/N900 are
+untested.
 ---
- drivers/bluetooth/hci_nokia.c | 20 +++++++++++++++++++-
- 1 file changed, 19 insertions(+), 1 deletion(-)
+ drivers/bluetooth/hci_nokia.c | 30 ++++++++++++++++++++++++++++--
+ 1 file changed, 28 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/bluetooth/hci_nokia.c b/drivers/bluetooth/hci_nokia.c
-index 6de109d8c07..18764ca2b8e 100644
+index 6de109d8c07..9076c678264 100644
 --- a/drivers/bluetooth/hci_nokia.c
 +++ b/drivers/bluetooth/hci_nokia.c
 @@ -34,6 +34,8 @@
@@ -39,7 +43,7 @@ index 6de109d8c07..18764ca2b8e 100644
  
  #define HCI_NOKIA_NEG_PKT	0x06
  #define HCI_NOKIA_ALIVE_PKT	0x07
-@@ -331,7 +333,19 @@ static int nokia_setup_fw(struct hci_uart *hu)
+@@ -331,13 +333,33 @@ static int nokia_setup_fw(struct hci_uart *hu)
  	if (btdev->man_id == NOKIA_ID_BCM2048) {
  		fwname = FIRMWARE_BCM2048;
  	} else if (btdev->man_id == NOKIA_ID_TI1271) {
@@ -60,7 +64,22 @@ index 6de109d8c07..18764ca2b8e 100644
  	} else {
  		dev_err(dev, "Unsupported bluetooth device!");
  		return -ENODEV;
-@@ -820,6 +834,10 @@ static struct serdev_device_driver nokia_bluetooth_serdev_driver = {
+ 	}
+ 
+-	err = request_firmware(&fw, fwname, dev);
++	err = firmware_request_nowarn(&fw, fwname, dev);
++	if (err == -ENOENT && btdev->man_id == NOKIA_ID_TI1271 &&
++	    strcmp(fwname, FIRMWARE_TI1271)) {
++		/* Installs from before the version-specific files */
++		dev_warn(dev, "%s not found, trying %s", fwname,
++			 FIRMWARE_TI1271);
++		fwname = FIRMWARE_TI1271;
++		err = request_firmware(&fw, fwname, dev);
++	}
+ 	if (err < 0) {
+ 		dev_err(dev, "%s: Failed to load Nokia firmware file (%d)",
+ 			hu->hdev->name, err);
+@@ -820,6 +842,10 @@ static struct serdev_device_driver nokia_bluetooth_serdev_driver = {
  
  module_serdev_device_driver(nokia_bluetooth_serdev_driver);
  

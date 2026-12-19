@@ -1,4 +1,4 @@
-From 441454a6b8ec0b687e781f89a53c4f98abbd7d7c Mon Sep 17 00:00:00 2001
+From b563f77d85d8e95ef5f556531bbf7f4ca1a0ddf0 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Fri, 18 Dec 2026 17:57:25 +0100
 Subject: [PATCH 02/10] Bluetooth: MGMT: Pair an LE link only once L2CAP is set

@@ -1,4 +1,4 @@
-From 728ea0ee4dae3b3d48a06556dd4831e4be4d2934 Mon Sep 17 00:00:00 2001
+From 88c73733b42701a524dc4e2a315bc7aece800e02 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 23:00:34 +0100
 Subject: [PATCH 27/34] Bluetooth: hci_nokia: Toggle only RTS on runtime
@@ -30,10 +30,10 @@ Tested on the Nokia N9 (ver_id 0xd1); N950/N900 untested.
  1 file changed, 9 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/bluetooth/hci_nokia.c b/drivers/bluetooth/hci_nokia.c
-index 308fa0b8930..10ff1ae265d 100644
+index 474a138ab32..257198872e5 100644
 --- a/drivers/bluetooth/hci_nokia.c
 +++ b/drivers/bluetooth/hci_nokia.c
-@@ -803,11 +803,18 @@ static void nokia_bluetooth_serdev_remove(struct serdev_device *serdev)
+@@ -812,11 +812,18 @@ static void nokia_bluetooth_serdev_remove(struct serdev_device *serdev)
  	hci_uart_unregister_device(&btdev->hu);
  }
  
@@ -53,7 +53,7 @@ index 308fa0b8930..10ff1ae265d 100644
  	return 0;
  }
  
-@@ -815,7 +822,7 @@ static int nokia_bluetooth_runtime_resume(struct device *dev)
+@@ -824,7 +831,7 @@ static int nokia_bluetooth_runtime_resume(struct device *dev)
  {
  	struct serdev_device *serdev = to_serdev_device(dev);
  

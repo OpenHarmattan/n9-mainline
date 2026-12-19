@@ -1,4 +1,4 @@
-From 34d5de4195b429395801f7930f9bdb74fa26e6c6 Mon Sep 17 00:00:00 2001
+From 9e9054590236d3b5da45073afabd4a9447db5ce4 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 22:24:19 +0100
 Subject: [PATCH 25/34] Bluetooth: hci_nokia: Mark the TI1273 LE firmware's LE
@@ -20,11 +20,11 @@ Found by zsavajji in rm696_mainline_port.
 
 Tested on the Nokia N9 (ver_id 0xd1); N950/N900 untested.
 ---
- drivers/bluetooth/hci_nokia.c | 11 +++++++++++
- 1 file changed, 11 insertions(+)
+ drivers/bluetooth/hci_nokia.c | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
 
 diff --git a/drivers/bluetooth/hci_nokia.c b/drivers/bluetooth/hci_nokia.c
-index 18764ca2b8e..308fa0b8930 100644
+index 9076c678264..474a138ab32 100644
 --- a/drivers/bluetooth/hci_nokia.c
 +++ b/drivers/bluetooth/hci_nokia.c
 @@ -138,6 +138,7 @@ struct nokia_bt_dev {
@@ -52,7 +52,15 @@ index 18764ca2b8e..308fa0b8930 100644
  			break;
  		case 0xe1:
  			fwname = FIRMWARE_TI1271_PRELE;
-@@ -477,6 +481,13 @@ static int nokia_setup(struct hci_uart *hu)
+@@ -358,6 +362,7 @@ static int nokia_setup_fw(struct hci_uart *hu)
+ 		dev_warn(dev, "%s not found, trying %s", fwname,
+ 			 FIRMWARE_TI1271);
+ 		fwname = FIRMWARE_TI1271;
++		btdev->le_firmware = false;
+ 		err = request_firmware(&fw, fwname, dev);
+ 	}
+ 	if (err < 0) {
+@@ -485,6 +490,13 @@ static int nokia_setup(struct hci_uart *hu)
  		dev_dbg(dev, "bcm2048 has invalid bluetooth address!");
  	}
  
