@@ -1,8 +1,9 @@
 # n9-refresh: handoff
 
 Last updated: 2026-12-19 ~23:20 CET (**Magnetometer passes on kernel v33** = v32 + DT patch 0039 (supplies, mount
-matrix; LOCAL now 0040), `build/hw/mag-20261219-230733/`, branch `n9-magnetometer`. Phone powered off.
-Next: cpufreq/cpuidle (Next steps 0).** Earlier, ~23:05 CET (**Keys pass on v32 (first boot of `zImage-n9-v32`), no kernel work
+matrix; LOCAL now 0040), `build/hw/mag-20261219-230733/`, `n9-magnetometer` merged into `main`. Phone powered
+off. Next: cpufreq/cpuidle, branch `n9-cpuidle`: off-phone reading done, next is one read-only session with
+`scripts/pm-survey.sh` on v33 (Next steps 0).** Earlier, ~23:05 CET (**Keys pass on v32 (first boot of `zImage-n9-v32`), no kernel work
 needed** (`build/hw/keys-20261219-225541/`, branch `n9-keys`, merged into `main`). Phone powered off with its own power key.
 Next: the magnetometer (Next steps 0).** Earlier, ~16:40 CET (**Wi-Fi session 5 (`build/hw/wifi-20261219-162521/`): the
 first-auth no-ack is FIXED, Wi-Fi passes everything. Kernel v32** = v31 + patch 0038 (throwaway device
@@ -1182,11 +1183,38 @@ fix the vblank wait, and blank + poweroff.
 
 ### Next steps
 
-0. **NEXT: cpufreq/cpuidle** (largest, riskiest, matters most for battery life). Not started; the phone is
-   off. Begin off the phone: what v33 already enables, and what the reference port does.
+0. **NEXT: cpufreq/cpuidle (branch `n9-cpuidle`). Start here: boot v33, run `scripts/pm-survey.sh`** (~1 min,
+   read only, not yet run on the phone; the owner only has to replug USB). The phone is off, no kernel change
+   made. Read off the phone on 2026-12-19, from our tree and `external/linux_mainline_rm696`:
+   - **Both are probably running already, unmeasured.** `cpufreq_dt` is in Debian's module lists since v20
+     (`CONFIG_CPUFREQ_DT=m`, ti-cpufreq built in, ondemand), the DT has the OPP table, `cpu0-supply` = VDD1 and
+     the ABB. cpuidle's `omap3_idle` (C1-C7) is built in with the menu governor. The rescue system has no
+     modules, so no cpufreq there.
+   - **OFF mode is off**, because our `twl_power` is plain `ti,twl4030-power`: `enable_off_mode` = 0, so
+     retention is the deepest state. The chip is ES1.2, so erratum i583 does not block CORE OFF in the code.
+     **Do not write 1 to `pm_debug/enable_off_mode`**, nor use a `ti,twl4030-power-idle*` compatible, yet:
+     the reference needed many fixes first, among them the HS secure RAM saved before every CORE OFF
+     into memory below 0x90000000 (mainline: once at boot, kmalloc), SDRC_POWER restored on 3630 too, GPIO
+     pads held over PER OFF (erratum 1.45), L2 AUX restored through the PPA, wake-enabled pads, Nokia's TWL
+     sleep scripts.
+   - **To check first, a possible undervolt:** mainline sets VDD1 by writing the TWL over I2C1, while the
+     voltage controller, which lowers it for retention, restores its own idea of the "on" voltage. The
+     reference routes VDD1 through the voltage processor (`omap_twl.c`, `twl4030_vdd_set_voltage`). Not shown
+     to happen here: compare VDD1 with the OPP in the survey, above all at 800 MHz after idling.
+   - SmartReflex class 3 is built in, autocomp off by default; leave it off. The reference had to stop
+     it around every voltage change.
+   - 1 GHz: mainline allows it only on speed-binned chips, as turbo. Nokia ran every N9 at 1 GHz. Owner's
+     choice, later.
+   - Other candidates from the reference, only if measurements ask for them: Nokia's measured C-state
+     latencies (mainline's generic table differs a lot), erratum 1.107 at boot, `&sham` disabled (it kept
+     its interface clock on), the idle fallback `omap3_pm_idle` calling `omap3_do_wfi` from C (crashed the
+     reference on a governor change: **do not change the cpuidle governor at run time**).
+   Order: (1) survey; (2) fix DVFS voltage if wrong, pin `CONFIG_CPUFREQ_DT`; (3) find what keeps CORE and PER
+   on and get retention; (4) OFF mode last, as its own design. Real power figures need USB unplugged (the
+   gauge logs to RAM, or over Wi-Fi), since musb holds CORE on while connected.
    Still open from before, when the hotspot or the speaker is out anyway: Wi-Fi during A2DP, idle current at
    20 dBm (1a, "Not measured").
-0b. **Magnetometer: done (2026-12-19, v33, branch `n9-magnetometer`).** AK8975, i2c3 0x0f = `2-000f`, IIO device
+0b. **Magnetometer: done (2026-12-19, v33, branch `n9-magnetometer`, merged into `main`).** AK8975, i2c3 0x0f = `2-000f`, IIO device
    named `2-000f`. Patch 0039 adds `vdd-supply` = `vaux1`, `vid-supply` = `vio` and Nokia's mount matrix;
    `CONFIG_AK8975=m` pinned. Modules are unchanged from v32. The ak8975 schema check is clean for the node.
    `scripts/mag-test.sh start` / `stop DIR` (`build/hw/mag-20261219-230733/`):
