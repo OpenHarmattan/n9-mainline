@@ -1,7 +1,7 @@
 From 8f4e9b24f04cb7cb5a4436cb39cc77c7f5c174d0 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Fri, 18 Dec 2026 17:17:27 +0100
-Subject: [PATCH 29/40] Bluetooth: hci_nokia: Recover from a controller that
+Subject: [PATCH 29/41] Bluetooth: hci_nokia: Recover from a controller that
  stopped answering
 
 The chip can stop answering: an HCI command times out and nothing more

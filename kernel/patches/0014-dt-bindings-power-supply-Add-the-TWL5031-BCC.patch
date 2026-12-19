@@ -1,7 +1,7 @@
 From 7d0181b2bb34eded281fd2a49ed3f5a263b63b1e Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 18:02:55 +0100
-Subject: [PATCH 14/40] dt-bindings: power: supply: Add the TWL5031 BCC
+Subject: [PATCH 14/41] dt-bindings: power: supply: Add the TWL5031 BCC
 
 The TWL5031 is a TWL4030 variant with a different charger block: instead
 of the TWL4030 BCI it has a battery charge control (BCC) block that

@@ -1,0 +1,200 @@
+From 15c08b7c49b4dcee7c91a87af16e2194b0c842a5 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Sat, 19 Dec 2026 23:20:12 +0100
+Subject: [PATCH 40/41] regulator: twl: Scale VDD1 and VDD2 through the OMAP3
+ voltage controller
+
+cpufreq on OMAP3 sets VDD1 by writing VDD1_VSEL of the TWL4030 over I2C.
+The PMIC does not use that register here: twl-core sets
+SMARTREFLEX_ENABLE, which hands VDD1 and VDD2 to the voltage controller
+of the SoC on the I2C4 bus. The voltage controller knows nothing of the
+change. On the Nokia N9 at 800 MHz, VDD1_VSEL is at 1.325 V while
+PRM_VC_CMD_VAL_0 still has the initial 1.2 V as the ON voltage, so the
+CPU may run below the voltage its OPP asks for.
+
+Let the regulator driver scale the two through the voltage domain, with
+SmartReflex stopped for the change, and fail while the voltage layer is
+not up yet. The first change has no nominal voltage to compute the ramp
+time from: use the one the voltage controller was set up with.
+
+Tested on the Nokia N9: at 300, 600 and 800 MHz the ON voltage and
+PRM_VP1_VOLTAGE match the OPP, checksums stay right over 446 frequency
+changes mixed with MPU retention, and a reboot works.
+
+Found by zsavajji in rm696_mainline_port.
+---
+ arch/arm/mach-omap2/omap_twl.c    | 27 +++++++++++++++++++++++++++
+ arch/arm/mach-omap2/vc.c          |  4 +++-
+ arch/arm/mach-omap2/voltage.c     |  3 +--
+ arch/arm/mach-omap2/voltage.h     |  1 +
+ drivers/mfd/twl-core.c            |  6 ++++++
+ drivers/regulator/twl-regulator.c | 21 +++++++++++++++++----
+ include/linux/mfd/twl.h           |  7 +++++++
+ 7 files changed, 62 insertions(+), 7 deletions(-)
+
+diff --git a/arch/arm/mach-omap2/omap_twl.c b/arch/arm/mach-omap2/omap_twl.c
+index d4dab041324..3d50db3da0c 100644
+--- a/arch/arm/mach-omap2/omap_twl.c
++++ b/arch/arm/mach-omap2/omap_twl.c
+@@ -14,6 +14,7 @@
+ #include <linux/io.h>
+ #include <linux/kernel.h>
+ #include <linux/mfd/twl.h>
++#include <linux/power/smartreflex.h>
+ 
+ #include "soc.h"
+ #include "voltage.h"
+@@ -230,6 +231,29 @@ int __init omap4_twl_init(void)
+ 	return 0;
+ }
+ 
++static struct voltagedomain *omap3_twl_voltdm(int id)
++{
++	return voltdm_lookup(id == TWL4030_REG_VDD1 ? "mpu_iva" : "core");
++}
++
++static int omap3_twl_set_voltage(int id, int uV)
++{
++	struct voltagedomain *voltdm = omap3_twl_voltdm(id);
++	int ret;
++
++	/* SmartReflex must not steer the voltage while it changes */
++	omap_sr_disable(voltdm);
++	ret = voltdm_scale(voltdm, uV);
++	omap_sr_enable(voltdm);
++
++	return ret;
++}
++
++static int omap3_twl_get_voltage(int id)
++{
++	return voltdm_get_voltage(omap3_twl_voltdm(id));
++}
++
+ int __init omap3_twl_init(void)
+ {
+ 	struct voltagedomain *voltdm;
+@@ -243,5 +267,8 @@ int __init omap3_twl_init(void)
+ 	voltdm = voltdm_lookup("core");
+ 	omap_voltage_register_pmic(voltdm, &omap3_core_pmic);
+ 
++	twl4030_vdd_set_voltage = omap3_twl_set_voltage;
++	twl4030_vdd_get_voltage = omap3_twl_get_voltage;
++
+ 	return 0;
+ }
+diff --git a/arch/arm/mach-omap2/vc.c b/arch/arm/mach-omap2/vc.c
+index fc26b96a20c..1737859fd40 100644
+--- a/arch/arm/mach-omap2/vc.c
++++ b/arch/arm/mach-omap2/vc.c
+@@ -159,7 +159,9 @@ int omap_vc_pre_scale(struct voltagedomain *voltdm,
+ 	}
+ 
+ 	*target_vsel = voltdm->pmic->uv_to_vsel(target_volt);
+-	*current_vsel = voltdm->pmic->uv_to_vsel(voltdm->nominal_volt);
++	/* Before the first change, the voltage is the one set up at init */
++	*current_vsel = voltdm->pmic->uv_to_vsel(voltdm->nominal_volt ?:
++						 voltdm->vc_param->on);
+ 
+ 	/* Setting the ON voltage to the new target voltage */
+ 	vc_cmdval = voltdm->read(vc->cmdval_reg);
+diff --git a/arch/arm/mach-omap2/voltage.c b/arch/arm/mach-omap2/voltage.c
+index 000c2bca5ef..973b765fbcd 100644
+--- a/arch/arm/mach-omap2/voltage.c
++++ b/arch/arm/mach-omap2/voltage.c
+@@ -67,8 +67,7 @@ unsigned long voltdm_get_voltage(struct voltagedomain *voltdm)
+  * This API should be called by the kernel to do the voltage scaling
+  * for a particular voltage domain during DVFS.
+  */
+-static int voltdm_scale(struct voltagedomain *voltdm,
+-		 unsigned long target_volt)
++int voltdm_scale(struct voltagedomain *voltdm, unsigned long target_volt)
+ {
+ 	int ret, i;
+ 	unsigned long volt = 0;
+diff --git a/arch/arm/mach-omap2/voltage.h b/arch/arm/mach-omap2/voltage.h
+index e610f63a020..5beb91ce3b3 100644
+--- a/arch/arm/mach-omap2/voltage.h
++++ b/arch/arm/mach-omap2/voltage.h
+@@ -163,6 +163,7 @@ extern void omap54xx_voltagedomains_init(void);
+ 
+ struct voltagedomain *voltdm_lookup(const char *name);
+ void voltdm_init(struct voltagedomain **voltdm_list);
++int voltdm_scale(struct voltagedomain *voltdm, unsigned long target_volt);
+ void voltdm_reset(struct voltagedomain *voltdm);
+ unsigned long voltdm_get_voltage(struct voltagedomain *voltdm);
+ #endif
+diff --git a/drivers/mfd/twl-core.c b/drivers/mfd/twl-core.c
+index 88296178f77..2281fef625d 100644
+--- a/drivers/mfd/twl-core.c
++++ b/drivers/mfd/twl-core.c
+@@ -601,6 +601,12 @@ int twl_get_hfclk_rate(void)
+ }
+ EXPORT_SYMBOL_GPL(twl_get_hfclk_rate);
+ 
++int (*twl4030_vdd_set_voltage)(int id, int uV);
++EXPORT_SYMBOL_GPL(twl4030_vdd_set_voltage);
++
++int (*twl4030_vdd_get_voltage)(int id);
++EXPORT_SYMBOL_GPL(twl4030_vdd_get_voltage);
++
+ /*----------------------------------------------------------------------*/
+ 
+ /*
+diff --git a/drivers/regulator/twl-regulator.c b/drivers/regulator/twl-regulator.c
+index 5bacfcebf59..1fd13710de9 100644
+--- a/drivers/regulator/twl-regulator.c
++++ b/drivers/regulator/twl-regulator.c
+@@ -412,17 +412,30 @@ twl4030smps_set_voltage(struct regulator_dev *rdev, int min_uV, int max_uV,
+ 			unsigned *selector)
+ {
+ 	struct twlreg_info *info = rdev_get_drvdata(rdev);
+-	int vsel = DIV_ROUND_UP(min_uV - 600000, 12500);
+ 
+-	twlreg_write(info, TWL_MODULE_PM_RECEIVER, VREG_VOLTAGE_SMPS_4030, vsel);
++	/*
++	 * twl-core hands VDD1 and VDD2 to the voltage controller of the SoC
++	 * (SMARTREFLEX_ENABLE), so VREG_VOLTAGE_SMPS_4030 has no say. Fail
++	 * until the controller is up, or cpufreq would raise the clock on a
++	 * voltage that did not change.
++	 */
++	if (!twl4030_vdd_set_voltage)
++		return -EAGAIN;
+ 
+-	return 0;
++	return twl4030_vdd_set_voltage(info->desc.id, min_uV);
+ }
+ 
+ static int twl4030smps_get_voltage(struct regulator_dev *rdev)
+ {
+ 	struct twlreg_info *info = rdev_get_drvdata(rdev);
+-	int vsel;
++	int vsel, uV;
++
++	/* Zero until the first change: the register has the boot voltage */
++	if (twl4030_vdd_get_voltage) {
++		uV = twl4030_vdd_get_voltage(info->desc.id);
++		if (uV > 0)
++			return uV;
++	}
+ 
+ 	vsel = twlreg_read(info, TWL_MODULE_PM_RECEIVER,
+ 		VREG_VOLTAGE_SMPS_4030);
+diff --git a/include/linux/mfd/twl.h b/include/linux/mfd/twl.h
+index acff94155bf..cd0fe82479e 100644
+--- a/include/linux/mfd/twl.h
++++ b/include/linux/mfd/twl.h
+@@ -205,6 +205,13 @@ int twl_get_type(void);
+ int twl_get_version(void);
+ int twl_get_hfclk_rate(void);
+ 
++/*
++ * On OMAP3, VDD1 and VDD2 of the TWL4030 follow the voltage controller of the
++ * SoC. Set by the SoC code, for the regulator driver to scale them through it.
++ */
++extern int (*twl4030_vdd_set_voltage)(int id, int uV);
++extern int (*twl4030_vdd_get_voltage)(int id);
++
+ int twl6030_interrupt_unmask(u8 bit_mask, u8 offset);
+ int twl6030_interrupt_mask(u8 bit_mask, u8 offset);
+ 

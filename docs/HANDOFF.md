@@ -1,9 +1,11 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-19 ~23:20 CET (**Magnetometer passes on kernel v33** = v32 + DT patch 0039 (supplies, mount
+Last updated: 2026-12-19 ~23:55 CET (**Kernel v34: CPU voltage fixed, cpuidle reaches C3** = v33 + patch 0040 (VDD1
+through the voltage controller; LOCAL now 0041), `omap3_isp` out of the config; `build/hw/pmstress-20261219-234758/`,
+`build/hw/pm-20261219-234915/`, branch `n9-cpuidle`. Phone powered off. Next: CORE and PER retention (Next steps 0).**
+Earlier, ~23:20 CET (**Magnetometer passes on kernel v33** = v32 + DT patch 0039 (supplies, mount
 matrix; LOCAL now 0040), `build/hw/mag-20261219-230733/`, `n9-magnetometer` merged into `main`. Phone powered
-off. Next: cpufreq/cpuidle, branch `n9-cpuidle`: surveyed on v33; next is v34 with the VDD1 fix, then the
-camera's power domain (Next steps 0).** Earlier, ~23:05 CET (**Keys pass on v32 (first boot of `zImage-n9-v32`), no kernel work
+off.** Earlier, ~23:05 CET (**Keys pass on v32 (first boot of `zImage-n9-v32`), no kernel work
 needed** (`build/hw/keys-20261219-225541/`, branch `n9-keys`, merged into `main`). Phone powered off with its own power key.
 Next: the magnetometer (Next steps 0).** Earlier, ~16:40 CET (**Wi-Fi session 5 (`build/hw/wifi-20261219-162521/`): the
 first-auth no-ack is FIXED, Wi-Fi passes everything. Kernel v32** = v31 + patch 0038 (throwaway device
@@ -1183,28 +1185,26 @@ fix the vblank wait, and blank + poweroff.
 
 ### Next steps
 
-0. **NEXT: cpufreq/cpuidle (branch `n9-cpuidle`). Start here: v34 = route VDD1 through the voltage
-   processor (first item below).** Surveyed on v33 on 2026-12-19 (`build/hw/pm-20261219-231544/`: `survey.txt` from
-   `scripts/pm-survey.sh`, `followup.txt` by hand); no kernel change made yet, phone off.
-   - **VDD1 is set behind the voltage controller's back: fix before any deeper idle.** cpufreq writes the
-     TWL over I2C1 (VDD1_VSEL 0x3a = 1.325 V at 800 MHz), but the controller's "on" level stays 1.2 V
-     (PRM_VC_CMD_VAL_0 = 0x30201E00: on 1.2, on-LP 1.0, retention 0.975 V), AUTO_RET is set (VOLTCTRL 0x0A)
-     and the TWL's SmartReflex I2C is enabled (DCDC_GLOBAL_CFG 0x08). So by the code, a retention wakeup
-     can leave 800 MHz at 1.2 V instead of 1.325 V, and 300 MHz above its 1.0125 V. The actual rail voltage
-     was not measured (the TWL's SR registers cannot be read over I2C1) and no crash was seen. Fix as in
-     the reference: `omap_twl.c` routes the VDD1 regulator to `voltdm_scale()`, which updates both.
-   - **The camera keeps the CPU in C1.** cpuidle allows only C1 while `cam_pwrdm` is on, and
-     `omap3_isp` attaches its IOMMU (`480bd400.mmu`) at probe, whose runtime PM reference keeps `cam_ick` on.
-     v33: ~100 % C1 from the ISP's load on; C3 (124) and C5 (80) entries only before it. After `modprobe -r
-     omap3_isp` the domain went to retention and 13 s of idle were 91 % C3. No sensor driver is built
-     (`CONFIG_VIDEO_CCS` off), so leaving `CONFIG_VIDEO_OMAP3` out until the camera phase costs nothing.
-     **Only together with the VDD1 fix: today the stuck camera domain is what hides that problem.**
-   - cpufreq works: 300/600/800 MHz, ondemand; a steady 300 MHz when idle, 800 MHz under load, ABB follows.
-     The survey's first version read 800 MHz at idle because its own commands woke the CPU (fixed, not rerun).
-   - CORE and PER never left ON. Functional clocks still on: UART1-4 (no autosuspend on the ports without a
-     device), I2C2, and the USB host (`usbhshost` + EHCI/OHCI active, nothing attached); musb too, being the
-     link. Next candidates after C3 works: disable the unused UARTs and the USB host in DT.
-   - CPU sensor 62 degC about 1 min after boot (mainline calls this bandgap unreliable).
+0. **NEXT: cpufreq/cpuidle, second half (branch `n9-cpuidle`). Start here: find what keeps CORE and PER on.**
+   First half done on v34 (2026-12-19; v33 before it: `build/hw/pm-20261219-231544/`). Phone off.
+   - **v34 needs its own modules** (now in `/srv/n9-rootfs`; same release string). To boot v33 or older, first
+     put its modules back: `build/modules-v33` has v33's, the module step is `scripts/build-rootfs.sh modules`.
+   - **VDD1 fixed (patch 0040).** Before it, cpufreq wrote the TWL's VDD1_VSEL over I2C1, while `twl-core`'s
+     SMARTREFLEX_ENABLE gives VDD1 to the SoC's voltage controller, whose "on" level stayed 1.2 V. By the
+     reference's account the TWL then ignores VDD1_VSEL, so **every kernel before v34 may have run 800 MHz at
+     1.2 V instead of 1.325 V all the time** (since cpufreq_dt loaded, v20 or earlier). Not proven: the rail was
+     never measured. Keep it in mind for unexplained crashes on older kernels (the OBEX-push one); no link shown.
+     `scripts/pm-stress.sh` on v34: controller and processor match the OPP at 300/600/800 MHz, 678 checksums
+     with 0 wrong, 446 clock changes. `systemctl reboot` works (NOLO within 9 s, v34 again), although
+     cpufreq goes to its suspend OPP (300 MHz, 1.0125 V) on the way down.
+   - **C3 works:** 94 % of 20 s idle in C3, clock mostly 300 MHz. v33 was ~100 % C1 because `omap3_isp` keeps
+     its IOMMU, and so `cam_pwrdm`, on from probe. `CONFIG_VIDEO_OMAP3` is therefore off; **the camera phase
+     must turn it on again and fix that** (the IOMMU attached only while streaming, or runtime PM for the ISP).
+   - C4 is never chosen. C5 (CORE retention asked for) 84 times early in boot, but CORE and PER never left ON.
+     Functional clocks still on: UART1-4 (no autosuspend on the ports without a device), I2C2, and the USB
+     host (`usbhshost` + EHCI/OHCI active, nothing attached); musb too, being the link. First candidates:
+     disable the unused UARTs and the USB host in DT. CORE will probably need USB unplugged to show it.
+   - CPU sensor 60 degC, as on v33 (62); mainline calls this bandgap unreliable. Power not measured.
    - **OFF mode is off**, because our `twl_power` is plain `ti,twl4030-power`: `enable_off_mode` = 0, so
      retention is the deepest state. The chip is ES1.2, so erratum i583 does not block CORE OFF in the code.
      **Do not write 1 to `pm_debug/enable_off_mode`**, nor use a `ti,twl4030-power-idle*` compatible, yet:
@@ -1220,8 +1220,7 @@ fix the vblank wait, and blank + poweroff.
      latencies (mainline's generic table differs a lot), erratum 1.107 at boot, `&sham` disabled (it kept
      its interface clock on), the idle fallback `omap3_pm_idle` calling `omap3_do_wfi` from C (crashed the
      reference on a governor change: **do not change the cpuidle governor at run time**).
-   Order: (1) VDD1 fix, `CONFIG_CPUFREQ_DT` pinned, camera module out: v34, survey plus a load/idle stress at
-   800 MHz; (2) CORE and PER retention; (3) OFF mode last, as its own design. Real power figures need USB unplugged (the
+   Order: (1) CORE and PER retention; (2) OFF mode last, as its own design. Real power figures need USB unplugged (the
    gauge logs to RAM, or over Wi-Fi), since musb holds CORE on while connected.
    Still open from before, when the hotspot or the speaker is out anyway: Wi-Fi during A2DP, idle current at
    20 dBm (1a, "Not measured").
@@ -1828,6 +1827,8 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 ### Phone
 
+- 2026-12-19 ~23:46-23:54 (host time): v34 stress, survey and one `systemctl reboot` caught by the armed
+  waiter (v34 booted again). Ended with `systemctl poweroff`.
 - 2026-12-19, after that (phone clock 22:14-22:20 UTC): power survey on v33 (`build/hw/pm-20261219-231544/`), `omap3_isp` unloaded
   for the last part, no catcher armed. Ended with `systemctl poweroff` (off the network in ~8 s).
 - 2026-12-19 ~23:06-23:15 (host time): magnetometer session on v33 (`build/hw/mag-20261219-230733/`), no
@@ -1991,7 +1992,7 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
    - Wi-Fi: wlcore SDIO on DT `&mmc3` (Harmattan's `mmc1`) with linux-firmware wl127x-fw-5
      + this phone's NVS from CAL (done 2026-12-19, v32, Next steps 1a);
    - ~~Bluetooth: hci_nokia~~ (Stages 1-2 done, v26; Stage 3 power with suspend);
-   - ~~magnetometer~~ (done, v33, Next steps 0b); cpufreq/cpuidle (next, Next steps 0);
+   - ~~magnetometer~~ (done, v33, Next steps 0b); cpufreq (done, v34), cpuidle (C3 since v34; CORE/PER next, Next steps 0);
    - start sending patches upstream.
 2. **Phase 3:**
    - audio (twl4030 codec, tlv320dac33, tpa6130a2; sound card in DT);
