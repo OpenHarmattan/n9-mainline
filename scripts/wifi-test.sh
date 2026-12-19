@@ -77,7 +77,7 @@ else:
     line("idle current", "info",
          f"associated {a} mA, Wi-Fi off {o} mA, charger high-impedance: {r.get('idle_hz', '?')}"
          " (reference port ~120 mA with wlcore, stock ~10 mA)")
-check("no psk= in the logs", "psk_leak", lambda v: v == "none")
+check("no psk in the logs", "psk_leak", lambda v: v == "none")
 EOF
 }
 
@@ -89,7 +89,7 @@ esac
 STAGE=${1:-all}
 case $STAGE in probe|connect|stress|idle|all) ;; *) sed -n 3,7p "$0" >&2; exit 1 ;; esac
 
-SSH="ssh -o UserKnownHostsFile=build/reference/known_hosts_debian -o HostKeyAlias=n9-debian -o ConnectTimeout=5 root@192.168.2.15"
+SSH="ssh -n -o UserKnownHostsFile=build/reference/known_hosts_debian -o HostKeyAlias=n9-debian -o ConnectTimeout=5 root@192.168.2.15"
 ph() { $SSH "$@"; }
 $SSH true || { echo "no SSH to Debian on the phone (boot build/zImage-n9-v30 first)" >&2; exit 1; }
 ph 'test -d /sys/module/wlcore_sdio || modprobe wlcore_sdio' ||
@@ -235,8 +235,10 @@ stage_stress() {
             i=0; while [ $i -lt 10 ] && ! [ -e /sys/class/net/wlan0 ]; do sleep 1; i=$((i+1)); done
             ip link set wlan0 up'
         wpa_start || true
+        # The reload removed wlan0 and its address: renew the lease before the pings.
+        t=$(wait_assoc 30)
+        if [ "$t" != timeout ] && ! dhcp >/dev/null; then log "DHCP after reload $n failed"; fi
         recheck "reload_$n"
-        if ! dhcp >/dev/null; then log "DHCP after reload $n failed"; fi
     done
 }
 
