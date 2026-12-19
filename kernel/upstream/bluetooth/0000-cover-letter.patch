@@ -1,0 +1,86 @@
+From 1a67234ba3b48d34f5075e4711bb777be309f058 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Sat, 19 Dec 2026 11:02:20 +0100
+Subject: [PATCH 00/10] Bluetooth: hci_nokia: Make the Nokia N9's WL1273 work
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+To: linux-bluetooth@vger.kernel.org
+Cc: Marcel Holtmann <marcel@holtmann.org>,
+    Luiz Augusto von Dentz <luiz.dentz@gmail.com>
+
+The Nokia N9's Bluetooth chip, a TI WL1273, doesn't come up with
+mainline hci_nokia. Once it does, it loses received data under runtime
+PM, and when it stops answering it stays dead until the driver is
+unbound. This series fixes those problems and two core issues found
+along the way.
+
+Patches 1-2 are core fixes and stand alone:
+- 1: hci_sync: honour HCI_QUIRK_BROKEN_LE_STATES at init, so a broken
+  LE Read Supported States reply doesn't fail the whole controller init.
+- 2: MGMT: Pair Device on an LE link that is still in BT_CONFIG
+  reported success without pairing (smp_conn_security() returned 1
+  because L2CAP wasn't set up yet). It now waits for L2CAP. This race
+  isn't specific to the N9: it happens whenever bluetoothd's
+  auto-connect creates the link just before Pair Device arrives.
+
+Patches 3-4 bring the WL1273 up: load nokia/ti1273_le.bin by chip
+version and set the LE states quirk for that firmware.
+
+Patches 5, 9 and 10 fix lost received data under runtime PM. On OMAP,
+8250_omap changes RTS through the EFR, which can only be reached with
+LCR 0xbf, so a character on the wire at that moment gets a parity or
+framing error. Patch 5 stops runtime PM from changing termios. Patch 9
+keeps RTS up while the chip is waking the host. Patch 10 adds a 100 ms
+autosuspend delay, which takes RTS changes from about 14600 per 5 MB
+OBEX push to 10-14. A separate patch to linux-serial, "serial:
+8250_omap: Raise RTS only after enabling autoRTS", fixes the same kind
+of window when the port opens.
+
+Patches 6-8 handle a chip that stops answering:
+- 6 bounds the TX drain wait, so unloading the driver doesn't hang.
+- 7 recovers on an HCI command timeout through hdev->reset ->
+  hci_reset_dev(), using the btnxpuart pattern: hw_error sets
+  HCI_SETUP, and setup runs again with a GPIO reset and a firmware
+  reload.
+- 8 sends a command to check a controller that has gone silent while
+  ACL data is queued, because a pure A2DP stream never times out a
+  command.
+
+Tested on the Nokia N9 (WL1273, ver_id 0xd1, nokia/ti1273_le.bin) at
+3.69 Mbaud with UART2 DMA, BlueZ 5.82 and PipeWire. Tests:
+- pairing, RFCOMM, OBEX both ways (20 MB, sha256 match), PAN, GATT,
+  classic and LE HID, and A2DP to a speaker;
+- provoked and natural chip wedges, recovered automatically in about
+  5 s, including during an A2DP stream;
+- four 5 MB OBEX pushes traced under CPU load: no UART line errors
+  (6 in 4 pushes without patches 9-10); 60 pushes in all, every sha256
+  matched.
+
+The N950 (TI1271) and the N900 (BCM2048) are untested. The firmware
+selection keeps their previous files.
+
+Patches 1, 3, 4 and 5 and the serial patch are based on findings by
+zsavajji in rm696_mainline_port.
+
+Wunder Wungiel (10):
+  Bluetooth: hci_sync: Don't fail init on broken LE Read Supported
+    States
+  Bluetooth: MGMT: Pair an LE link only once L2CAP is set up
+  Bluetooth: hci_nokia: Load the TI1273 firmware by chip version
+  Bluetooth: hci_nokia: Mark the TI1273 LE firmware's LE states as
+    broken
+  Bluetooth: hci_nokia: Toggle only RTS on runtime suspend and resume
+  Bluetooth: hci_nokia: Bound the wait for the UART to drain
+  Bluetooth: hci_nokia: Recover from a controller that stopped answering
+  Bluetooth: hci_nokia: Check a silent controller with a command
+  Bluetooth: hci_nokia: Don't lower RTS while the chip wakes the host
+  Bluetooth: hci_nokia: Suspend the UART only after 100 ms of quiet
+
+ drivers/bluetooth/hci_nokia.c | 202 +++++++++++++++++++++++++++++++++-
+ net/bluetooth/hci_sync.c      |  17 ++-
+ net/bluetooth/mgmt.c          |  37 ++++++-
+ 3 files changed, 246 insertions(+), 10 deletions(-)
+
+
+base-commit: 0c2bc7e77f8a46125d6da37a048612fe7dd4be24

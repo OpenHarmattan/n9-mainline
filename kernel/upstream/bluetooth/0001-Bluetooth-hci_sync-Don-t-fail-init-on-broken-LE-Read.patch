@@ -1,0 +1,61 @@
+From 76f268cabf1a8818ee6e00a80343eff8ab6125ee Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Thu, 17 Dec 2026 22:46:19 +0100
+Subject: [PATCH 01/10] Bluetooth: hci_sync: Don't fail init on broken LE Read
+ Supported States
+To: linux-bluetooth@vger.kernel.org
+Cc: Marcel Holtmann <marcel@holtmann.org>,
+    Luiz Augusto von Dentz <luiz.dentz@gmail.com>
+
+HCI_QUIRK_BROKEN_LE_STATES tells the core not to trust le_states, but
+hci_init2_sync() still sends LE Read Supported States and fails the
+whole controller init when that command fails. The Nokia N9's WL1273
+with its LE firmware answers it with 5 bytes instead of 9:
+
+  Bluetooth: hci0: unexpected cc 0x201c length: 5 < 9
+  Bluetooth: hci0: Opcode 0x201c failed: -38
+
+so the adapter never powers on, quirk or not.
+
+With the quirk set, ignore a failure of this command (with a warning)
+and go on with the init. le_states keeps its zeroes, which the quirk
+already marks as unusable. Controllers whose command succeeds are not
+affected: they still read le_states as before, so the drivers that set
+the quirk today (btusb, hci_qca) see no change.
+
+Found by zsavajji in rm696_mainline_port, which skips the command
+instead; that would also zero le_states on controllers that answer.
+
+Tested on the Nokia N9 (ver_id 0xd1); N950/N900 untested.
+---
+ net/bluetooth/hci_sync.c | 17 +++++++++++++++--
+ 1 file changed, 15 insertions(+), 2 deletions(-)
+
+diff --git a/net/bluetooth/hci_sync.c b/net/bluetooth/hci_sync.c
+index 23e151cbd98..081767cd007 100644
+--- a/net/bluetooth/hci_sync.c
++++ b/net/bluetooth/hci_sync.c
+@@ -4600,8 +4600,21 @@ static int hci_le_read_local_features_sync(struct hci_dev *hdev)
+ /* Read LE Supported States */
+ static int hci_le_read_supported_states_sync(struct hci_dev *hdev)
+ {
+-	return __hci_cmd_sync_status(hdev, HCI_OP_LE_READ_SUPPORTED_STATES,
+-				     0, NULL, HCI_CMD_TIMEOUT);
++	int err;
++
++	err = __hci_cmd_sync_status(hdev, HCI_OP_LE_READ_SUPPORTED_STATES,
++				    0, NULL, HCI_CMD_TIMEOUT);
++
++	/* The core does not trust le_states with this quirk, so a failed
++	 * or malformed reply need not fail the whole init.
++	 */
++	if (err && hci_test_quirk(hdev, HCI_QUIRK_BROKEN_LE_STATES)) {
++		bt_dev_warn(hdev, "LE Read Supported States failed (%d), ignored",
++			    err);
++		return 0;
++	}
++
++	return err;
+ }
+ 
+ /* LE Controller init stage 2 command sequence */

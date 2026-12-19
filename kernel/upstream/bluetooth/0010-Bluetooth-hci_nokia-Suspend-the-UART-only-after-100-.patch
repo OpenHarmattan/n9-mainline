@@ -1,0 +1,93 @@
+From 1a67234ba3b48d34f5075e4711bb777be309f058 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Fri, 18 Dec 2026 22:31:28 +0100
+Subject: [PATCH 10/10] Bluetooth: hci_nokia: Suspend the UART only after 100
+ ms of quiet
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+To: linux-bluetooth@vger.kernel.org
+Cc: Marcel Holtmann <marcel@holtmann.org>,
+    Luiz Augusto von Dentz <luiz.dentz@gmail.com>
+
+The serdev device is runtime suspended, which lowers RTS, as soon as
+host-wakeup falls and nothing is queued for the chip. The chip lowers
+host-wakeup after every packet, so a stream toggles RTS once per packet:
+on the Nokia N9 a 5 MB OBEX push from a phone suspends and resumes the
+device about 7300 times, ~2 ms apart. Each RTS change is a configuration
+mode access on 8250_omap, and each suspend is a chance for the race with
+a new host-wakeup that the previous patch closes down to a few µs.
+
+Use runtime PM autosuspend with a 100 ms delay, marked busy on every
+host-wakeup fall and at the end of every transmission, so the device
+stays active while traffic flows and RTS goes down only once the chip
+has been quiet. The delay can be changed in
+power/autosuspend_delay_ms.
+
+Tested on the Nokia N9 (ver_id 0xd1): a 5 MB OBEX push now changes RTS
+10 to 14 times instead of about 14600; three pushes took 38-44 s as
+before, one 67 s (not examined). A2DP to a speaker was clean by ear, and
+a stalled UART during A2DP is still detected and reset in about 5 s.
+N950/N900 untested.
+---
+ drivers/bluetooth/hci_nokia.c | 16 ++++++++++++++--
+ 1 file changed, 14 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/bluetooth/hci_nokia.c b/drivers/bluetooth/hci_nokia.c
+index 5d914698270..e44982497c1 100644
+--- a/drivers/bluetooth/hci_nokia.c
++++ b/drivers/bluetooth/hci_nokia.c
+@@ -130,6 +130,13 @@ struct hci_nokia_neg_evt {
+  */
+ #define NOKIA_SILENCE_TIMEOUT	msecs_to_jiffies(3000)
+ 
++/*
++ * How long the serdev device stays active (RTS up) after the last
++ * host-wakeup or transmission. The chip lowers host-wakeup between its
++ * packets, a few ms apart while it streams.
++ */
++#define NOKIA_AUTOSUSPEND_DELAY_MS	100
++
+ /* nokia_bt_dev.flags */
+ #define NOKIA_RECOVERING	0
+ 
+@@ -187,7 +194,7 @@ static irqreturn_t wakeup_handler(int irq, void *data)
+ 	if (wake_state)
+ 		pm_runtime_get(dev);
+ 	else
+-		pm_runtime_put(dev);
++		pm_runtime_put_autosuspend(dev);
+ 
+ 	btdev->rx_enabled = wake_state;
+ 
+@@ -828,7 +835,7 @@ static struct sk_buff *nokia_dequeue(struct hci_uart *hu)
+ 		serdev_device_wait_until_sent(btdev->serdev,
+ 					      NOKIA_TX_DRAIN_TIMEOUT);
+ 		gpiod_set_value_cansleep(btdev->wakeup_bt, 0);
+-		pm_runtime_put(dev);
++		pm_runtime_put_autosuspend(dev);
+ 	}
+ 
+ 	btdev->tx_enabled = !!result;
+@@ -917,9 +924,13 @@ static int nokia_bluetooth_serdev_probe(struct serdev_device *serdev)
+ 	btdev->hu.priv = btdev;
+ 	btdev->hu.alignment = 2; /* Nokia H4+ is word aligned */
+ 
++	pm_runtime_set_autosuspend_delay(dev, NOKIA_AUTOSUSPEND_DELAY_MS);
++	pm_runtime_use_autosuspend(dev);
++
+ 	err = hci_uart_register_device(&btdev->hu, &nokia_proto);
+ 	if (err) {
+ 		dev_err(dev, "could not register bluetooth uart: %d", err);
++		pm_runtime_dont_use_autosuspend(dev);
+ 		return err;
+ 	}
+ 
+@@ -931,6 +942,7 @@ static void nokia_bluetooth_serdev_remove(struct serdev_device *serdev)
+ 	struct nokia_bt_dev *btdev = serdev_device_get_drvdata(serdev);
+ 
+ 	hci_uart_unregister_device(&btdev->hu);
++	pm_runtime_dont_use_autosuspend(&serdev->dev);
+ }
+ 
+ /*

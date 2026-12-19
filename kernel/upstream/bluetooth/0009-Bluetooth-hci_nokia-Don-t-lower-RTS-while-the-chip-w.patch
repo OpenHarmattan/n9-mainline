@@ -1,0 +1,68 @@
+From fe47b3b5498ab7f06489bf93131bce92eddd8b59 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Fri, 18 Dec 2026 22:31:08 +0100
+Subject: [PATCH 09/10] Bluetooth: hci_nokia: Don't lower RTS while the chip
+ wakes the host
+To: linux-bluetooth@vger.kernel.org
+Cc: Marcel Holtmann <marcel@holtmann.org>,
+    Luiz Augusto von Dentz <luiz.dentz@gmail.com>
+
+The serdev device is runtime suspended when host-wakeup falls and the
+host has nothing to send, and the suspend callback lowers RTS. The chip
+can raise host-wakeup again after the suspend has started: the wakeup
+handler's pm_runtime_get() then comes too late, and the chip, still
+seeing RTS, starts sending while RTS goes down.
+
+On OMAP, 8250_omap lowers RTS by clearing autoRTS in the EFR, which is
+reachable only with LCR 0xbf. That is also parity and two stop bits, so
+a character on the wire at that moment gets a parity or framing error,
+and with it the H4 frame. On the Nokia N9 (WL1273, 3.69 Mbaud), a 5 MB
+OBEX push suspends the device about 7300 times; with some CPU load the
+race hit 1 to 8 times per push, and every line error traced (6 of 6)
+followed the same order: suspend started, host-wakeup rose, the chip
+sent, RTS went down, the character came in with PE/FE. L2CAP ERTM
+retransmitted most of the damage; one error reached the core as an
+ACL packet for an unknown connection handle.
+
+Return -EBUSY from the suspend callback while host-wakeup is high. The
+runtime PM core leaves the device active and the wakeup handler's put
+starts the next suspend.
+
+Tested on the Nokia N9 (ver_id 0xd1) with the next patch (a 100 ms
+autosuspend delay), under ftrace: four 5 MB OBEX pushes from a PC with
+btmon and a poller loading the CPU gave no line error and no RTS drop
+with host-wakeup raised during the suspend (the same run without this
+fix: 6 errors in 4 pushes, all of them this race). Inquiry, A2DP to a
+speaker, an LE HID clicker and the recovery from a stalled UART still
+work. N950/N900 untested.
+---
+ drivers/bluetooth/hci_nokia.c | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/drivers/bluetooth/hci_nokia.c b/drivers/bluetooth/hci_nokia.c
+index be87489a380..5d914698270 100644
+--- a/drivers/bluetooth/hci_nokia.c
++++ b/drivers/bluetooth/hci_nokia.c
+@@ -939,10 +939,22 @@ static void nokia_bluetooth_serdev_remove(struct serdev_device *serdev)
+  * on OMAP3 clears the RX FIFO and can drop or misframe what the chip is
+  * already sending. Flow control itself is set up in nokia_setup() and
+  * nokia_reset().
++ *
++ * The chip can raise host-wakeup again after the suspend has started but
++ * before RTS goes down, and it starts sending at once while RTS is still
++ * up; the wakeup handler's reference comes too late to stop the suspend.
++ * Lowering RTS then can misframe what is on the wire (8250_omap reaches
++ * autoRTS only through LCR 0xbf, which also means parity and two stop
++ * bits). So stay active while host-wakeup is high; the handler's put
++ * starts the next suspend.
+  */
+ static int nokia_bluetooth_runtime_suspend(struct device *dev)
+ {
+ 	struct serdev_device *serdev = to_serdev_device(dev);
++	struct nokia_bt_dev *btdev = serdev_device_get_drvdata(serdev);
++
++	if (gpiod_get_value(btdev->wakeup_host))
++		return -EBUSY;
+ 
+ 	serdev_device_set_rts(serdev, false);
+ 	return 0;

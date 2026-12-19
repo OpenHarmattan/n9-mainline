@@ -1,0 +1,135 @@
+From 60f385f5efe12d756f4d026e668019abb3245aa3 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Fri, 18 Dec 2026 17:17:27 +0100
+Subject: [PATCH 07/10] Bluetooth: hci_nokia: Recover from a controller that
+ stopped answering
+To: linux-bluetooth@vger.kernel.org
+Cc: Marcel Holtmann <marcel@holtmann.org>,
+    Luiz Augusto von Dentz <luiz.dentz@gmail.com>
+
+The chip can stop answering: an HCI command times out and nothing more
+arrives from the UART. Only a reset by GPIO and a new firmware load
+bring it back. Until now that took a manual unbind and probe, and the
+controller stayed unusable without one.
+
+Seen twice on the Nokia N9 (WL1273, ver_id 0xd1): after LE activity, a
+Create Connection (0x0405) timed out, the UART saw a break, and from
+then on nothing was received while TX kept going. Powering the adapter
+off failed because its commands timed out too. Unloading and probing
+the driver again recovered it.
+
+Recover the way btnxpuart does. On a command timeout, the new
+hdev->reset hook injects a Hardware Error event with hci_reset_dev().
+The hdev->hw_error hook sets HCI_SETUP, so the close and open that the
+core then does in hci_error_reset() runs nokia_setup() again, which
+resets the chip and reloads the firmware. A Hardware Error event sent
+by the chip itself recovers the same way.
+
+The reset hook does nothing while HCI_INIT is set (setup and init fail
+on their own timeouts) or while a recovery is pending, so a chip that
+stays dead gets one attempt and not a loop. nokia_setup() clears
+HCI_SETUP only after a recovery, so that the reopen counts as a power
+on and mgmt state comes back; the first setup still leaves it to
+hci_power_on(), which announces the controller.
+
+Tested on the N9 (ver_id 0xd1) by stalling the UART on purpose: one
+reset per stall, the controller is back within three seconds with mgmt
+powered on, and a bonded keyboard reconnects without pairing again. A
+chip held dead gets one attempt; it then stays down until
+"hciconfig hci0 up" (bluetoothd cannot power it on while HCI_SETUP is
+set). N950/N900 untested.
+---
+ drivers/bluetooth/hci_nokia.c | 52 +++++++++++++++++++++++++++++++++++
+ 1 file changed, 52 insertions(+)
+
+diff --git a/drivers/bluetooth/hci_nokia.c b/drivers/bluetooth/hci_nokia.c
+index c044837d521..98c49fadf80 100644
+--- a/drivers/bluetooth/hci_nokia.c
++++ b/drivers/bluetooth/hci_nokia.c
+@@ -124,6 +124,9 @@ struct hci_nokia_neg_evt {
+  */
+ #define NOKIA_TX_DRAIN_TIMEOUT	msecs_to_jiffies(1000)
+ 
++/* nokia_bt_dev.flags */
++#define NOKIA_RECOVERING	0
++
+ struct nokia_bt_dev {
+ 	struct hci_uart hu;
+ 	struct serdev_device *serdev;
+@@ -148,6 +151,8 @@ struct nokia_bt_dev {
+ 	bool initialized;
+ 	bool tx_enabled;
+ 	bool rx_enabled;
++
++	unsigned long flags;
+ };
+ 
+ static int nokia_enqueue(struct hci_uart *hu, struct sk_buff *skb);
+@@ -429,6 +434,40 @@ static int nokia_setup_fw(struct hci_uart *hu)
+ 	return err;
+ }
+ 
++/*
++ * The chip can stop answering: a command times out and nothing comes in
++ * any more. Only a reset by GPIO and a new firmware load bring it back,
++ * which is what nokia_setup() does. Inject a Hardware Error event; the
++ * core then closes the device and opens it again, and nokia_hw_error()
++ * makes that open run the setup.
++ */
++static void nokia_hci_reset(struct hci_dev *hdev)
++{
++	struct hci_uart *hu = hci_get_drvdata(hdev);
++	struct nokia_bt_dev *btdev = hu->priv;
++
++	/* Setup and init have their own timeouts, and fail on their own */
++	if (test_bit(HCI_INIT, &hdev->flags))
++		return;
++
++	if (test_and_set_bit(NOKIA_RECOVERING, &btdev->flags))
++		return;
++
++	bt_dev_err(hdev, "controller not answering, resetting");
++	hci_reset_dev(hdev);
++}
++
++static void nokia_hw_error(struct hci_dev *hdev, u8 code)
++{
++	struct hci_uart *hu = hci_get_drvdata(hdev);
++	struct nokia_bt_dev *btdev = hu->priv;
++
++	bt_dev_err(hdev, "hardware error 0x%2.2x, reloading firmware", code);
++
++	set_bit(NOKIA_RECOVERING, &btdev->flags);
++	hci_dev_set_flag(hdev, HCI_SETUP);
++}
++
+ static int nokia_setup(struct hci_uart *hu)
+ {
+ 	struct nokia_bt_dev *btdev = hu->priv;
+@@ -494,6 +533,9 @@ static int nokia_setup(struct hci_uart *hu)
+ 	if (btdev->le_firmware)
+ 		hci_set_quirk(hu->hdev, HCI_QUIRK_BROKEN_LE_STATES);
+ 
++	hu->hdev->reset = nokia_hci_reset;
++	hu->hdev->hw_error = nokia_hw_error;
++
+ 	dev_dbg(dev, "protocol setup done!");
+ 
+ 	gpiod_set_value_cansleep(btdev->wakeup_bt, 0);
+@@ -501,6 +543,16 @@ static int nokia_setup(struct hci_uart *hu)
+ 	btdev->tx_enabled = false;
+ 	btdev->initialized = true;
+ 
++	/*
++	 * After a recovery, clear HCI_SETUP here so that the core treats
++	 * the reopen as a power on and restores the mgmt state. The first
++	 * setup leaves it set: hci_power_on() needs it to announce the
++	 * controller. A failed setup keeps both set, so the next power on
++	 * runs setup again.
++	 */
++	if (test_and_clear_bit(NOKIA_RECOVERING, &btdev->flags))
++		hci_dev_clear_flag(hu->hdev, HCI_SETUP);
++
+ 	return 0;
+ out:
+ 	pm_runtime_put(dev);

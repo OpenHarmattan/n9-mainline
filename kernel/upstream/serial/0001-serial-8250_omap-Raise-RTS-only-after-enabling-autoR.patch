@@ -1,0 +1,77 @@
+From a32beb5fd61d9d48832e93c9787eb78d1f135a22 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Thu, 17 Dec 2026 23:00:10 +0100
+Subject: [PATCH] serial: 8250_omap: Raise RTS only after enabling autoRTS
+To: Greg Kroah-Hartman <gregkh@linuxfoundation.org>,
+    Jiri Slaby <jirislaby@kernel.org>
+Cc: linux-serial@vger.kernel.org,
+    linux-kernel@vger.kernel.org,
+    linux-omap@vger.kernel.org
+
+__omap8250_set_mctrl() writes the MCR first and then switches the LCR
+to configuration mode B (0xbf) to set or clear UART_EFR_RTS. LCR 0xbf
+also means parity enabled and two stop bits. When RTS is raised, a
+remote that waits for it (a Bluetooth chip on hardware flow control)
+can start sending inside that window, and its first characters are
+received with framing and parity errors and misframe what follows.
+
+With the Nokia N9's WL1273 on UART2 at 3.69 Mbaud, an inquiry (the
+chip wakes the host for each result, and RTS goes up each time) gave:
+
+  1: uart:8250 MMIO:0x4806c000 ... fe:16 pe:10 brk:2
+  nokia-bluetooth serial0-0: Frame reassembly failed (-84)
+
+When RTS is raised with autoRTS, write the EFR first and the MCR after
+it. Lowering RTS and ports without autoRTS keep the old order.
+
+Found by zsavajji in rm696_mainline_port.
+
+Tested on the Nokia N9 (OMAP3630, UART2); other OMAP boards untested.
+---
+ drivers/tty/serial/8250/8250_omap.c | 16 ++++++++++++++--
+ 1 file changed, 14 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/tty/serial/8250/8250_omap.c b/drivers/tty/serial/8250/8250_omap.c
+index ed0b8f12533..13c210c191a 100644
+--- a/drivers/tty/serial/8250/8250_omap.c
++++ b/drivers/tty/serial/8250/8250_omap.c
+@@ -185,9 +185,18 @@ static void __omap8250_set_mctrl(struct uart_port *port, unsigned int mctrl)
+ {
+ 	struct uart_8250_port *up = up_to_u8250p(port);
+ 	struct omap8250_priv *priv = port->private_data;
++	bool autorts = (mctrl & TIOCM_RTS) && (port->status & UPSTAT_AUTORTS);
+ 	u8 lcr;
+ 
+-	serial8250_do_set_mctrl(port, mctrl);
++	/*
++	 * The EFR is only reachable with LCR 0xbf, which also means parity
++	 * and two stop bits. If RTS goes up first, the remote may start
++	 * sending while the LCR still reads 0xbf, and its first characters
++	 * arrive with framing and parity errors. So with autoRTS, raise RTS
++	 * only after the EFR write.
++	 */
++	if (!autorts)
++		serial8250_do_set_mctrl(port, mctrl);
+ 
+ 	if (!mctrl_gpio_to_gpiod(up->gpios, UART_GPIO_RTS)) {
+ 		/*
+@@ -196,13 +205,16 @@ static void __omap8250_set_mctrl(struct uart_port *port, unsigned int mctrl)
+ 		 */
+ 		lcr = serial_in(up, UART_LCR);
+ 		serial_out(up, UART_LCR, UART_LCR_CONF_MODE_B);
+-		if ((mctrl & TIOCM_RTS) && (port->status & UPSTAT_AUTORTS))
++		if (autorts)
+ 			priv->efr |= UART_EFR_RTS;
+ 		else
+ 			priv->efr &= ~UART_EFR_RTS;
+ 		serial_out(up, UART_EFR, priv->efr);
+ 		serial_out(up, UART_LCR, lcr);
+ 	}
++
++	if (autorts)
++		serial8250_do_set_mctrl(port, mctrl);
+ }
+ 
+ static void omap8250_set_mctrl(struct uart_port *port, unsigned int mctrl)
+
+base-commit: 0c2bc7e77f8a46125d6da37a048612fe7dd4be24

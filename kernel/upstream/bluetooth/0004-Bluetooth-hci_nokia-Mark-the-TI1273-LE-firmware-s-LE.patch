@@ -1,0 +1,71 @@
+From a04ce0c72016ee4c3395bad8659a00dcaeed75b5 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Thu, 17 Dec 2026 22:24:19 +0100
+Subject: [PATCH 04/10] Bluetooth: hci_nokia: Mark the TI1273 LE firmware's LE
+ states as broken
+To: linux-bluetooth@vger.kernel.org
+Cc: Marcel Holtmann <marcel@holtmann.org>,
+    Luiz Augusto von Dentz <luiz.dentz@gmail.com>
+
+With nokia/ti1273_le.bin loaded, the Nokia N9's WL1273 answers HCI LE
+Read Supported States with a 5 byte reply instead of 9 (status plus 4
+of the 8 state bytes):
+
+  Bluetooth: hci0: unexpected cc 0x201c length: 5 < 9
+  Bluetooth: hci0: Opcode 0x201c failed: -38
+
+The failed command fails the whole controller init, so the adapter
+never powers on. Set HCI_QUIRK_BROKEN_LE_STATES when the LE firmware
+was loaded: the core then goes on past the failed command and does not
+use le_states. Devices that load another firmware file are unchanged.
+
+Found by zsavajji in rm696_mainline_port.
+
+Tested on the Nokia N9 (ver_id 0xd1); N950/N900 untested.
+---
+ drivers/bluetooth/hci_nokia.c | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/drivers/bluetooth/hci_nokia.c b/drivers/bluetooth/hci_nokia.c
+index 18764ca2b8e..308fa0b8930 100644
+--- a/drivers/bluetooth/hci_nokia.c
++++ b/drivers/bluetooth/hci_nokia.c
+@@ -138,6 +138,7 @@ struct nokia_bt_dev {
+ 	u8 man_id;
+ 	u8 ver_id;
+ 
++	bool le_firmware;
+ 	bool initialized;
+ 	bool tx_enabled;
+ 	bool rx_enabled;
+@@ -330,6 +331,8 @@ static int nokia_setup_fw(struct hci_uart *hu)
+ 
+ 	dev_dbg(dev, "setup firmware");
+ 
++	btdev->le_firmware = false;
++
+ 	if (btdev->man_id == NOKIA_ID_BCM2048) {
+ 		fwname = FIRMWARE_BCM2048;
+ 	} else if (btdev->man_id == NOKIA_ID_TI1271) {
+@@ -338,6 +341,7 @@ static int nokia_setup_fw(struct hci_uart *hu)
+ 		case 0xd1:
+ 		case 0xf1:
+ 			fwname = FIRMWARE_TI1271_LE;
++			btdev->le_firmware = true;
+ 			break;
+ 		case 0xe1:
+ 			fwname = FIRMWARE_TI1271_PRELE;
+@@ -477,6 +481,13 @@ static int nokia_setup(struct hci_uart *hu)
+ 		dev_dbg(dev, "bcm2048 has invalid bluetooth address!");
+ 	}
+ 
++	/*
++	 * The TI1273 LE firmware answers LE Read Supported States with a
++	 * short reply, which fails the whole controller init.
++	 */
++	if (btdev->le_firmware)
++		hci_set_quirk(hu->hdev, HCI_QUIRK_BROKEN_LE_STATES);
++
+ 	dev_dbg(dev, "protocol setup done!");
+ 
+ 	gpiod_set_value_cansleep(btdev->wakeup_bt, 0);

@@ -1,0 +1,153 @@
+From caaa11267e95d04abd2b65e140b74ed7e7b10695 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Fri, 18 Dec 2026 19:50:14 +0100
+Subject: [PATCH 08/10] Bluetooth: hci_nokia: Check a silent controller with a
+ command
+To: linux-bluetooth@vger.kernel.org
+Cc: Marcel Holtmann <marcel@holtmann.org>,
+    Luiz Augusto von Dentz <luiz.dentz@gmail.com>
+
+The recovery added for a controller that stopped answering starts on
+an HCI command timeout, the only sign of a stuck chip the core acts on.
+With only ACL data going out, as during an A2DP stream, nothing times
+out: the chip stops returning credits, the host stops sending, and the
+core checks its own ACL timeout only when new data is queued. A blocked
+audio stream queues none, so the link hung for good.
+
+Seen on the Nokia N9 (WL1273, ver_id 0xd1) with the UART stalled on
+purpose during A2DP playback: no reset in 145 seconds.
+
+When the host sent something and no byte came back from the chip for
+three seconds, queue HCI Read Local Version. A live chip answers it at
+once; a stuck one lets it time out, and the reset hook recovers the
+chip as for any other command timeout. Silence alone never resets the
+chip, because a peer that went away keeps a link quiet until its
+supervision timeout, up to 40.9 seconds.
+
+Tested on the N9 (ver_id 0xd1) by stalling the UART on purpose during
+A2DP playback, twice: the check went out after three seconds, timed
+out, and the reset brought the controller back within about five
+seconds of the stall; the stream and an LE HID device came back by
+themselves. In normal use (A2DP, LE HID, OBEX) the check never fired.
+N950/N900 untested.
+---
+ drivers/bluetooth/hci_nokia.c | 57 +++++++++++++++++++++++++++++++++++
+ 1 file changed, 57 insertions(+)
+
+diff --git a/drivers/bluetooth/hci_nokia.c b/drivers/bluetooth/hci_nokia.c
+index 98c49fadf80..be87489a380 100644
+--- a/drivers/bluetooth/hci_nokia.c
++++ b/drivers/bluetooth/hci_nokia.c
+@@ -124,6 +124,12 @@ struct hci_nokia_neg_evt {
+  */
+ #define NOKIA_TX_DRAIN_TIMEOUT	msecs_to_jiffies(1000)
+ 
++/*
++ * How long the chip may stay silent after the host sent it something
++ * before it is asked whether it is still there (nokia_silence_work()).
++ */
++#define NOKIA_SILENCE_TIMEOUT	msecs_to_jiffies(3000)
++
+ /* nokia_bt_dev.flags */
+ #define NOKIA_RECOVERING	0
+ 
+@@ -153,6 +159,7 @@ struct nokia_bt_dev {
+ 	bool rx_enabled;
+ 
+ 	unsigned long flags;
++	struct delayed_work silence_work;
+ };
+ 
+ static int nokia_enqueue(struct hci_uart *hu, struct sk_buff *skb);
+@@ -457,6 +464,45 @@ static void nokia_hci_reset(struct hci_dev *hdev)
+ 	hci_reset_dev(hdev);
+ }
+ 
++static int nokia_ping_sync(struct hci_dev *hdev, void *data)
++{
++	struct sk_buff *skb;
++
++	skb = __hci_cmd_sync(hdev, HCI_OP_READ_LOCAL_VERSION, 0, NULL,
++			     HCI_CMD_TIMEOUT);
++	if (IS_ERR(skb))
++		return PTR_ERR(skb);
++
++	kfree_skb(skb);
++	return 0;
++}
++
++/*
++ * A command timeout is the only sign of a stuck chip that the core
++ * notices. With only ACL data going out (an A2DP stream, say), the
++ * chip stops returning credits and the host stops sending, so nothing
++ * times out and the link hangs. When the host sent something and no
++ * byte came back for NOKIA_SILENCE_TIMEOUT, send a harmless command: a
++ * live chip answers it at once, a stuck one lets it time out, and the
++ * reset hook recovers it. The chip itself is never reset on silence
++ * alone, since a peer that went away can keep a link quiet until its
++ * supervision timeout.
++ */
++static void nokia_silence_work(struct work_struct *work)
++{
++	struct nokia_bt_dev *btdev = container_of(work, struct nokia_bt_dev,
++						  silence_work.work);
++	struct hci_dev *hdev = btdev->hu.hdev;
++
++	if (!btdev->initialized || !test_bit(HCI_UP, &hdev->flags) ||
++	    test_bit(HCI_INIT, &hdev->flags) ||
++	    test_bit(NOKIA_RECOVERING, &btdev->flags))
++		return;
++
++	bt_dev_dbg(hdev, "controller silent, checking it");
++	hci_cmd_sync_queue_once(hdev, nokia_ping_sync, NULL, NULL);
++}
++
+ static void nokia_hw_error(struct hci_dev *hdev, u8 code)
+ {
+ 	struct hci_uart *hu = hci_get_drvdata(hdev);
+@@ -577,6 +623,7 @@ static int nokia_flush(struct hci_uart *hu)
+ 
+ 	dev_dbg(&btdev->serdev->dev, "flush device");
+ 
++	cancel_delayed_work_sync(&btdev->silence_work);
+ 	skb_queue_purge(&btdev->txq);
+ 
+ 	return 0;
+@@ -591,6 +638,7 @@ static int nokia_close(struct hci_uart *hu)
+ 
+ 	btdev->initialized = false;
+ 
++	cancel_delayed_work_sync(&btdev->silence_work);
+ 	skb_queue_purge(&btdev->txq);
+ 
+ 	/*
+@@ -736,6 +784,9 @@ static int nokia_recv(struct hci_uart *hu, const void *data, int count)
+ 	if (!test_bit(HCI_UART_REGISTERED, &hu->flags))
+ 		return -EUNATCH;
+ 
++	/* The chip is alive */
++	cancel_delayed_work(&btdev->silence_work);
++
+ 	btdev->rx_skb = h4_recv_buf(hu, btdev->rx_skb, data, count,
+ 				    nokia_recv_pkts, ARRAY_SIZE(nokia_recv_pkts));
+ 	if (IS_ERR(btdev->rx_skb)) {
+@@ -757,6 +808,11 @@ static struct sk_buff *nokia_dequeue(struct hci_uart *hu)
+ 	if (!btdev->initialized)
+ 		return result;
+ 
++	/* Expect an answer; keeps the deadline of the oldest unanswered send */
++	if (result)
++		schedule_delayed_work(&btdev->silence_work,
++				      NOKIA_SILENCE_TIMEOUT);
++
+ 	if (btdev->tx_enabled == !!result)
+ 		return result;
+ 
+@@ -856,6 +912,7 @@ static int nokia_bluetooth_serdev_probe(struct serdev_device *serdev)
+ 	clk_disable_unprepare(sysclk);
+ 
+ 	skb_queue_head_init(&btdev->txq);
++	INIT_DELAYED_WORK(&btdev->silence_work, nokia_silence_work);
+ 
+ 	btdev->hu.priv = btdev;
+ 	btdev->hu.alignment = 2; /* Nokia H4+ is word aligned */
