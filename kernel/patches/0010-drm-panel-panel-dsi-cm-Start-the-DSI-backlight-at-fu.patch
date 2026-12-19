@@ -1,7 +1,7 @@
 From d60204b5ffe5926be47f1bf4efcbdf2f5730b8bc Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 15:50:29 +0100
-Subject: [PATCH 10/35] drm/panel: panel-dsi-cm: Start the DSI backlight at
+Subject: [PATCH 10/36] drm/panel: panel-dsi-cm: Start the DSI backlight at
  full brightness
 
 When the panel has no external backlight, the driver registers a

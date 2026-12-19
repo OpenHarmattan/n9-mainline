@@ -1,0 +1,75 @@
+From 67cb86a33c2130d4d148bb7ceee8e0ad730d658b Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Sat, 19 Dec 2026 12:28:17 +0100
+Subject: [PATCH 35/36] ARM: dts: ti: omap3-n9: Add the Wi-Fi
+
+The Nokia N9 has a TI WL1271 Wi-Fi chip on MMC3, used as SDIO. MMC3's
+pads are mode 3 of mcspi1_cs1/cs2 and of the eMMC's dat4-7, which the
+4-bit eMMC does not use. The chip is powered through VWLAN (GPIO 35),
+interrupts on GPIO 42 and runs from a 38.4 MHz reference clock, as in
+Nokia's board file (board-rm696-peripherals.c). The N950 has the same
+chip on SPI instead, so the node goes into the N9's file only.
+
+Give VWLAN a 1.8 V voltage, which the MMC host needs to work out the
+card's voltage window, and a 70 ms startup delay, as other wl12xx
+boards use.
+
+The node is based on the one in zsavajji's rm696 port.
+---
+ arch/arm/boot/dts/ti/omap/omap3-n9.dts | 39 ++++++++++++++++++++++++++
+ 1 file changed, 39 insertions(+)
+
+diff --git a/arch/arm/boot/dts/ti/omap/omap3-n9.dts b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+index 099ef74a55d..8d92c89cea9 100644
+--- a/arch/arm/boot/dts/ti/omap/omap3-n9.dts
++++ b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+@@ -79,6 +79,18 @@ OMAP3_CORE1_IOPAD(0x20ca, PIN_INPUT | MUX_MODE4) /* gpio 62 - te */
+ 			OMAP3_CORE1_IOPAD(0x20fe, PIN_OUTPUT | MUX_MODE4) /* gpio 87 - reset */
+ 		>;
+ 	};
++
++	/* MMC3 for the WL1271: mode 3 of mcspi1_cs1/cs2 and of the eMMC's unused dat4-7 */
++	mmc3_pins: mmc3-pins {
++		pinctrl-single,pins = <
++			OMAP3_CORE1_IOPAD(0x21d2, PIN_INPUT_PULLUP | MUX_MODE3) /* sdmmc3_clk */
++			OMAP3_CORE1_IOPAD(0x21d0, PIN_INPUT_PULLUP | MUX_MODE3) /* sdmmc3_cmd */
++			OMAP3_CORE1_IOPAD(0x2164, PIN_INPUT_PULLUP | MUX_MODE3) /* sdmmc3_dat0 */
++			OMAP3_CORE1_IOPAD(0x2166, PIN_INPUT_PULLUP | MUX_MODE3) /* sdmmc3_dat1 */
++			OMAP3_CORE1_IOPAD(0x2168, PIN_INPUT_PULLUP | MUX_MODE3) /* sdmmc3_dat2 */
++			OMAP3_CORE1_IOPAD(0x216a, PIN_INPUT_PULLUP | MUX_MODE3) /* sdmmc3_dat3 */
++		>;
++	};
+ };
+ 
+ &i2c2 {
+@@ -234,3 +246,30 @@ lcd0_in: endpoint {
+ 		};
+ 	};
+ };
++
++/* The WL1271 Wi-Fi on SDIO; the N950 has it on SPI instead */
++&mmc3 {
++	status = "okay";
++	pinctrl-names = "default";
++	pinctrl-0 = <&mmc3_pins &wlan_pins>;
++	vmmc-supply = <&vwlan_fixed>;
++	bus-width = <4>;
++	non-removable;
++	cap-power-off-card;
++	#address-cells = <1>;
++	#size-cells = <0>;
++
++	wlan: wifi@2 {
++		compatible = "ti,wl1271";
++		reg = <2>;
++		interrupts-extended = <&gpio2 10 IRQ_TYPE_LEVEL_HIGH>;	/* gpio 42 */
++		ref-clock-frequency = <38400000>;
++	};
++};
++
++/* The MMC host takes the card's voltage window from VWLAN */
++&vwlan_fixed {
++	regulator-min-microvolt = <1800000>;
++	regulator-max-microvolt = <1800000>;
++	startup-delay-us = <70000>;
++};
