@@ -1,6 +1,6 @@
 #!/bin/sh
 # One short Wi-Fi session on Debian (kernel v30+, WL1271 on mmc2 = DT mmc3, mainline wlcore).
-# Usage: scripts/wifi-test.sh [--keep] [probe|connect|stress|idle|all]   (default all)
+# Usage: scripts/wifi-test.sh [--keep] [probe|connect|stress|idle|all|rxdiag|authdbg]   (default all)
 #        scripts/wifi-test.sh --summary DIR      (off the phone: redo summary.txt from DIR/results.txt)
 #   Boot the Debian image first (build/reference/wait-nolo.sh build/zImage-n9-v30) and wait for SSH.
 #   A single stage leaves the phone running and appends to $OUT (default: a new build/hw/wifi-<time>/;
@@ -8,8 +8,10 @@
 #
 # The Wi-Fi password never reaches the host. The NFS root is on the host's disk, so the network
 # config lives in the phone's RAM: the owner creates /run/n9-wifi.conf over their own SSH (prompted
-# below). This script never reads, prints or copies that file, nor anything under
+# below). This script never reads, prints or copies that file to the host, nor anything under
 # /etc/wpa_supplicant/, and keeps scan results and the SSID out of the logs (counts, lengths only).
+# rxdiag derives variants of it on the phone only (/run/n9-wifi-<variant>.conf, one HT override line
+# added, mode 600) and deletes them at its end.
 #
 # Stages, each appending to $OUT/notes.txt and KEY=value lines to $OUT/results.txt:
 #   probe    boot messages; reload with wlcore debug_level PROBE|BOOT (chip id, PG version, fuse MAC);
@@ -23,6 +25,14 @@
 #            unloaded, fb0 blanked. With USB connected the gauge reads net charge current, so the
 #            owner is asked whether to put the bq24153 in high-impedance mode for the measurement
 #            (restored afterwards).
+# Diagnostics (single stages after connect, same OUT; not part of "all"):
+#   rxdiag   the slow download: per variant, the firmware's fw_stats before and after a 10 s
+#            iperf3 -R (download Mbit/s, sender retransmits), then 30 pings at 0.2 s. Variants: base,
+#            coexoff (bt_coex_state 0), btblock (Bluetooth rfkill-blocked), then reconnected with
+#            nostbc (rx_stbc=0), noampdu (ampdu_factor=0: still aggregates, smaller), noht
+#            (disable_ht=1: no A-MPDU, STBC or greenfield), base2 (the original config again).
+#   authdbg  the first-auth no-ack: reload with wlcore debug_level EVENT|TX|MAC80211|CMD, link up,
+#            wpa_supplicant, log until associated (90 s), debug off, DHCP. AP MAC redacted.
 # Everything lands in build/hw/wifi-<time>/. Last step: grep -rl 'psk=' $OUT must print nothing.
 # shellcheck disable=SC2016  # single-quoted commands are meant to expand on the phone
 set -eu
@@ -77,6 +87,9 @@ else:
     line("idle current", "info",
          f"associated {a} mA, Wi-Fi off {o} mA, charger high-impedance: {r.get('idle_hz', '?')}"
          " (reference port ~120 mA with wlcore, stock ~10 mA)")
+for k, v in r.items():
+    if k.startswith(("rxdiag_", "authdbg_")):
+        line(k, "info", v)
 check("no psk in the logs", "psk_leak", lambda v: v == "none")
 EOF
 }
@@ -87,7 +100,7 @@ case "${1:-}" in
 --keep) KEEP=1; shift ;;
 esac
 STAGE=${1:-all}
-case $STAGE in probe|connect|stress|idle|all) ;; *) sed -n 3,7p "$0" >&2; exit 1 ;; esac
+case $STAGE in probe|connect|stress|idle|all|rxdiag|authdbg) ;; *) sed -n 3,7p "$0" >&2; exit 1 ;; esac
 
 SSH="ssh -n -o UserKnownHostsFile=build/reference/known_hosts_debian -o HostKeyAlias=n9-debian -o ConnectTimeout=5 root@192.168.2.15"
 ph() { $SSH "$@"; }
@@ -114,11 +127,12 @@ trap cleanup EXIT INT TERM
 
 irq() { ph 'grep -i -e wl12 -e wlcore -e wl1271 /proc/interrupts' | awk '{print $2}' | head -1; }
 
-# wpa_supplicant on wlan0 from the owner's /run/n9-wifi.conf (never read here).
+# wpa_supplicant on wlan0 from the owner's /run/n9-wifi.conf or a variant $1 (never read here).
 wpa_start() {
-    ph 'test -s /run/n9-wifi.conf || exit 1
-        [ -f /run/n9-wpa.pid ] && kill "$(cat /run/n9-wpa.pid)" 2>/dev/null; sleep 1
-        wpa_supplicant -B -i wlan0 -c /run/n9-wifi.conf -P /run/n9-wpa.pid >/dev/null'
+    c=${1:-/run/n9-wifi.conf}
+    ph "test -s $c || exit 1
+        [ -f /run/n9-wpa.pid ] && kill \"\$(cat /run/n9-wpa.pid)\" 2>/dev/null; sleep 1
+        wpa_supplicant -B -i wlan0 -c $c -P /run/n9-wpa.pid >/dev/null"
 }
 # Wait up to $1 s for association; prints the seconds taken or "timeout".
 wait_assoc() {
@@ -199,6 +213,7 @@ net = ipaddress.ip_network(sys.argv[1] + "/" + sys.argv[2], strict=False)
 for a in sys.argv[3:]:
     if ipaddress.ip_address(a.split("/")[0]) in net:
         print(a.split("/")[0]); break' "$1" "$2" $(ip -4 -o addr show | awk '{print $4}'))
+    echo "$host" >"$OUT/host-ip"
     if [ -z "$host" ]; then
         res iperf_up "skipped (host not on the Wi-Fi subnet)"; res iperf_down skipped
         return
@@ -276,11 +291,116 @@ afterwards? [y/N]"
     if [ -n "$HZ" ]; then ph "echo 0 >$HZ"; HZ=""; log "charger high-impedance off"; fi
 }
 
+# --- rxdiag: where are downlink frames lost? ---
+FWS=/sys/kernel/debug/ieee80211/phy*/wlcore/wl12xx/fw_stats
+fwstats() { ph "d=\$(ls -d $FWS | tail -1); cd \$d && grep -r . ." >"$OUT/fwstats-$1.txt" 2>&1 || true; }
+# Selected counters' change between two fwstats files (raw values stay in the files).
+fwdelta() {
+    python3 -I - "$OUT/fwstats-$1.txt" "$OUT/fwstats-$2.txt" <<'EOF'
+import sys
+def load(p):
+    d = {}
+    for l in open(p, errors="replace"):
+        k, sep, v = l.strip().partition(":")
+        if sep:
+            try:
+                d[k.removeprefix("./")] = int(v, 0)
+            except ValueError:
+                pass
+    return d
+a, b = load(sys.argv[1]), load(sys.argv[2])
+keys = ("rx_out_of_mem", "rx_hdr_overflow", "rx_hw_stuck", "rx_dropped", "rx_fcs_err",
+        "rx_path_reset", "rx_reset_counter", "isr_rx_mem_overflow", "isr_rx_headers", "isr_irqs",
+        "aes_decrypt_fail", "aes_decrypt_packets", "wep_decrypt_fail", "event_rx_mismatch",
+        "event_rx_mem_empty", "event_rx_pool", "event_oom_late", "event_calibration",
+        "dma_rx_errors", "pwr_ps_enter", "pwr_elp_enter", "mic_calc_failure")
+print(" ".join(f"{k}={b[k] - a.get(k, 0):+d}" for k in keys if k in b) or "no fw_stats")
+EOF
+}
+# One download measurement for variant $1.
+rxrun() {
+    ip=$(cat "$OUT/phone-ip"); host=$(cat "$OUT/host-ip"); gw=$(cat "$OUT/gateway")
+    fwstats "$1-before"
+    timeout 30 iperf3 -s -1 -B "$host" >"$OUT/rxdiag-$1-server.txt" 2>&1 &
+    sleep 1
+    ph "iperf3 -c $host -B $ip -t 10 -R" >"$OUT/rxdiag-$1-iperf.txt" 2>&1 || true
+    wait || true
+    fwstats "$1-after"
+    ph "ping -c 30 -i 0.2 -I wlan0 $gw" >"$OUT/rxdiag-$1-ping.txt" 2>&1 || true
+    ph 'iw dev wlan0 station dump; ip -s link show wlan0' >"$OUT/rxdiag-$1-sta.txt" 2>&1 || true
+    res "rxdiag_${1}_down" "$(awk '/receiver/ { print $(NF-2), $(NF-1) }' "$OUT/rxdiag-$1-iperf.txt" | tail -1)"
+    res "rxdiag_${1}_retr" "$(awk '/sender/ { print $(NF-1) }' "$OUT/rxdiag-$1-server.txt" | tail -1)"
+    res "rxdiag_${1}_ping" "$(lost "$OUT/rxdiag-$1-ping.txt")"
+    res "rxdiag_${1}_rxrate" "$(sed -n 's/^[[:space:]]*rx bitrate:[[:space:]]*//p' "$OUT/rxdiag-$1-sta.txt" | head -1)"
+    res "rxdiag_${1}_fw" "$(fwdelta "$1-before" "$1-after")"
+}
+# Reconnect with config $2 for variant $1; 90 s covers wpa_supplicant's retry backoff.
+reconnect() {
+    wpa_start "$2" || { res "rxdiag_$1" "wpa_supplicant failed"; return 1; }
+    t=$(wait_assoc 90)
+    log "rxdiag $1: association $t s"
+    [ "$t" = timeout ] && { res "rxdiag_$1" "no association in 90 s"; return 1; }
+    lease=$(dhcp)
+    [ "$lease" = none ] && { res "rxdiag_$1" "no DHCP lease"; return 1; }
+    set -- $lease
+    echo "$1" >"$OUT/phone-ip"
+}
+BTSOFT='for r in /sys/class/rfkill/rfkill*; do [ "$(cat $r/type)" = bluetooth ] && echo X >$r/soft; done; true'
+COEX='$(ls /sys/bus/platform/devices/wl12xx*/bt_coex_state | head -1)'
+stage_rxdiag() {
+    for f in phone-ip host-ip gateway; do
+        [ -s "$OUT/$f" ] || { log "rxdiag needs connect with the host on the hotspot (no $OUT/$f)"; exit 1; }
+    done
+    ph 'iw dev wlan0 link' | grep -q '^Connected' || { log "rxdiag: wlan0 not associated"; exit 1; }
+    ph 'for v in "rx_stbc=0 nostbc" "ampdu_factor=0 noampdu" "disable_ht=1 noht"; do set -- $v
+            (umask 077; sed "/^}/i $1" /run/n9-wifi.conf >/run/n9-wifi-$2.conf); done'
+    ph "head -1 $COEX; systemctl is-active bluetooth; ls /sys/class/bluetooth
+        for r in /sys/class/rfkill/rfkill*; do echo \"\$r \$(cat \$r/type) soft=\$(cat \$r/soft)\"; done
+        head -1 /sys/kernel/debug/mmc2/ios" >"$OUT/rxdiag-state.txt" 2>&1 || true
+    log "rxdiag state: $(tr '\n' ' ' <"$OUT/rxdiag-state.txt")"
+    log "rxdiag: base"; rxrun base
+    log "rxdiag: coexoff"; ph "echo 0 >$COEX"; sleep 1; rxrun coexoff; ph "echo 1 >$COEX"
+    log "rxdiag: btblock"; ph "$(echo "$BTSOFT" | sed 's/X/1/')"; sleep 2; rxrun btblock
+    ph "$(echo "$BTSOFT" | sed 's/X/0/')"
+    for v in nostbc noampdu noht; do
+        log "rxdiag: $v"
+        reconnect "$v" "/run/n9-wifi-$v.conf" && rxrun "$v"
+    done
+    log "rxdiag: base2"
+    reconnect base2 /run/n9-wifi.conf && rxrun base2
+    ph 'rm -f /run/n9-wifi-nostbc.conf /run/n9-wifi-noampdu.conf /run/n9-wifi-noht.conf'
+}
+
+# --- authdbg: timing of join, ROC and the first auth frames after a firmware boot ---
+stage_authdbg() {
+    ph 'test -s /run/n9-wifi.conf' || { log "authdbg needs /run/n9-wifi.conf (connect stage)"; exit 1; }
+    log "authdbg: reload with debug_level EVENT|TX|MAC80211|CMD"
+    ph '[ -f /run/n9-wpa.pid ] && kill "$(cat /run/n9-wpa.pid)" 2>/dev/null; sleep 1
+        ip link set wlan0 down 2>/dev/null; modprobe -r wl12xx wlcore_sdio; sleep 1; dmesg -C
+        modprobe wlcore debug_level=0x1860 dyndbg=+p; modprobe wl12xx dyndbg=+p; modprobe wlcore_sdio
+        i=0; while [ $i -lt 10 ] && ! [ -e /sys/class/net/wlan0 ]; do sleep 1; i=$((i+1)); done
+        ip link set wlan0 up'
+    wpa_start || { log "wpa_supplicant failed"; exit 1; }
+    t=$(wait_assoc 90)
+    log "authdbg: association $t s"
+    sleep 2
+    ph 'echo 0 >/sys/module/wlcore/parameters/debug_level; dmesg' >"$OUT/dmesg-authdbg.txt" 2>&1 || true
+    ap=$(ph 'iw dev wlan0 link' | sed -n 's/^Connected to \([0-9a-f:]*\).*/\1/p')
+    [ -n "$ap" ] && sed -i "s/$ap/<AP>/gI" "$OUT/dmesg-authdbg.txt"
+    grep -i -e 'send auth' -e 'authenticat' -e 'cmd roc' -e 'cmd croc' -e 'REMAIN_ON_CHANNEL' -e 'role start' \
+        -e 'changed_bssid' "$OUT/dmesg-authdbg.txt" | head -40 | tee -a "$OUT/notes.txt" || true
+    res authdbg_assoc "$t"
+    res authdbg_timeouts "$(grep -c 'authentication with .* timed out' "$OUT/dmesg-authdbg.txt" || true)"
+    if [ "$t" != timeout ]; then res authdbg_lease "$(dhcp)"; fi
+}
+
 case $STAGE in
 probe) stage_probe ;;
 connect) stage_connect ;;
 stress) stage_stress ;;
 idle) stage_idle ;;
+rxdiag) stage_rxdiag ;;
+authdbg) stage_authdbg ;;
 all) stage_probe; stage_connect; stage_stress; stage_idle ;;
 esac
 
