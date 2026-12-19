@@ -43,7 +43,13 @@ done
 echo "== runtime PM: devices that are active"
 for s in $(find /sys/devices/platform -path '*/power/runtime_status'); do
     [ "$(cat $s)" = active ] && echo "${s%/power/runtime_status}"; done | sed 's,/sys/devices/platform/,,' | tail -n 60
-echo "== idle"; freq; snap before; sleep 20; snap after; freq
+# The voltage controller's own VDD1 levels (PRM_VC_CMD_VAL_0: on, on-LP, retention, off; 12.5 mV steps
+# from 600 mV) and the TWL's VDD1_VSEL (0xb9, what cpufreq wrote): "on" must not be below the latter.
+vc() { echo "VC CMD_VAL_0 $(busybox devmem 0x4830722c 32) VOLTCTRL $(busybox devmem 0x48307260 32) TWL $(grep '^b9: ' $D/regmap/0-004b/registers)"; }
+echo "== idle"; vc; snap before
+# Builtins only between the sleeps: any command run here would raise the clock it reads.
+l=; i=0; while [ $i -lt 20 ]; do sleep 1; read -r f <$C/cpufreq/scaling_cur_freq; l="$l $f"; i=$((i + 1)); done
+snap after; echo "clock while idle:$l"; vc
 echo "== load"
 timeout 15 sh -c 'while :; do :; done' &
 for i in $(seq 14); do sleep 1; freq; done; wait
