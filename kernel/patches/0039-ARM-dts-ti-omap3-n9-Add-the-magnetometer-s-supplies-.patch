@@ -1,0 +1,38 @@
+From 135f85e3ee80995c3f0d88e69f2cbed526d7e1a6 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Sat, 19 Dec 2026 23:03:40 +0100
+Subject: [PATCH 39/40] ARM: dts: ti: omap3-n9: Add the magnetometer's supplies
+ and mount matrix
+
+The AK8975 on the Nokia N9 is powered from VAUX1 (2.8 V, VDD) and VIO
+(1.8 V, VID). Nothing kept VAUX1 on for it so far: the driver used dummy
+regulators.
+
+Describe the mounting as well. Nokia's board file
+(board-rm696-peripherals.c) maps the chip's Z, -X and -Y to the phone's
+X, Y and Z.
+
+Tested on the Nokia N9: held with each of its sides up in turn in
+Central Europe, where the field points steeply down, the axes have the
+signs of the IIO mount matrix convention. Reads also work with VAUX1
+switched off in between.
+---
+ arch/arm/boot/dts/ti/omap/omap3-n9.dts | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/arch/arm/boot/dts/ti/omap/omap3-n9.dts b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+index 8d92c89cea9..f0fcc8857da 100644
+--- a/arch/arm/boot/dts/ti/omap/omap3-n9.dts
++++ b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+@@ -157,6 +157,11 @@ &i2c3 {
+ 	ak8975@f {
+ 		compatible = "asahi-kasei,ak8975";
+ 		reg = <0x0f>;
++		vdd-supply = <&vaux1>;
++		vid-supply = <&vio>;
++		mount-matrix = "0", "0", "1",
++			       "-1", "0", "0",
++			       "0", "-1", "0";
+ 	};
+ };
+ 

@@ -1,7 +1,7 @@
 From ee2517adc15947c34bae1539a9150fc0b0150e4b Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Sat, 19 Dec 2026 11:54:24 +0100
-Subject: [PATCH 34/39] ARM: dts: ti: omap3-n9: Add the touchscreen
+Subject: [PATCH 34/40] ARM: dts: ti: omap3-n9: Add the touchscreen
 
 The Nokia N9 has an Atmel maXTouch touchscreen controller on I2C2 at
 address 0x4b. Its interrupt line is GPIO 61 and its reset line GPIO 81;

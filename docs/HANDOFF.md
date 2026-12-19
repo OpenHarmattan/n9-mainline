@@ -1,6 +1,8 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-19 ~23:05 CET (**Keys pass on v32 (first boot of `zImage-n9-v32`), no kernel work
+Last updated: 2026-12-19 ~23:20 CET (**Magnetometer passes on kernel v33** = v32 + DT patch 0039 (supplies, mount
+matrix; LOCAL now 0040), `build/hw/mag-20261219-230733/`, branch `n9-magnetometer`. Phone powered off.
+Next: cpufreq/cpuidle (Next steps 0).** Earlier, ~23:05 CET (**Keys pass on v32 (first boot of `zImage-n9-v32`), no kernel work
 needed** (`build/hw/keys-20261219-225541/`, branch `n9-keys`, merged into `main`). Phone powered off with its own power key.
 Next: the magnetometer (Next steps 0).** Earlier, ~16:40 CET (**Wi-Fi session 5 (`build/hw/wifi-20261219-162521/`): the
 first-auth no-ack is FIXED, Wi-Fi passes everything. Kernel v32** = v31 + patch 0038 (throwaway device
@@ -1180,26 +1182,24 @@ fix the vblank wait, and blank + poweroff.
 
 ### Next steps
 
-0. **NEXT: magnetometer (AK8975, i2c3 0x0f = `2-000f`). Start here; phone is off.** Looked up off the phone
-   on 2026-12-19, no readings taken yet:
-   - The driver (`ak8975.ko`, `CONFIG_AK8975=m`, not pinned in `n9.config`) runs its probe on v32 and logs
-     no error (`build/hw/keys-20261219-225541/dmesg-end.txt`), so the chip probably answers. Not checked:
-     that the IIO device exists or gives sane values.
-   - Mainline's `omap3-n9.dts` node `ak8975@f` has only `compatible` and `reg`: the driver logs "supply vdd /
-     vid not found, using dummy regulator" and "mounting matrix not found: using identity". So nothing on
-     its behalf keeps the sensor powered.
-   - The reference port (`external/linux_mainline_rm696`, `omap3-n9-nokia.dtsi`, `magnetometer@f`) has
-     AVdd = `vaux1` (2.8 V), DVdd = `vio`; mainline's names are `vdd-supply` / `vid-supply`. Its axis mapping
-     (`drivers/misc/nokia-ak8975.c`, from Nokia's board-rm696-peripherals.c): x = chip Z, y = -chip X,
-     z = -chip Y. Candidate `mount-matrix` rows: (0,0,1), (-1,0,0), (0,-1,0); check its sign convention
-     against the IIO mount-matrix binding and on the phone, do not trust it as is.
-   - No data-ready GPIO in either tree; the driver then polls.
-   Plan: patch `ARM: dts: ti: omap3-n9: ...` with the supplies and mount matrix (takes number 0039, LOCAL
-   becomes 0040), pin `CONFIG_AK8975=m`, kernel v33; a short `scripts/mag-test.sh` (raw + scale per axis,
-   noise at rest, field strength: ~50 uT expected in total); one session where the owner turns the phone
-   through its axes, away from magnets and metal.
-   Cheap extras for the same session: Wi-Fi during A2DP, idle current at 20 dBm (1a, "Not measured").
-   After that: cpufreq/cpuidle (largest, riskiest, matters most for battery life).
+0. **NEXT: cpufreq/cpuidle** (largest, riskiest, matters most for battery life). Not started; the phone is
+   off. Begin off the phone: what v33 already enables, and what the reference port does.
+   Still open from before, when the hotspot or the speaker is out anyway: Wi-Fi during A2DP, idle current at
+   20 dBm (1a, "Not measured").
+0b. **Magnetometer: done (2026-12-19, v33, branch `n9-magnetometer`).** AK8975, i2c3 0x0f = `2-000f`, IIO device
+   named `2-000f`. Patch 0039 adds `vdd-supply` = `vaux1`, `vid-supply` = `vio` and Nokia's mount matrix;
+   `CONFIG_AK8975=m` pinned. Modules are unchanged from v32. The ak8975 schema check is clean for the node.
+   `scripts/mag-test.sh start` / `stop DIR` (`build/hw/mag-20261219-230733/`):
+   - 25 samples/s over sysfs, 0 bad of 3805, noise ~1 uT per axis, ~0.35 uT per count; polled (no DRDY GPIO);
+   - signs: +z, -z, +y, -y and right edge up (+x) all read as the IIO convention wants, so the matrix is right
+     as it is. Left edge up was only held tilted (x +35 but y +40 uT), so it did not count by itself; x is
+     also fixed by y and z, the matrix being a proper rotation;
+   - field 53 uT by sphere fit (~50 expected), but the fit is rough: residual 10 uT, and screen down read
+     76 uT. Probably something magnetic nearby; not checked;
+   - **hard-iron offset ~150 uT** (x 118, y 6, z 90 in the phone's frame), about three times the Earth's field:
+     a compass needs calibration in userspace. Whether Harmattan saw the same offset was not checked;
+   - power: the chip suspends between reads. With the touchscreen unbound, VAUX1 really turns off and 50/50
+     reads from cold match the powered ones, so the driver's 500 us wait is enough (Nokia's waited 50 ms).
 0a. **Keys: done (2026-12-19, v32, branch `n9-keys`).** Mainline's DT and drivers work as they are; both
    options are now pinned in `kernel/n9.config` (no rebuild: the config already had them).
    `scripts/keys-test.sh start` / `stop DIR` logs both devices with the power key inhibited. Results:
@@ -1789,6 +1789,8 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 ### Phone
 
+- 2026-12-19 ~23:06-23:15 (host time): magnetometer session on v33 (`build/hw/mag-20261219-230733/`), no
+  catcher armed. Ended with `systemctl poweroff` (off the network in ~9 s).
 - 2026-12-19 ~22:54-23:00 (host time): keys session on v32 (`build/hw/keys-20261219-225541/`), no catcher
   armed. Ended with a press of the power key; off USB and the network.
 - 2026-12-19 ~13:42-14:08 (host time): Wi-Fi session 3 on v30 (`build/hw/wifi-20261219-134323/`), ended
@@ -1948,7 +1950,7 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
    - Wi-Fi: wlcore SDIO on DT `&mmc3` (Harmattan's `mmc1`) with linux-firmware wl127x-fw-5
      + this phone's NVS from CAL (done 2026-12-19, v32, Next steps 1a);
    - ~~Bluetooth: hci_nokia~~ (Stages 1-2 done, v26; Stage 3 power with suspend);
-   - magnetometer (next, Next steps 0); cpufreq/cpuidle;
+   - ~~magnetometer~~ (done, v33, Next steps 0b); cpufreq/cpuidle (next, Next steps 0);
    - start sending patches upstream.
 2. **Phase 3:**
    - audio (twl4030 codec, tlv320dac33, tpa6130a2; sound card in DT);

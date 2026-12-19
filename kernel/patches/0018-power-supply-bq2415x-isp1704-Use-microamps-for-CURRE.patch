@@ -1,7 +1,7 @@
 From bb40d185eac9de59259ed1fa99ca7ede54a83204 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 20:55:04 +0100
-Subject: [PATCH 18/39] power: supply: bq2415x, isp1704: Use microamps for
+Subject: [PATCH 18/40] power: supply: bq2415x, isp1704: Use microamps for
  CURRENT_MAX
 
 The power supply ABI gives POWER_SUPPLY_PROP_CURRENT_MAX in uA, but
