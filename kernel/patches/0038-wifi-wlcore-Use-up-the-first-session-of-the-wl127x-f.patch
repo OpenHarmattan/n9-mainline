@@ -1,0 +1,102 @@
+From f139d9d3760b6479af6a4d8bd0c61f3f5ec1b9e3 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Sat, 19 Dec 2026 16:31:31 +0100
+Subject: [PATCH 38/39] wifi: wlcore: Use up the first session of the wl127x
+ firmware
+
+On the Nokia N9 (WL1271 PG 3.1, firmware 6.3.10.0.142) the first
+authentication after every firmware boot fails: the firmware sends each
+of the three frames ten times and reports that no ack came back. The
+second attempt works at once, but wpa_supplicant may wait a minute
+before it makes one.
+
+What matters is that a role was started and stopped before. With a
+station or a device role started and stopped right before the first
+join, four of four first authentications were acked; without, none of
+five, also not with a one second wait after the role start, or with
+the session id starting at 2. The TX power, Bluetooth coexistence and
+scanning first make no difference either.
+
+Nokia's driver for this phone never ran into this, as it always joined
+a dummy BSSID before the real one.
+
+Start and stop a device role before the first join after each firmware
+boot. Do so only for the wl127x PG20 chip id, the only one tested.
+---
+ drivers/net/wireless/ti/wl12xx/main.c   |  3 ++-
+ drivers/net/wireless/ti/wlcore/main.c   | 26 +++++++++++++++++++++++++
+ drivers/net/wireless/ti/wlcore/wlcore.h |  3 +++
+ 3 files changed, 31 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/ti/wl12xx/main.c b/drivers/net/wireless/ti/wl12xx/main.c
+index 92086494819..22ec111515e 100644
+--- a/drivers/net/wireless/ti/wl12xx/main.c
++++ b/drivers/net/wireless/ti/wl12xx/main.c
+@@ -657,7 +657,8 @@ static int wl12xx_identify_chip(struct wl1271 *wl)
+ 		wl->quirks |= WLCORE_QUIRK_LEGACY_NVS |
+ 			      WLCORE_QUIRK_DUAL_PROBE_TMPL |
+ 			      WLCORE_QUIRK_TKIP_HEADER_SPACE |
+-			      WLCORE_QUIRK_AP_ZERO_SESSION_ID;
++			      WLCORE_QUIRK_AP_ZERO_SESSION_ID |
++			      WLCORE_QUIRK_THROWAWAY_FIRST_ROLE;
+ 		wl->plt_fw_name = WL127X_PLT_FW_NAME;
+ 		wl->sr_fw_name = WL127X_FW_NAME_SINGLE;
+ 		wl->mr_fw_name = WL127X_FW_NAME_MULTI;
+diff --git a/drivers/net/wireless/ti/wlcore/main.c b/drivers/net/wireless/ti/wlcore/main.c
+index 974d02c18e2..df469964253 100644
+--- a/drivers/net/wireless/ti/wlcore/main.c
++++ b/drivers/net/wireless/ti/wlcore/main.c
+@@ -4289,6 +4289,28 @@ static void wl1271_bss_info_changed_ap(struct wl1271 *wl,
+ 	return;
+ }
+ 
++/*
++ * Some firmwares hear no acks in the first session after they boot, whichever
++ * role it belongs to. Use that session up with a short-lived device role.
++ */
++static int wlcore_throwaway_first_role(struct wl1271 *wl,
++				       struct wl12xx_vif *wlvif)
++{
++	int ret;
++
++	/* the session ids are cleared when the firmware goes down */
++	if (!(wl->quirks & WLCORE_QUIRK_THROWAWAY_FIRST_ROLE) ||
++	    wlvif->bss_type != BSS_TYPE_STA_BSS ||
++	    memchr_inv(wl->session_ids, 0, sizeof(wl->session_ids)))
++		return 0;
++
++	ret = wl12xx_start_dev(wl, wlvif, wlvif->band, wlvif->channel);
++	if (ret < 0)
++		return ret;
++
++	return wl12xx_stop_dev(wl, wlvif);
++}
++
+ static int wlcore_set_bssid(struct wl1271 *wl, struct wl12xx_vif *wlvif,
+ 			    struct ieee80211_vif *vif, u32 sta_rate_set)
+ {
+@@ -4302,6 +4324,10 @@ static int wlcore_set_bssid(struct wl1271 *wl, struct wl12xx_vif *wlvif,
+ 	     bss_conf->beacon_int,
+ 	     bss_conf->basic_rates, sta_rate_set);
+ 
++	ret = wlcore_throwaway_first_role(wl, wlvif);
++	if (ret < 0)
++		return ret;
++
+ 	wlvif->beacon_int = bss_conf->beacon_int;
+ 	rates = bss_conf->basic_rates;
+ 	wlvif->basic_rate_set =
+diff --git a/drivers/net/wireless/ti/wlcore/wlcore.h b/drivers/net/wireless/ti/wlcore/wlcore.h
+index 1f8511bf9bb..e4c4c1875dd 100644
+--- a/drivers/net/wireless/ti/wlcore/wlcore.h
++++ b/drivers/net/wireless/ti/wlcore/wlcore.h
+@@ -577,6 +577,9 @@ wlcore_set_min_fw_ver(struct wl1271 *wl, unsigned int chip,
+ /* The FW only support a zero session id for AP */
+ #define WLCORE_QUIRK_AP_ZERO_SESSION_ID		BIT(12)
+ 
++/* The FW gets no acks in the first session after it boots */
++#define WLCORE_QUIRK_THROWAWAY_FIRST_ROLE	BIT(13)
++
+ /* TODO: move all these common registers and values elsewhere */
+ #define HW_ACCESS_ELP_CTRL_REG		0x1FFFC
+ 
