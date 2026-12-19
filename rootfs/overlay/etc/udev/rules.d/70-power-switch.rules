@@ -1,0 +1,9 @@
+# Replaces systemd's 70-power-switch.rules (same name, so this copy wins), minus Bluetooth.
+# A Bluetooth keyboard, clicker or speaker (AVRCP) can send KEY_POWER and logind would power
+# the phone off (seen 2026-12-18 and 2026-12-19). The tag must never be added: a later
+# TAG-="power-switch" changes udev's database, but the event logind gets still has the tag.
+ACTION=="remove", GOTO="power_switch_end"
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_BUS}=="bluetooth", GOTO="power_switch_end"
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_SWITCH}=="1", TAG+="power-switch"
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_KEY}=="1", TAG+="power-switch"
+LABEL="power_switch_end"
