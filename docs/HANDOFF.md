@@ -1194,6 +1194,17 @@ fix the vblank wait, and blank + poweroff.
    Session: `build/reference/wait-nolo.sh build/zImage-n9-v35-rescue`; `scripts/core-ret.sh start`; owner unplugs the
    cable for ~70 s, replugs; `scripts/core-ret.sh fetch`. Rescue on purpose: no NFS root to lose, and a memory error can
    do no harm. Then a normal Debian boot of `zImage-n9-v35` with `scripts/pm-stress.sh`.
+   **Resume here (stopped 2026-12-20, owner continues the next day):** nothing is running, no waiter armed, phone not
+   touched this session. Ask the owner whether the phone is at hand, then do the session above. `scripts/core-ret.sh`
+   has only been syntax-checked, never run on the phone. Read the log like this:
+   - `core_pwrdm` / `per_pwrdm` RET counts rising between "idle before" and "idle after" = it works; then look at the
+     checksums (`wrong 0` expected) and the battery current;
+   - C5 usage rising but CORE RET still 0: check `WD_SYSCONFIG` (idle mode bits 4:3 must be 0), the FCLKEN lines (must be
+     0 while idle; the snapshot itself may wake I2C2 through the gauge read) and the "active:" list (musb still on
+     without a cable?). If all are clean, the locked DPLL3 (`AUTOIDLE_PLL` bits 2:0 = 0) is the suspect;
+   - C5 usage not rising: cpuidle isn't choosing it (wake-ups or a latency limit), a different problem.
+   If it passes: add "Tested on" to 0041-0044, copy the udev rule to `/srv/n9-rootfs`, Debian boot + `pm-stress.sh`,
+   then merge the branch.
    - **Likely main blocker: the running OMAP watchdog.** hwmod kept it in no-idle, and then CORE never idles although
      every status bit looks idle (found by the reference, NOTES.md "CORE retention found: the watchdog"). 0041: ti-sysc,
      force idle only. Check on the first boot that both watchdogs are still fed and the phone stays up > 60 s.
