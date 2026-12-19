@@ -386,6 +386,8 @@ stage_authdbg() {
     sleep 2
     ph 'echo 0 >/sys/module/wlcore/parameters/debug_level; dmesg' >"$OUT/dmesg-authdbg.txt" 2>&1 || true
     ap=$(ph 'iw dev wlan0 link' | sed -n 's/^Connected to \([0-9a-f:]*\).*/\1/p')
+    # not associated (auth timed out): take the AP from the kernel log instead
+    [ -n "$ap" ] || ap=$(sed -n 's/.*authenticate with \([0-9a-f:]*\).*/\1/p' "$OUT/dmesg-authdbg.txt" | head -1)
     [ -n "$ap" ] && sed -i "s/$ap/<AP>/gI" "$OUT/dmesg-authdbg.txt"
     grep -i -e 'send auth' -e 'authenticat' -e 'cmd roc' -e 'cmd croc' -e 'REMAIN_ON_CHANNEL' -e 'role start' \
         -e 'changed_bssid' "$OUT/dmesg-authdbg.txt" | head -40 | tee -a "$OUT/notes.txt" || true
