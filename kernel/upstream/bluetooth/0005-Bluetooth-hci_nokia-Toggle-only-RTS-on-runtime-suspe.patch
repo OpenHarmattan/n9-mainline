@@ -1,4 +1,4 @@
-From 99f4e43eef3dfc63fd2a51d8eeafbf01069a17fa Mon Sep 17 00:00:00 2001
+From 2fc4958a173f21216358a1488d5eeee4dbe8ead5 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 23:00:34 +0100
 Subject: [PATCH 05/10] Bluetooth: hci_nokia: Toggle only RTS on runtime

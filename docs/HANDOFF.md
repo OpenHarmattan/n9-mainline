@@ -1,6 +1,6 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-19 ~12:30 (**Whole-branch review done; its fixes are kernel v27, not booted**: the recovery flag can no longer stay set (device not up / user channel), a stale RX frame is dropped before the recovery setup, `ti1273.bin` fallback when a version-specific file is missing, no silence check with a user channel; upstream series regenerated. Next: one short hardware check of v27-dbg (Next steps 1). Earlier, ~11:15: **Bluetooth Stage 2 done (off the phone)**: Task 5 ruled (every "seen" row has a tested patch), Task 6: SCO can go over HCI (TI 0xFE10; the N9 firmware never sends it), the upstream series is in `kernel/upstream/bluetooth/` (cover + 10) and `kernel/upstream/serial/` (1), checkpatch only Signed-off-by, `git am` clean on v7.4-rc7, **nothing sent**; 0032's message reworded (no code change). Next: the whole-branch review, then merge, then Wi-Fi (Next steps 1). Earlier, 2026-12-18 ~23:50: **Stage 2 hardware session 8 on v26-dbg: no crash in 56 OBEX pushes** (60 on v26 with session 7; v25 had 2 in ~39), UART2 never runtime-suspends while open; the crash looks tied to the pre-fix RX path, cause not understood. Earlier, ~23:20: **Off the phone: the crash record decoded**: L3 status bit 19 only, error log MULTI + in-band from SDMA_RD_4; the "address 0" is most likely not a real address; UART2 should not runtime-suspend while open (code reading); the v26-dbg channel dump decides, see Next steps 1. Earlier, ~22:55: **Stage 2 hardware session 7 on v26-dbg: the RX fix works** (0 line errors in 4 loaded pushes, RTS 10-14 changes per push instead of ~14 600; A2DP, clicker, wedge recovery pass; "Tested on" in 0032/0033); the phone powered itself off once: a Bluetooth input device sent KEY_POWER, fixed with a udev rule; next: the crash hunt off the phone, then the rest of Stage 2 (Next steps 1). Earlier, ~22:25: **Off the phone: kernel v26 built with the RX fix** (0032 no RTS drop while host-wakeup is high, 0033 100 ms autosuspend) **and `zImage-n9-v26-dbg`** (+ an SDMA dump before the L3 `BUG_ON`), not booted; next: hardware session 7 (Next steps 1). Earlier, ~22:45: **Stage 2 hardware session 6: the RX line errors are the runtime-suspend race (all 6 traced), and the OBEX crash was caught** (SDMA read error at address 0 -> L3 timeout `BUG_ON`); next: the RX fix as kernel v26 and the crash hunt. Earlier, ~22:05 off the phone: hypothesis (every RTS change sits inside an LCR 0xbf window). Earlier, ~22:10: **Stage 2 hardware session 5: the UART line errors come from runtime PM**: 16 x 5 MB pushes, `power/control` `on` 0 errors in 8, `auto` 7 in 8, two of them reached the stack (bogus ACL handle, H4 reassembly failures); next: find what 0027's RTS toggle does to RX and fix it (Next steps 1). Earlier, ~22:00: **Off the phone: the UART fe/pe/brk counts are real RX data loss, hidden by L2CAP ERTM retransmission** (9 of 10 error ticks line up with an SREJ; baud exact on both ends; not LE events); next is a hardware test, PM held on vs auto (Next steps 1). Earlier, ~21:50: **Stage 2 hardware session 4 done (v25-nodma, v25-dbg): the OBEX crash did not come back** in 9 pushes on the debug kernel (lockup/hung-task detectors, panic on oops: silent), 16 clean since the crash; v25-nodma A2DP clean by ear; 0031 has its "Tested on" paragraph. A2DP stutters while a 5 MB OBEX push runs at the same time: CPU 0 % idle with the test harness, the owner accepts it as the hardware's limit. Next: Next steps 1. Earlier, ~21:15: **Off the phone: debug image `build/zImage-n9-v25-dbg` built for the crash hunt** (lockup/hung-task/workqueue detectors, panic on oops; modules beside v25's), see Next steps 1. Earlier, ~21:05: **Stage 2 hardware session 3 on v25 done, to be repeated in part.** 0031 works: **a wedge during A2DP is now detected and reset in ~5 s** (Review Focus 4 passes), never a false ping in normal use. UART fe/pe: counted with DMA **and without DMA** (so not DMA error attribution), seen only with an LE link up, payload always intact, no `oe`. **New: one kernel crash (panic -> reboot after 10 s) during a 5 MB OBEX push host->phone**, not reproduced in 7 more pushes; its log was lost (the phone went on into Harmattan). The owner was away for the no-DMA A2DP listening test. Next: hardware session 4 (Next steps 1). Earlier, ~19:55: **Stage 2 Task 5 started: the owner ruled "do both".** (a) kernel **v25** = v24 + patch **0031** `Bluetooth: hci_nokia: Check a silent controller with a command` (sent something, nothing back for 3 s -> HCI Read Local Version; a stuck chip lets it time out and 0029 recovers; LOCAL = 0032); 0030 has its "Tested on" paragraph. (b) experiment image `build/zImage-n9-v25-nodma` (UART2 without DMA, not committed) to tell whether the fe/pe counts come from the DMA receive path. Built, **not booted**. Next: hardware session 3 (Next steps 1). Earlier, ~19:30: **Stage 2 Task 4 done: hardware session 2 on v24.** Finding 1 fix (0030) confirmed: the race happened on its own with the Keychron and it bonded; the BLE clicker bonds, works, reconnects; stress: inquiry 95/100, power 12/12, OBEX 20 MB both ways sha256 ok, A2DP 10 min clean; **a natural wedge happened and 0029 recovered it unattended**; two new items for the owner: **a wedge during pure A2DP is never detected** (0029 triggers only on a command timeout; Review Focus 4 fails) and **UART fe/pe counts under sustained RX** (payload intact). Next: the owner rules on those, then Task 5 (Next steps 1). Earlier, ~18:40: **Stage 2 Task 3 done: Finding 1 is a kernel bug, fixed in kernel v24** (patch 0030 `Bluetooth: MGMT: Pair an LE link only once L2CAP is set up`, LOCAL = 0031; built, not booted). Next: Task 4, hardware session 2 on v24 (Next steps 1). Earlier, ~17:55: **Stage 2 Task 2 done: hardware session 1 on v22**: automatic wedge recovery works (3/3, ~3 s, bonded keyboard reconnects); a chip held dead gets one attempt; unloading while wedged took 30 s, so 0028 was fixed (flow control off in `nokia_close()`: now 0.8 s) -> **kernel v23**; no natural wedge in 10 cycles; Finding 1 reproduced once and captured, depends on timing. Next: Task 3, Finding 1 off the phone (Next steps 1). Earlier, ~17:17: kernel v22 built (Stage 2 Task 1). Earlier the same afternoon: **Bluetooth Stage 1 done** (plan Task 6): summary under Current state, Stage 2 planned in `docs/superpowers/plans/2026-12-18-n9-bluetooth-stage2.md`, awaiting the owner's review (Next steps 1). Earlier, ~16:35: **Bluetooth Task 5 session B done** on v21 with the owner's devices: classic HID keyboard, LE HID keyboard (HoG), A2DP to a speaker (clean by ear) and HFP signalling pass, 0 UART/HCI errors, no wedge; MOMENTUM 4 headphones refused pairing (their side); next is Task 6 (Next steps 1). Earlier on 2026-12-18 ~14:45: **v21 booted, Bluetooth Task 5 session A finished** on the host peer: GATT read, OBEX phone->host and PAN pass; HoG not done (harness, not the chip); no wedge, 0 UART/HCI errors; next is session B with the owner's devices (Next steps 1). Earlier on 2026-12-18: v21 built: patch 0028 bounds `hci_nokia`'s wait for the UART to drain, so a re-probe recovers a wedged chip. Before that, 2026-12-17 ~23:50: **Bluetooth Task 5 session A, partly done** on v20: lasting bond, RFCOMM, OBEX host->phone pass; the chip **wedged twice** and a stuck unload exposed an `hci_nokia` hang (fixed in v21). Before that (~23:10): **v20 booted, the Bluetooth RX fix works**: clean inquiry with runtime PM `auto`; 0027 is the cure. Before that: Task 4 got the adapter up (v19); battery plan done, **the N9 charges on our kernel** (v17)). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
+Last updated: 2026-12-19 ~11:35 CET (**Stage 2 hardware session 9 on v27-dbg: the review fixes pass on the phone** except the one test left (a wedge during A2DP, needs the speaker): idle wedge recovers with no `Frame reassembly failed`, down/up and 5 timeout races leave nothing stuck, rfkill/power x3, OBEX 3 x 5 MB sha256 ok, `ti1273.bin` fallback works. **Phone left running on v27-dbg, catcher armed** (Next steps 1 has the exact steps). Earlier, ~12:30: **Whole-branch review done; its fixes are kernel v27, not booted**: the recovery flag can no longer stay set (device not up / user channel), a stale RX frame is dropped before the recovery setup, `ti1273.bin` fallback when a version-specific file is missing, no silence check with a user channel; upstream series regenerated. Next: one short hardware check of v27-dbg (Next steps 1). Earlier, ~11:15: **Bluetooth Stage 2 done (off the phone)**: Task 5 ruled (every "seen" row has a tested patch), Task 6: SCO can go over HCI (TI 0xFE10; the N9 firmware never sends it), the upstream series is in `kernel/upstream/bluetooth/` (cover + 10) and `kernel/upstream/serial/` (1), checkpatch only Signed-off-by, `git am` clean on v7.4-rc7, **nothing sent**; 0032's message reworded (no code change). Next: the whole-branch review, then merge, then Wi-Fi (Next steps 1). Earlier, 2026-12-18 ~23:50: **Stage 2 hardware session 8 on v26-dbg: no crash in 56 OBEX pushes** (60 on v26 with session 7; v25 had 2 in ~39), UART2 never runtime-suspends while open; the crash looks tied to the pre-fix RX path, cause not understood. Earlier, ~23:20: **Off the phone: the crash record decoded**: L3 status bit 19 only, error log MULTI + in-band from SDMA_RD_4; the "address 0" is most likely not a real address; UART2 should not runtime-suspend while open (code reading); the v26-dbg channel dump decides, see Next steps 1. Earlier, ~22:55: **Stage 2 hardware session 7 on v26-dbg: the RX fix works** (0 line errors in 4 loaded pushes, RTS 10-14 changes per push instead of ~14 600; A2DP, clicker, wedge recovery pass; "Tested on" in 0032/0033); the phone powered itself off once: a Bluetooth input device sent KEY_POWER, fixed with a udev rule; next: the crash hunt off the phone, then the rest of Stage 2 (Next steps 1). Earlier, ~22:25: **Off the phone: kernel v26 built with the RX fix** (0032 no RTS drop while host-wakeup is high, 0033 100 ms autosuspend) **and `zImage-n9-v26-dbg`** (+ an SDMA dump before the L3 `BUG_ON`), not booted; next: hardware session 7 (Next steps 1). Earlier, ~22:45: **Stage 2 hardware session 6: the RX line errors are the runtime-suspend race (all 6 traced), and the OBEX crash was caught** (SDMA read error at address 0 -> L3 timeout `BUG_ON`); next: the RX fix as kernel v26 and the crash hunt. Earlier, ~22:05 off the phone: hypothesis (every RTS change sits inside an LCR 0xbf window). Earlier, ~22:10: **Stage 2 hardware session 5: the UART line errors come from runtime PM**: 16 x 5 MB pushes, `power/control` `on` 0 errors in 8, `auto` 7 in 8, two of them reached the stack (bogus ACL handle, H4 reassembly failures); next: find what 0027's RTS toggle does to RX and fix it (Next steps 1). Earlier, ~22:00: **Off the phone: the UART fe/pe/brk counts are real RX data loss, hidden by L2CAP ERTM retransmission** (9 of 10 error ticks line up with an SREJ; baud exact on both ends; not LE events); next is a hardware test, PM held on vs auto (Next steps 1). Earlier, ~21:50: **Stage 2 hardware session 4 done (v25-nodma, v25-dbg): the OBEX crash did not come back** in 9 pushes on the debug kernel (lockup/hung-task detectors, panic on oops: silent), 16 clean since the crash; v25-nodma A2DP clean by ear; 0031 has its "Tested on" paragraph. A2DP stutters while a 5 MB OBEX push runs at the same time: CPU 0 % idle with the test harness, the owner accepts it as the hardware's limit. Next: Next steps 1. Earlier, ~21:15: **Off the phone: debug image `build/zImage-n9-v25-dbg` built for the crash hunt** (lockup/hung-task/workqueue detectors, panic on oops; modules beside v25's), see Next steps 1. Earlier, ~21:05: **Stage 2 hardware session 3 on v25 done, to be repeated in part.** 0031 works: **a wedge during A2DP is now detected and reset in ~5 s** (Review Focus 4 passes), never a false ping in normal use. UART fe/pe: counted with DMA **and without DMA** (so not DMA error attribution), seen only with an LE link up, payload always intact, no `oe`. **New: one kernel crash (panic -> reboot after 10 s) during a 5 MB OBEX push host->phone**, not reproduced in 7 more pushes; its log was lost (the phone went on into Harmattan). The owner was away for the no-DMA A2DP listening test. Next: hardware session 4 (Next steps 1). Earlier, ~19:55: **Stage 2 Task 5 started: the owner ruled "do both".** (a) kernel **v25** = v24 + patch **0031** `Bluetooth: hci_nokia: Check a silent controller with a command` (sent something, nothing back for 3 s -> HCI Read Local Version; a stuck chip lets it time out and 0029 recovers; LOCAL = 0032); 0030 has its "Tested on" paragraph. (b) experiment image `build/zImage-n9-v25-nodma` (UART2 without DMA, not committed) to tell whether the fe/pe counts come from the DMA receive path. Built, **not booted**. Next: hardware session 3 (Next steps 1). Earlier, ~19:30: **Stage 2 Task 4 done: hardware session 2 on v24.** Finding 1 fix (0030) confirmed: the race happened on its own with the Keychron and it bonded; the BLE clicker bonds, works, reconnects; stress: inquiry 95/100, power 12/12, OBEX 20 MB both ways sha256 ok, A2DP 10 min clean; **a natural wedge happened and 0029 recovered it unattended**; two new items for the owner: **a wedge during pure A2DP is never detected** (0029 triggers only on a command timeout; Review Focus 4 fails) and **UART fe/pe counts under sustained RX** (payload intact). Next: the owner rules on those, then Task 5 (Next steps 1). Earlier, ~18:40: **Stage 2 Task 3 done: Finding 1 is a kernel bug, fixed in kernel v24** (patch 0030 `Bluetooth: MGMT: Pair an LE link only once L2CAP is set up`, LOCAL = 0031; built, not booted). Next: Task 4, hardware session 2 on v24 (Next steps 1). Earlier, ~17:55: **Stage 2 Task 2 done: hardware session 1 on v22**: automatic wedge recovery works (3/3, ~3 s, bonded keyboard reconnects); a chip held dead gets one attempt; unloading while wedged took 30 s, so 0028 was fixed (flow control off in `nokia_close()`: now 0.8 s) -> **kernel v23**; no natural wedge in 10 cycles; Finding 1 reproduced once and captured, depends on timing. Next: Task 3, Finding 1 off the phone (Next steps 1). Earlier, ~17:17: kernel v22 built (Stage 2 Task 1). Earlier the same afternoon: **Bluetooth Stage 1 done** (plan Task 6): summary under Current state, Stage 2 planned in `docs/superpowers/plans/2026-12-18-n9-bluetooth-stage2.md`, awaiting the owner's review (Next steps 1). Earlier, ~16:35: **Bluetooth Task 5 session B done** on v21 with the owner's devices: classic HID keyboard, LE HID keyboard (HoG), A2DP to a speaker (clean by ear) and HFP signalling pass, 0 UART/HCI errors, no wedge; MOMENTUM 4 headphones refused pairing (their side); next is Task 6 (Next steps 1). Earlier on 2026-12-18 ~14:45: **v21 booted, Bluetooth Task 5 session A finished** on the host peer: GATT read, OBEX phone->host and PAN pass; HoG not done (harness, not the chip); no wedge, 0 UART/HCI errors; next is session B with the owner's devices (Next steps 1). Earlier on 2026-12-18: v21 built: patch 0028 bounds `hci_nokia`'s wait for the UART to drain, so a re-probe recovers a wedged chip. Before that, 2026-12-17 ~23:50: **Bluetooth Task 5 session A, partly done** on v20: lasting bond, RFCOMM, OBEX host->phone pass; the chip **wedged twice** and a stuck unload exposed an `hci_nokia` hang (fixed in v21). Before that (~23:10): **v20 booted, the Bluetooth RX fix works**: clean inquiry with runtime PM `auto`; 0027 is the cure. Before that: Task 4 got the adapter up (v19); battery plan done, **the N9 charges on our kernel** (v17)). Read this first, then `docs/research/2026-12-16-n9-mainline-debian-research.md`
 for the full findings, hardware table, risks and sources.
 
 ## Goal
@@ -47,8 +47,8 @@ The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Ph
 
 **At a glance (2026-12-19).** **Bluetooth Stage 2 is done** (summary table below); the upstream
 series waits in `kernel/upstream/` for the owner's `Signed-off-by`. **Kernel v27** (review fixes
-folded into 0023, 0025, 0029, 0031; `build/zImage-n9-v27`, `-v27-rescue`, `-v27-dbg`) is built but
-**not booted**: its modules (`hci_nokia` srcversion 1EC7C69B8550FC4230E7D8F) are now the ones in
+folded into 0023, 0025, 0029, 0031; `build/zImage-n9-v27`, `-v27-rescue`, `-v27-dbg`) was booted as
+**v27-dbg in session 9** (all checks but the A2DP wedge pass; see below): its modules (`hci_nokia` srcversion 1EC7C69B8550FC4230E7D8F) are now the ones in
 `/srv/n9-rootfs` for both `7.4.0-rc7-n9+` and `-n9-dbg+`, so an older image loads v27's modules. Kernel **v26** = mainline v7.4-rc7 + 34 patches, booted (as
 `v26-dbg`) in Stage 2 session 7 (v26 adds 0032/0033 to v25, both in `hci_nokia.ko`). Open: a kernel
 crash during OBEX pushes, 2 in ~39 (SDMA read error at address 0 -> L3 timeout `BUG_ON`; session 6
@@ -126,6 +126,34 @@ cause found in Stage 2 Task 3, fixed in v24 by 0030); MOMENTUM 4 headphones
 refused pairing; no Bluetooth mouse tested. Not needed after all: UART2 without DMA and a separate
 3.69 Mbaud opt-in (mainline already runs at 3.69 Mbaud; A2DP and 3 MB OBEX were clean). Upstream:
 0023-0028 not sent (the owner adds `Signed-off-by`).
+
+**2026-12-19 ~10:23-10:31 phone time (UTC; host 11:23-11:31 CET) (hardware, v27-dbg): Stage 2, hardware session 9, the review fixes.**
+- Log `build/hw/bt-20261219-s9/` (gitignored): `boot.log`, `catcher.log`, `dmesg-stream.log`, `h2p.sh`,
+  `t1-idle-wedge.log`, `t2a-down-while-wedged.log`, `t2b-wedge-after-down.log`, `t2c-down-at-timeout.log`,
+  `t3-rfkill-power.log`, `t5-obex.log`, `t6-fallback.log`. Catcher armed (`NOLO_WAIT=7200`, from ~11:23 CET),
+  `panic_on_oops=1`, battery 99 %, `hci_nokia` srcversion 1EC7C69B8550FC4230E7D8F. Peer: the PC only.
+- Phone helpers (new, on the live root): `/root/wedge.sh` (checks the port is active, then UART2 MCR = 0x11,
+  LOOP + RTS off) and `/root/snap.sh` (time, hci0 state, RX/TX errors, Powered). **Wedging needs
+  `serial0-0` held active**: `echo on > /sys/bus/serial/devices/serial0-0/power/control` before `wedge.sh`
+  (back to `auto` after). Otherwise the next command's runtime resume rewrites MCR and undoes the LOOP bit
+  (MCR 0x11 -> 0x03, no timeout, seen at 10:24:18). The trigger is one command: `hcitool cmd 0x04 0x0001`.
+- **Test 1, idle wedge (10:25:12): pass.** command tx timeout -> "controller not answering, resetting" ->
+  hardware error -> back UP, Powered: yes, discovery finds devices. **No `Frame reassembly failed`** (sessions
+  1-7 logged one per recovery): fits the stale-frame fix (0029).
+- **Test 2, `hciconfig hci0 down` while wedged: pass.** Down 1.6 s after the command (before the 2 s timer):
+  plain close, clear MCR, up OK; the next wedge recovers (10:26:11). Then 5 races with the down at
+  1.95/2.0/2.02/2.05/2.1 s: the first two closed before the timer, the other three reset while still up; every
+  up OK. The exact window from review finding 1 (timer firing after HCI_UP is cleared, which would print
+  "command tx timeout" with no "resetting") was **not hit**: the code fix is unproven on hardware, but nothing
+  got stuck.
+- **Test 3, rfkill x3 + power off/on x3, then a wedge: pass.** All Powered: yes; the wedge recovers.
+- **Test 5, OBEX 3 x 5 MB host->phone: pass.** sha256 3/3, 35-38 s each, no fe/pe/brk, HCI errors 0, no
+  L3/oops, UART2 port never suspended.
+- **Test 6, firmware fallback: pass.** `ti1273_le.bin` renamed on the live root and the driver rebound: "nokia/ti1273_le.bin
+  not found, trying nokia/ti1273.bin", then init fails on LE Read Supported States (-38: no quirk without the
+  LE file), `hci0` DOWN, no reset loop. Stage 1 saw an HCI Reset timeout with that file instead; either way
+  the N9 needs the LE file. File restored, rebind -> UP, Powered: yes.
+- **Not done: Test 4, a wedge during A2DP** (the owner's speaker was not on yet). Phone left running.
 
 **2026-12-18 ~22:02-22:47 phone time (UTC; host 23:02-23:47 CET) (hardware, v26-dbg): Stage 2, hardware session 8, the crash hunt.**
 - Log `build/hw/bt-20261218-s8/` (gitignored): `loop.log`, `h2p.sh` (push without tracing), `dmesg-stream.log`,
@@ -1113,15 +1141,54 @@ fix the vblank wait, and blank + poweroff.
 ### Next steps
 
 1. **Bluetooth: Stages 1 and 2 done** (branch `n9-bluetooth`). Left, in order:
-   - **a short hardware check of v27** (boot `build/zImage-n9-v27-dbg` with the catcher, as in
-     session 7). Run three things:
-     - a provoked wedge, idle and during A2DP: one reset, `hci0` back, devices reconnect;
-     - `rfkill block`/`unblock` and power off/on: no stuck recovery;
-     - a few 5 MB OBEX pushes.
-     Then add a line to 0029's "Tested on" paragraph, which today says the late guards are
-     untested. The `ti1273.bin` fallback can be checked by renaming `ti1273_le.bin` on the live
-     root for one probe: expect the warning, then the HCI Reset timeout the N9 shows with that
-     file;
+   - **finish the v27 check (session 9 left one test).** The phone may still be running v27-dbg
+     (session 9). Check with `ssh -o UserKnownHostsFile=build/reference/known_hosts_debian -o
+     HostKeyAlias=n9-debian root@192.168.2.15 uname -r` (expect `7.4.0-rc7-n9-dbg+`). If it is off,
+     do these first:
+     - run `pgrep -af wait-nolo` (kill leftovers by PID);
+     - `NOLO_WAIT=600 build/reference/wait-nolo.sh build/zImage-n9-v27-dbg`, then the owner power-cycles
+       the phone and replugs USB;
+     - re-arm the catcher in the background;
+     - set `panic_on_oops=1`.
+
+     Then:
+     1. **Test 4, a wedge during A2DP** (owner present, speaker on):
+        - Connect the ULT FIELD 3 (`bluetoothctl connect`, by name from `bluetoothctl devices`).
+        - As `n9`: `wpctl set-volume @DEFAULT_AUDIO_SINK@ 0.15` and read it back.
+        - Start the loop: `systemd-run --unit=a2dp-loop runuser -u n9 -- env
+          XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus sh -c
+          'for i in 1 2 3 4 5; do pw-play --volume 0.5 /home/n9/a2dp-test.wav; echo pw-play rc=$?;
+          sleep 2; done'`.
+        - About 5 s in, run `echo on > /sys/bus/serial/devices/serial0-0/power/control;
+          /root/wedge.sh`. No trigger command is needed: the A2DP ACL stalls and 0031's check fires.
+        - After the reset, set `power/control` back to `auto`.
+        - Expect: silence check -> 0x1001 timeout -> one reset in ~5 s; speaker back by itself; the
+          loop plays on (`journalctl -u a2dp-loop`: rc=0); **no `Frame reassembly failed`**; the
+          owner hears it. Compare session 7 (`build/hw/bt-20261218-s7/wedge-a2dp.log`).
+     2. `/root/snap.sh`, then `systemctl poweroff` on the phone. Stop the catcher first (by PID) and
+        the host's `dmesg -w` ssh stream.
+     3. **Add session 9 to 0029's "Tested on" paragraph** in `external/linux` (branch `n9`):
+        - Replace "...were added after that test and are untested" with the session 9 result. Wording:
+          "Tested again with these: no reassembly failure after a recovery, recovery still armed
+          after down/up and rfkill cycles; the device-not-up path itself was not hit".
+        - Also a line in 0023 about the fallback: "the fallback tested by hiding the LE file".
+        - Make it a `git commit --fixup=amend:<sha>` or a reword; the tree must stay identical.
+        - Re-export: `rm kernel/patches/*.patch; git -C external/linux format-patch --no-signature
+          -o ../../kernel/patches $(cat kernel/BASE)`.
+        - Drop the "Three late changes from review haven't run on hardware" sentence from the cover
+          letter: `git -C external/linux config branch.upstream-bt.description` holds it (edit with
+          `git -C external/linux branch --edit-description upstream-bt`, or `config` with the new
+          text).
+        - Rebuild the series: `sh scripts/upstream-series.sh`. It resets `upstream-bt` /
+          `upstream-serial` from `n9` by subject in the worktree `build/upstream-wt`, writes
+          `kernel/upstream/`, and checks with `git am` that both series apply to v7.4-rc7 and match
+          the branches.
+        - Check: `sh .superpowers/sdd/2026-12-18-n9-bluetooth-stage2/check-task6.sh` exit 0
+          (checkpatch --strict: only the missing Signed-off-by).
+     4. Commit. Then the owner decides on **merging `n9-bluetooth` into `main`**. After the merge,
+        delete the ledger workspace `.superpowers/sdd/2026-12-18-n9-bluetooth-stage2/` (its rulings
+        go into the final summary first) and the temporary worktree (`git -C external/linux
+        worktree remove ../../build/upstream-wt`; keep the branches until the series is sent).
    - deferred review minors (none blocking; fix before sending or note them):
      - rfkill set during a recovery is not honoured;
      - a Hardware Error during a failed first power-on leaves the index unannounced;
@@ -1132,14 +1199,12 @@ fix the vblank wait, and blank + poweroff.
      - powering off a wedged adapter powers it back on after the recovery;
      - pre-existing runtime-PM refs held across an unbind while host-wakeup is high;
      - a failed recovery needs `hciconfig hci0 up` (now stated in the cover letter);
-   - **the whole-branch review**: done 2026-12-19 (fixes in v27); then **merge `n9-bluetooth` into
-     `main`** (the owner decides);
+   - **the whole-branch review**: done 2026-12-19 (fixes in v27, on hardware in session 9);
    - **the owner signs and sends the series**:
      - `kernel/upstream/bluetooth/` goes to linux-bluetooth (To/Cc are in the patch headers).
        Patches 1-2 (hci_sync, MGMT) are core fixes that stand alone.
      - `kernel/upstream/serial/` goes to linux-serial (Greg KH, Jiri Slaby, linux-omap Cc).
-     - Rebuild both from the temporary branches `upstream-bt` / `upstream-serial` in
-       `external/linux` if anything changes. Add `Signed-off-by` with `git am -s` or
+     - Rebuild both with `sh scripts/upstream-series.sh` if anything changes on `n9`. Add `Signed-off-by` with `git am -s` or
        `format-patch -s`;
    - keep booting the debug image (**`v27-dbg`** now; `build/build-dbg.sh` names it by `TAG`, default
      v27) with the crash catcher in Bluetooth sessions (item (a) below);

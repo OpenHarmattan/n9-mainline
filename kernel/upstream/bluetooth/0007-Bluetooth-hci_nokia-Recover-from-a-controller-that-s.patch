@@ -1,4 +1,4 @@
-From 0696eebf86f03f60432f45718c2b94ac8f759b9f Mon Sep 17 00:00:00 2001
+From 0e4975ca7645ed93f4dd725c2805b01779f029b4 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Fri, 18 Dec 2026 17:17:27 +0100
 Subject: [PATCH 07/10] Bluetooth: hci_nokia: Recover from a controller that

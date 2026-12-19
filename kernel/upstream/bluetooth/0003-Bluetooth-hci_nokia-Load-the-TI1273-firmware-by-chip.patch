@@ -1,4 +1,4 @@
-From c53e133ff41762cc52803f36cd5063ef523fd22d Mon Sep 17 00:00:00 2001
+From 2db16f1ee9e58aa4399b4917619007c24cc38bbf Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 22:24:10 +0100
 Subject: [PATCH 03/10] Bluetooth: hci_nokia: Load the TI1273 firmware by chip
