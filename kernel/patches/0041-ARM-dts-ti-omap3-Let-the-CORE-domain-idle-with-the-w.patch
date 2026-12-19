@@ -1,0 +1,160 @@
+From ff3520e4ae0b9066389ba77b65e7d02ca9a5e9da Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Sun, 20 Dec 2026 00:04:02 +0100
+Subject: [PATCH 41/45] ARM: dts: ti: omap3: Let the CORE domain idle with the
+ watchdog running
+
+The OMAP3 watchdog is in no-idle mode for as long as it runs, because of
+HWMOD_SWSUP_SIDLE in its platform data. That keeps the CORE power domain
+from ever going to retention, although every CORE status bit looks idle.
+The comment next to the flag says that smart idle blocks CORE, too. That
+leaves force idle, which is what Nokia's kernel for the N9 used.
+
+Platform data can only pick between no-idle and smart idle while the
+module is in use. Describe the watchdog as a ti-sysc interconnect target
+module instead, with force idle as its only mode, and drop the platform
+data. The module is not reset at init: omap_wdt stops a watchdog that the
+bootloader left running.
+
+Found by zsavajji in rm696_mainline_port.
+---
+ arch/arm/boot/dts/ti/omap/omap3.dtsi       | 32 +++++++++++--
+ arch/arm/mach-omap2/omap_hwmod_3xxx_data.c | 54 ----------------------
+ 2 files changed, 28 insertions(+), 58 deletions(-)
+
+diff --git a/arch/arm/boot/dts/ti/omap/omap3.dtsi b/arch/arm/boot/dts/ti/omap/omap3.dtsi
+index 447736d2e53..7d36cad1730 100644
+--- a/arch/arm/boot/dts/ti/omap/omap3.dtsi
++++ b/arch/arm/boot/dts/ti/omap/omap3.dtsi
+@@ -553,10 +553,34 @@ mmu_iva: mmu@5d000000 {
+ 			status = "disabled";
+ 		};
+ 
+-		wdt2: watchdog@48314000 {
+-			compatible = "ti,omap3-wdt";
+-			reg = <0x48314000 0x80>;
+-			ti,hwmods = "wd_timer2";
++		/*
++		 * Force idle only: a running watchdog in no-idle or smart idle
++		 * keeps the CORE power domain from going to retention.
++		 */
++		target-module@48314000 {
++			compatible = "ti,sysc-omap2", "ti,sysc";
++			reg = <0x48314000 0x4>,
++			      <0x48314010 0x4>,
++			      <0x48314014 0x4>;
++			reg-names = "rev", "sysc", "syss";
++			ti,sysc-mask = <(SYSC_OMAP2_EMUFREE |
++					 SYSC_OMAP2_ENAWAKEUP |
++					 SYSC_OMAP2_SOFTRESET |
++					 SYSC_OMAP2_AUTOIDLE)>;
++			ti,sysc-sidle = <SYSC_IDLE_FORCE>;
++			ti,syss-mask = <1>;
++			/* The bootloader may leave it running: omap_wdt stops it */
++			ti,no-reset-on-init;
++			clocks = <&wdt2_fck>, <&wdt2_ick>;
++			clock-names = "fck", "ick";
++			#address-cells = <1>;
++			#size-cells = <1>;
++			ranges = <0x0 0x48314000 0x1000>;
++
++			wdt2: watchdog@0 {
++				compatible = "ti,omap3-wdt";
++				reg = <0x0 0x80>;
++			};
+ 		};
+ 
+ 		mcbsp1: mcbsp@48074000 {
+diff --git a/arch/arm/mach-omap2/omap_hwmod_3xxx_data.c b/arch/arm/mach-omap2/omap_hwmod_3xxx_data.c
+index 5cbdf58ad59..d84c9407989 100644
+--- a/arch/arm/mach-omap2/omap_hwmod_3xxx_data.c
++++ b/arch/arm/mach-omap2/omap_hwmod_3xxx_data.c
+@@ -26,7 +26,6 @@
+ #include "cm-regbits-34xx.h"
+ 
+ #include "i2c.h"
+-#include "wd_timer.h"
+ 
+ /*
+  * OMAP3xxx hardware module integration data
+@@ -281,24 +280,6 @@ static struct omap_hwmod omap3xxx_timer11_hwmod = {
+ 	.flags		= HWMOD_SET_DEFAULT_CLOCKACT,
+ };
+ 
+-/*
+- * 'wd_timer' class
+- * 32-bit watchdog upward counter that generates a pulse on the reset pin on
+- * overflow condition
+- */
+-
+-static struct omap_hwmod_class_sysconfig omap3xxx_wd_timer_sysc = {
+-	.rev_offs	= 0x0000,
+-	.sysc_offs	= 0x0010,
+-	.syss_offs	= 0x0014,
+-	.sysc_flags	= (SYSC_HAS_SIDLEMODE | SYSC_HAS_EMUFREE |
+-			   SYSC_HAS_ENAWAKEUP | SYSC_HAS_SOFTRESET |
+-			   SYSC_HAS_AUTOIDLE | SYSC_HAS_CLOCKACTIVITY |
+-			   SYSS_HAS_RESET_STATUS),
+-	.idlemodes	= (SIDLE_FORCE | SIDLE_NO | SIDLE_SMART),
+-	.sysc_fields    = &omap_hwmod_sysc_type1,
+-};
+-
+ /* I2C common */
+ static struct omap_hwmod_class_sysconfig i2c_sysc = {
+ 	.rev_offs	= 0x00,
+@@ -311,31 +292,6 @@ static struct omap_hwmod_class_sysconfig i2c_sysc = {
+ 	.sysc_fields    = &omap_hwmod_sysc_type1,
+ };
+ 
+-static struct omap_hwmod_class omap3xxx_wd_timer_hwmod_class = {
+-	.name		= "wd_timer",
+-	.sysc		= &omap3xxx_wd_timer_sysc,
+-	.pre_shutdown	= &omap2_wd_timer_disable,
+-	.reset		= &omap2_wd_timer_reset,
+-};
+-
+-static struct omap_hwmod omap3xxx_wd_timer2_hwmod = {
+-	.name		= "wd_timer2",
+-	.class		= &omap3xxx_wd_timer_hwmod_class,
+-	.main_clk	= "wdt2_fck",
+-	.prcm		= {
+-		.omap2 = {
+-			.module_offs = WKUP_MOD,
+-			.idlest_reg_id = 1,
+-			.idlest_idle_bit = OMAP3430_ST_WDT2_SHIFT,
+-		},
+-	},
+-	/*
+-	 * XXX: Use software supervised mode, HW supervised smartidle seems to
+-	 * block CORE power domain idle transitions. Maybe a HW bug in wdt2?
+-	 */
+-	.flags		= HWMOD_SWSUP_SIDLE,
+-};
+-
+ /* UART1 */
+ static struct omap_hwmod omap3xxx_uart1_hwmod = {
+ 	.name		= "uart1",
+@@ -1775,15 +1731,6 @@ static struct omap_hwmod_ocp_if omap3xxx_l4_core__timer11 = {
+ 	.user		= OCP_USER_MPU | OCP_USER_SDMA,
+ };
+ 
+-/* l4_wkup -> wd_timer2 */
+-
+-static struct omap_hwmod_ocp_if omap3xxx_l4_wkup__wd_timer2 = {
+-	.master		= &omap3xxx_l4_wkup_hwmod,
+-	.slave		= &omap3xxx_wd_timer2_hwmod,
+-	.clk		= "wdt2_ick",
+-	.user		= OCP_USER_MPU | OCP_USER_SDMA,
+-};
+-
+ /* l4_core -> dss */
+ static struct omap_hwmod_ocp_if omap3430es1_l4_core__dss = {
+ 	.master		= &omap3xxx_l4_core_hwmod,
+@@ -2313,7 +2260,6 @@ static struct omap_hwmod_ocp_if *omap3xxx_hwmod_ocp_ifs[] __initdata = {
+ 	&omap3xxx_l4_per__timer9,
+ 	&omap3xxx_l4_core__timer10,
+ 	&omap3xxx_l4_core__timer11,
+-	&omap3xxx_l4_wkup__wd_timer2,
+ 	&omap3xxx_l4_wkup__gpio1,
+ 	&omap3xxx_l4_per__gpio2,
+ 	&omap3xxx_l4_per__gpio3,

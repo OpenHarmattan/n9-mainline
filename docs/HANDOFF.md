@@ -1,6 +1,10 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-19 ~23:55 CET (**Kernel v34: CPU voltage fixed, cpuidle reaches C3** = v33 + patch 0040 (VDD1
+Last updated: 2026-12-20 (**Kernel v35 built, NOT BOOTED** = v34 + patches 0041-0044 (watchdog force idle,
+temperature sensor clock only for conversions, DPLL3 kept locked (DM3730 advisory 1.85), UART1/4 and USB host off; LOCAL
+now 0045), branch `n9-core-retention`, not merged. Phone off. Next: one short session with `zImage-n9-v35-rescue` and
+`scripts/core-ret.sh` (Next steps 0).**
+Earlier, 2026-12-19 ~23:55 CET (**Kernel v34: CPU voltage fixed, cpuidle reaches C3** = v33 + patch 0040 (VDD1
 through the voltage controller; LOCAL now 0041), `omap3_isp` out of the config; `build/hw/pmstress-20261219-234758/`,
 `build/hw/pm-20261219-234915/`, branch `n9-cpuidle`, merged into `main`. Phone powered off. Next: CORE and PER retention (Next steps 0).**
 Earlier, ~23:20 CET (**Magnetometer passes on kernel v33** = v32 + DT patch 0039 (supplies, mount
@@ -1185,7 +1189,28 @@ fix the vblank wait, and blank + poweroff.
 
 ### Next steps
 
-0. **NEXT: cpufreq/cpuidle, second half (first half merged into `main`; new branch for v35). Start here: find what keeps CORE and PER on.**
+0. **NEXT: cpufreq/cpuidle, second half, branch `n9-core-retention`: boot v35-rescue and run the CORE/PER retention test.**
+   **v35 (2026-12-20, built off the phone, not booted).** Build clean; modules identical to v34's, so no module step.
+   Session: `build/reference/wait-nolo.sh build/zImage-n9-v35-rescue`; `scripts/core-ret.sh start`; owner unplugs the
+   cable for ~70 s, replugs; `scripts/core-ret.sh fetch`. Rescue on purpose: no NFS root to lose, and a memory error can
+   do no harm. Then a normal Debian boot of `zImage-n9-v35` with `scripts/pm-stress.sh`.
+   - **Likely main blocker: the running OMAP watchdog.** hwmod kept it in no-idle, and then CORE never idles although
+     every status bit looks idle (found by the reference, NOTES.md "CORE retention found: the watchdog"). 0041: ti-sysc,
+     force idle only. Check on the first boot that both watchdogs are still fed and the phone stays up > 60 s.
+   - v34's clocks decoded: CORE_FCLKEN1 0x16000 = UART1, UART2, I2C2; FCLKEN3 0x6 = temperature sensor (0042) and USB TLL;
+     PER 0x40800 = UART3, UART4. 0044 turns UART1/4 and the USB host off; UART3 gets a 3 s autosuspend (rcS, and udev
+     `72-n9-runtime-pm.rules`, **not yet copied to the live `/srv/n9-rootfs`**). UART2 stays on while Bluetooth is up.
+   - **Memory safety, 0043:** TI's SPRZ319 advisory 1.85 (read in TI's PDF): DPLL3 in automatic mode, as mainline sets
+     it, can release the SDRAM controller before DPLL3 locks on a wake from CORE retention. Harmless only while CORE never
+     idles. **Never boot a kernel with 0041 but without 0043.** Workaround 1 (DPLL3 always locked) is in. Open question
+     for the session: does CORE retain with DPLL3 locked? The reference says no, but it tested that while the watchdog
+     still blocked CORE; advisory 1.84 rules it out only for OFF and open switch retention.
+     If no: workaround 2 (L3 to OPP50 from SRAM with SDRC timings, VDD2 at OPP100, around each retention; the reference's
+     `clkt34xx_dpll3m2.c`) is a real port and needs its own design and the owner's go.
+   - Later, if it retains: I2C's 1 s autosuspend (the script sets 0 at run time), PRM_CLKSETUP 10 ms -> 3.45 ms as stock.
+   - Kernel tree: `external/linux` is on branch `n9-v35b` (= the exported patches); `n9` is still v34, `n9-v35` a
+     superseded draft.
+   First half, for reference:
    First half done on v34 (2026-12-19; v33 before it: `build/hw/pm-20261219-231544/`). Phone off.
    - **v34 needs its own modules** (now in `/srv/n9-rootfs`; same release string). To boot v33 or older, first
      put its modules back: `build/modules-v33` has v33's, the module step is `scripts/build-rootfs.sh modules`.

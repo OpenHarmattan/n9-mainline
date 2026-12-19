@@ -1,0 +1,156 @@
+From ab7cd5cb79ede9c05f382524a41e6d300076028e Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Sun, 20 Dec 2026 00:04:25 +0100
+Subject: [PATCH 42/45] thermal: ti-soc-thermal: Run the OMAP3 sensor's clock
+ only for conversions
+
+The bandgap sensor of OMAP3 has no continuous mode: every temperature
+read starts a conversion. Its functional clock stays on from probe all
+the same, and as it is a clock of the CORE power domain, CORE can never
+go to retention.
+
+Enable the clock only for a conversion on sensors without a continuous
+mode. After a context loss these need no conversion either, the next read
+starts one. Nothing changes for the other SoCs: OMAP4 has a continuous
+mode, and OMAP5 and DRA7 do not control the clock.
+
+Found by zsavajji in rm696_mainline_port.
+---
+ drivers/thermal/ti-soc-thermal/ti-bandgap.c | 57 ++++++++++++++++-----
+ 1 file changed, 43 insertions(+), 14 deletions(-)
+
+diff --git a/drivers/thermal/ti-soc-thermal/ti-bandgap.c b/drivers/thermal/ti-soc-thermal/ti-bandgap.c
+index 13b00bcc747..936c642e8b5 100644
+--- a/drivers/thermal/ti-soc-thermal/ti-bandgap.c
++++ b/drivers/thermal/ti-soc-thermal/ti-bandgap.c
+@@ -41,6 +41,22 @@ static int bandgap_omap_cpu_notifier(struct notifier_block *nb,
+ 				  unsigned long cmd, void *v);
+ #endif
+ 
++/*
++ * Sensors without a continuous mode convert only when they are read. They need
++ * the functional clock just for that, and it must not stay on: it would keep
++ * the OMAP3 CORE power domain from idling.
++ */
++static bool ti_bandgap_clk_on_demand(struct ti_bandgap *bgp)
++{
++	return TI_BANDGAP_HAS(bgp, CLK_CTRL) && !TI_BANDGAP_HAS(bgp, MODE_CONFIG);
++}
++
++/* The functional clock of the sensors that need it all the time */
++static bool ti_bandgap_clk_always_on(struct ti_bandgap *bgp)
++{
++	return TI_BANDGAP_HAS(bgp, CLK_CTRL) && TI_BANDGAP_HAS(bgp, MODE_CONFIG);
++}
++
+ /***   Helper functions to access registers and their bitfields   ***/
+ 
+ /**
+@@ -531,15 +547,26 @@ int ti_bandgap_read_temperature(struct ti_bandgap *bgp, int id,
+ 	if (ret)
+ 		return ret;
+ 
+-	if (!TI_BANDGAP_HAS(bgp, MODE_CONFIG)) {
+-		ret = ti_bandgap_force_single_read(bgp, id);
++	if (ti_bandgap_clk_on_demand(bgp)) {
++		ret = clk_prepare_enable(bgp->fclock);
+ 		if (ret)
+ 			return ret;
+ 	}
+ 
+-	spin_lock(&bgp->lock);
+-	temp = ti_bandgap_read_temp(bgp, id);
+-	spin_unlock(&bgp->lock);
++	if (!TI_BANDGAP_HAS(bgp, MODE_CONFIG))
++		ret = ti_bandgap_force_single_read(bgp, id);
++
++	if (!ret) {
++		spin_lock(&bgp->lock);
++		temp = ti_bandgap_read_temp(bgp, id);
++		spin_unlock(&bgp->lock);
++	}
++
++	if (ti_bandgap_clk_on_demand(bgp))
++		clk_disable_unprepare(bgp->fclock);
++
++	if (ret)
++		return ret;
+ 
+ 	ret = ti_bandgap_adc_to_mcelsius(bgp, temp, &temp);
+ 	if (ret)
+@@ -954,7 +981,7 @@ int ti_bandgap_probe(struct platform_device *pdev)
+ 		dev_err(&pdev->dev, "Cannot re-set clock rate. Continuing\n");
+ 
+ 	bgp->clk_rate = clk_rate;
+-	if (TI_BANDGAP_HAS(bgp, CLK_CTRL))
++	if (ti_bandgap_clk_always_on(bgp))
+ 		clk_prepare_enable(bgp->fclock);
+ 
+ 
+@@ -1056,7 +1083,7 @@ int ti_bandgap_probe(struct platform_device *pdev)
+ 	}
+ 	ti_bandgap_power(bgp, false);
+ disable_clk:
+-	if (TI_BANDGAP_HAS(bgp, CLK_CTRL))
++	if (ti_bandgap_clk_always_on(bgp))
+ 		clk_disable_unprepare(bgp->fclock);
+ put_clks:
+ 	clk_put(bgp->div_clk);
+@@ -1093,7 +1120,7 @@ void ti_bandgap_remove(struct platform_device *pdev)
+ 
+ 	ti_bandgap_power(bgp, false);
+ 
+-	if (TI_BANDGAP_HAS(bgp, CLK_CTRL))
++	if (ti_bandgap_clk_always_on(bgp))
+ 		clk_disable_unprepare(bgp->fclock);
+ 	clk_put(bgp->fclock);
+ 	clk_put(bgp->div_clk);
+@@ -1150,9 +1177,11 @@ static int ti_bandgap_restore_ctxt(struct ti_bandgap *bgp)
+ 			ti_bandgap_writel(bgp, rval->tshut_threshold,
+ 					  tsr->tshut_threshold);
+ 		/* Force immediate temperature measurement and update
+-		 * of the DTEMP field
++		 * of the DTEMP field. Not with the clock off: every read
++		 * starts its own conversion then.
+ 		 */
+-		ti_bandgap_force_single_read(bgp, i);
++		if (!ti_bandgap_clk_on_demand(bgp))
++			ti_bandgap_force_single_read(bgp, i);
+ 
+ 		if (TI_BANDGAP_HAS(bgp, COUNTER))
+ 			ti_bandgap_writel(bgp, rval->bg_counter,
+@@ -1179,7 +1208,7 @@ static int ti_bandgap_suspend(struct device *dev)
+ 	err = ti_bandgap_save_ctxt(bgp);
+ 	ti_bandgap_power(bgp, false);
+ 
+-	if (TI_BANDGAP_HAS(bgp, CLK_CTRL))
++	if (ti_bandgap_clk_always_on(bgp))
+ 		clk_disable_unprepare(bgp->fclock);
+ 
+ 	bgp->is_suspended = true;
+@@ -1201,14 +1230,14 @@ static int bandgap_omap_cpu_notifier(struct notifier_block *nb,
+ 			break;
+ 		ti_bandgap_save_ctxt(bgp);
+ 		ti_bandgap_power(bgp, false);
+-		if (TI_BANDGAP_HAS(bgp, CLK_CTRL))
++		if (ti_bandgap_clk_always_on(bgp))
+ 			clk_disable(bgp->fclock);
+ 		break;
+ 	case CPU_CLUSTER_PM_ENTER_FAILED:
+ 	case CPU_CLUSTER_PM_EXIT:
+ 		if (bgp->is_suspended)
+ 			break;
+-		if (TI_BANDGAP_HAS(bgp, CLK_CTRL))
++		if (ti_bandgap_clk_always_on(bgp))
+ 			clk_enable(bgp->fclock);
+ 		ti_bandgap_power(bgp, true);
+ 		ti_bandgap_restore_ctxt(bgp);
+@@ -1223,7 +1252,7 @@ static int ti_bandgap_resume(struct device *dev)
+ {
+ 	struct ti_bandgap *bgp = dev_get_drvdata(dev);
+ 
+-	if (TI_BANDGAP_HAS(bgp, CLK_CTRL))
++	if (ti_bandgap_clk_always_on(bgp))
+ 		clk_prepare_enable(bgp->fclock);
+ 
+ 	ti_bandgap_power(bgp, true);

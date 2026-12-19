@@ -1,0 +1,3 @@
+# UART3 has no device on it, but 8250_omap never suspends such a port on its own (delay -1), and
+# that keeps the PER power domain on. UART1 and UART4 are disabled in the DT; UART2 is Bluetooth.
+ACTION!="remove", SUBSYSTEM=="platform", KERNEL=="49020000.serial", ATTR{power/autosuspend_delay_ms}="3000"

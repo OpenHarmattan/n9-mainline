@@ -1,0 +1,46 @@
+From 6afe2e6c89c54261f99b8cbcf92ff0f0e1b436b6 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Sun, 20 Dec 2026 00:05:04 +0100
+Subject: [PATCH 44/45] ARM: dts: ti: omap3-n9: Disable the unused UARTs and
+ the USB host
+
+UART1 and UART4 are not wired on the Nokia N9, and it has no USB host
+port apart from the OTG controller. The drivers keep all of them active,
+and with them the CORE, PER and USBHOST power domains.
+
+Disable them. UART3 is left alone.
+
+The UART wiring is from zsavajji's rm696_mainline_port.
+---
+ arch/arm/boot/dts/ti/omap/omap3-n9.dts | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+
+diff --git a/arch/arm/boot/dts/ti/omap/omap3-n9.dts b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+index f0fcc8857da..92ac3870bc3 100644
+--- a/arch/arm/boot/dts/ti/omap/omap3-n9.dts
++++ b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+@@ -252,6 +252,24 @@ lcd0_in: endpoint {
+ 	};
+ };
+ 
++/* Not wired. Enabled, they keep the CORE and PER power domains on. */
++&uart1 {
++	status = "disabled";
++};
++
++&uart4 {
++	status = "disabled";
++};
++
++/* No USB host port: the only connector is on the OTG controller */
++&usbhshost {
++	status = "disabled";
++};
++
++&usbhstll {
++	status = "disabled";
++};
++
+ /* The WL1271 Wi-Fi on SDIO; the N950 has it on SPI instead */
+ &mmc3 {
+ 	status = "okay";

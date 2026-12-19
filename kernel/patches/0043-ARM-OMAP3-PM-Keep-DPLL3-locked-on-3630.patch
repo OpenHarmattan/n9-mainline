@@ -1,0 +1,73 @@
+From e8ec506ee8a85dee0914e8333fa94c21fe21f7b7 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Sun, 20 Dec 2026 00:04:25 +0100
+Subject: [PATCH 43/45] ARM: OMAP3: PM: Keep DPLL3 locked on 3630
+
+DM3730 advisory 1.85 ("PRCM DPLL Control FSM Removes SDRC_IDLEREQ Before
+DPLL3 Locks", SPRZ319): with DPLL3 in automatic mode, a wakeup while it
+goes to bypass can release the SDRC before DPLL3 has locked again. The
+SDRAM then runs from the bypass clock, and its DLL may or may not lock.
+All 3630 revisions are affected.
+
+DPLL3 is in automatic mode here since omap2_clk_enable_autoidle_all().
+This does no harm while something keeps the CORE power domain on, which
+is the case on most boards, but it does once CORE goes to retention.
+
+Use TI's workaround 1 and keep DPLL3 locked. Advisory 1.84 rules that out
+for CORE OFF and open switch retention, which need more work on 3630
+anyway; OFF mode is disabled by default.
+
+Found by zsavajji in rm696_mainline_port.
+---
+ arch/arm/mach-omap2/pm34xx.c | 24 ++++++++++++++++++++++++
+ 1 file changed, 24 insertions(+)
+
+diff --git a/arch/arm/mach-omap2/pm34xx.c b/arch/arm/mach-omap2/pm34xx.c
+index 9992549c733..d38cb3e433c 100644
+--- a/arch/arm/mach-omap2/pm34xx.c
++++ b/arch/arm/mach-omap2/pm34xx.c
+@@ -23,6 +23,7 @@
+ #include <linux/list.h>
+ #include <linux/err.h>
+ #include <linux/clk.h>
++#include <linux/clk/ti.h>
+ #include <linux/delay.h>
+ #include <linux/slab.h>
+ #include <linux/of.h>
+@@ -469,6 +470,26 @@ static void __init omap3_pm_check_pmic(void)
+ 	}
+ }
+ 
++/*
++ * DM3730 advisory 1.85 (SPRZ319), all 3630 revisions: with DPLL3 in automatic
++ * mode, a wakeup that comes while it goes to bypass can release the SDRC from
++ * idle before DPLL3 has locked again, so that the SDRAM runs from a clock that
++ * is too slow for its DLL. Keep DPLL3 locked (workaround 1). Workaround 2 would
++ * let it stop in CORE retention, but needs L3 at OPP50 and VDD2 at the voltage
++ * of OPP100 around every transition.
++ *
++ * This takes a count that omap2_clk_enable_autoidle_all() does not drop.
++ */
++static void __init omap3630_deny_dpll3_autoidle(void)
++{
++	struct clk *clk = clk_get(NULL, "dpll3_ck");
++
++	if (IS_ERR(clk) || omap2_clk_deny_idle(clk))
++		pr_err("PM: cannot keep DPLL3 locked, CORE retention is not safe\n");
++	if (!IS_ERR(clk))
++		clk_put(clk);
++}
++
+ int __init omap3_pm_init(void)
+ {
+ 	struct power_state *pwrst, *tmp;
+@@ -480,6 +501,9 @@ int __init omap3_pm_init(void)
+ 
+ 	pm_errata_configure();
+ 
++	if (cpu_is_omap3630())
++		omap3630_deny_dpll3_autoidle();
++
+ 	/* XXX prcm_setup_regs needs to be before enabling hw
+ 	 * supervised mode for powerdomains */
+ 	prcm_setup_regs();
