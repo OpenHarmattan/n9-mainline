@@ -1,7 +1,7 @@
 From 355d3ee4a81c407aaf14a8b73b76f044585db488 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 16:00:25 +0100
-Subject: [PATCH 11/34] drm/omap: Report no vblank for manually updated
+Subject: [PATCH 11/35] drm/omap: Report no vblank for manually updated
  displays
 
 A manually updated display (DSI command mode) has no vblank: the DISPC

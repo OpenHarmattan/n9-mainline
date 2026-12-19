@@ -1,0 +1,38 @@
+From 5c648f1e6113aece3910b21a6990a3f502bb054d Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Sat, 19 Dec 2026 11:54:24 +0100
+Subject: [PATCH 34/35] ARM: dts: ti: omap3-n9: Add the touchscreen
+
+The Nokia N9 has an Atmel maXTouch touchscreen controller on I2C2 at
+address 0x4b. Its interrupt line is GPIO 61 and its reset line GPIO 81;
+the analog supply is VAUX1 (2.8 V) and the digital supply VIO (1.8 V),
+as in Nokia's board file (board-rm696-peripherals.c).
+
+The controller runs the configuration stored in its own non-volatile
+memory, so no configuration file is needed.
+
+The node is based on the one in zsavajji's rm696 port.
+---
+ arch/arm/boot/dts/ti/omap/omap3-n9.dts | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/arch/arm/boot/dts/ti/omap/omap3-n9.dts b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+index fbeb904706f..8e8c89a4bb8 100644
+--- a/arch/arm/boot/dts/ti/omap/omap3-n9.dts
++++ b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+@@ -103,6 +103,15 @@ smia_1_1: endpoint {
+ 		};
+ 	};
+ 
++	touchscreen@4b {
++		compatible = "atmel,maxtouch";
++		reg = <0x4b>;
++		interrupts-extended = <&gpio2 29 IRQ_TYPE_EDGE_FALLING>; /* gpio 61 */
++		reset-gpios = <&gpio3 17 GPIO_ACTIVE_LOW>; /* gpio 81 */
++		vdda-supply = <&vaux1>;
++		vdd-supply = <&vio>;
++	};
++
+ 	bq27521: fuel-gauge@55 {
+ 		compatible = "ti,bq27521";
+ 		reg = <0x55>;
