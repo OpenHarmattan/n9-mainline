@@ -3,7 +3,7 @@
 Last updated: 2026-12-20 ~17:10 CET (**Idle hunt parked: 35-36 mA dark on v36, cause not found.** Stock held at retention draws 8.0 mA, with OFF
 3.2 mA, so OFF mode is worth only ~5 mA and ~27 mA is waste in our retention state (~4.5 of it DPLL3). The retention voltage does drop and the SoC's core
 supplies answer by a few mA only, so most of the waste is probably outside VDD1/VDD2. Ruled-out list and open ideas: Next steps 0, "Parked".
-Branch `n9-idle-chips`, merged into `main`. Phone powered off from v36-rescue. **Next: audio** (owner's choice, Next steps 00): design first.)
+Branch `n9-idle-chips`, merged into `main`. Phone powered off from v36-rescue. **Next: audio** (owner's choice, Next steps 00): designed, next the plan.)
 Earlier, ~12:20 CET (**Stock Harmattan idles at 3 mA on this phone (same gauge), against our 35-36 mA on v36. So the
 ~32 mA gap is real and ours. Stock is in C7 with MPU and CORE OFF 98 % of the time; we stop at retention and have no TWL sleep scripts.**
 `scripts/stock-power.sh`, `build/hw/stock-power-20261220-121803/`. Branch `n9-idle-chips`, not merged; script and this update not committed.
@@ -1206,7 +1206,8 @@ fix the vblank wait, and blank + poweroff.
 
 ### Next steps
 
-00. **Audio (phase 3), chosen by the owner on 2026-12-20; nothing done yet.** Speaker, headphones, microphones. Design first. Known so far:
+00. **Audio (phase 3), chosen by the owner on 2026-12-20; designed, nothing built.** Design: `docs/superpowers/specs/2026-12-20-n9-audio-design.md`
+   (branch `n9-audio`). Order: speaker and microphones, then headphones chosen by hand. **Plug detection is wanted too, but after other work.** Next: the plan. Known:
    - the reference has a working driver for both of Nokia's cards (its `sound/soc/ti/dfl61.c`, `omap3-n9-audio.dtsi`, `docs/audio.md`): TWL5031 codec on
      McBSP3 (speaker, earpiece, digital mics), TLV320DAC33 + TPA6140A2 on McBSP2 (headphones);
    - the speaker amp's enable, TWL GPIO 7, floats on our kernel (input, no pull): the audio driver must own it and keep it low when idle;
