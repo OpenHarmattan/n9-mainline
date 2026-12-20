@@ -26,8 +26,8 @@ STEP=${1:-all}
 FWTAR=${FWTAR:-firmware/n9-20261216-200141/firmware-stock.tar.gz}
 NVS=build/wifi/wl127x-nvs.bin
 # Wi-Fi: firmware (wl127x-fw-5-sr.bin, non-free-firmware) and tools; also in the build's --include.
-PACKAGES="firmware-ti-connectivity iw wpasupplicant iperf3"
-PACKAGES_CSV=$(echo $PACKAGES | tr ' ' ,)
+PACKAGES="firmware-ti-connectivity iw wpasupplicant iperf3 alsa-utils alsa-ucm-conf"
+PACKAGES_CSV=$(echo "$PACKAGES" | tr ' ' ,)
 
 # Extra docker args first (the install step mounts $NFSROOT; build must not, or docker would
 # create it as root), then the command.
@@ -38,8 +38,9 @@ in_root_container() {
 
 if [ "$STEP" = inner-build ]; then
     mkdir -p build/rootfs
+    # shellcheck disable=SC2016  # mmdebstrap supplies $1 to the customize hook
     mmdebstrap --arch=armhf --variant=minbase --mode=root --format=tar \
-        --include=systemd-sysv,udev,dbus,systemd-timesyncd,openssh-server,busybox,kmod,iproute2,iputils-ping,netbase,ca-certificates,procps,less,nano,psmisc,util-linux,i2c-tools,bluez,bluez-obexd,bluez-tools,pipewire,wireplumber,pipewire-audio,libspa-0.2-bluetooth,dbus-user-session,libpam-systemd,rfkill,evtest,$PACKAGES_CSV \
+        --include=systemd-sysv,udev,dbus,systemd-timesyncd,openssh-server,busybox,kmod,iproute2,iputils-ping,netbase,ca-certificates,procps,less,nano,psmisc,util-linux,i2c-tools,bluez,bluez-obexd,bluez-tools,pipewire,wireplumber,pipewire-audio,libspa-0.2-bluetooth,dbus-user-session,libpam-systemd,rfkill,evtest,"$PACKAGES_CSV" \
         --customize-hook='/work/scripts/build-rootfs.sh inner-customize "$1"' \
         trixie "$TAR.tmp" \
         "deb http://deb.debian.org/debian trixie main non-free-firmware" \
@@ -56,7 +57,9 @@ if [ "$STEP" = inner-customize ]; then
     # cp -a also gives $R itself the overlay's (host user's) owner; mmdebstrap then packs every
     # file as root:root (--owner=0), losing e.g. root:shadow and n9's home. Give it back.
     chown root:root "$R"
-    chown -R root:root "$R/etc"
+    (cd rootfs/overlay && find . -mindepth 1) | while read -r p; do
+        chown -h root:root "$R/$p"
+    done
     # Root: SSH key only, no password.
     install -d -m 700 "$R/root/.ssh"
     install -m 600 build/authorized_keys "$R/root/.ssh/authorized_keys"

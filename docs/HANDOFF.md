@@ -1,6 +1,12 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-20 ~17:10 CET (**Idle hunt parked: 35-36 mA dark on v36, cause not found.** Stock held at retention draws 8.0 mA, with OFF
+Last updated: 2026-12-20 ~22:35 CET (**Audio Tasks 1–2: kernel v37 built, not booted.** Patches 0046–0048 add
+auxiliary devices to `omap-twl4030` and the N9 speaker amplifier and microphones; LOCAL is now 0049. Both
+`build/zImage-n9-v37` and `-v37-rescue` built, DT binding check passed, v36/v37 schema diagnostics identical.
+The v37 modules and `alsa-utils`/`alsa-ucm-conf` are installed in the Debian NFS root.
+`scripts/audio-test.sh` and `scripts/audio_tool.py` are ready for the first hardware session.
+Branch `n9-audio`, phone still off. **Next: audio Task 3, raw ALSA speaker and microphone session with the owner.**)
+Earlier, 2026-12-20 ~17:10 CET (**Idle hunt parked: 35-36 mA dark on v36, cause not found.** Stock held at retention draws 8.0 mA, with OFF
 3.2 mA, so OFF mode is worth only ~5 mA and ~27 mA is waste in our retention state (~4.5 of it DPLL3). The retention voltage does drop and the SoC's core
 supplies answer by a few mA only, so most of the waste is probably outside VDD1/VDD2. Ruled-out list and open ideas: Next steps 0, "Parked".
 Branch `n9-idle-chips`, merged into `main`. Phone powered off from v36-rescue. **Next: audio** (owner's choice, Next steps 00): designed, next the plan.)
@@ -1206,8 +1212,8 @@ fix the vblank wait, and blank + poweroff.
 
 ### Next steps
 
-00. **Audio (phase 3), chosen by the owner on 2026-12-20; designed, nothing built.** Design: `docs/superpowers/specs/2026-12-20-n9-audio-design.md`
-   (branch `n9-audio`). Order: speaker and microphones, then headphones chosen by hand. **Plug detection is wanted too, but after other work.** Next: the plan. Known:
+00. **Audio (phase 3), chosen by the owner on 2026-12-20; Tasks 1–2 built, v37 awaits hardware.** Design: `docs/superpowers/specs/2026-12-20-n9-audio-design.md`
+   (branch `n9-audio`), plan `docs/superpowers/plans/2026-12-20-n9-audio.md`. Order: speaker and microphones, then headphones chosen by hand. **Plug detection is wanted too, but after other work.** Next: Task 3 (boot v37, quiet-first listening and recording, then duplex). Known:
    - the reference has a working driver for both of Nokia's cards (its `sound/soc/ti/dfl61.c`, `omap3-n9-audio.dtsi`, `docs/audio.md`): TWL5031 codec on
      McBSP3 (speaker, earpiece, digital mics), TLV320DAC33 + TPA6140A2 on McBSP2 (headphones);
    - the speaker amp's enable, TWL GPIO 7, floats on our kernel (input, no pull): the audio driver must own it and keep it low when idle;
