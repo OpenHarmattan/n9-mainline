@@ -1,6 +1,9 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-20 ~10:50 CET (**CORE and PER retention work on kernel v35** = v34 + patches 0041-0044 (watchdog
+Last updated: 2026-12-20 ~11:10 CET (**CORE retention saves no measurable power: 82.6 mA with and without it**
+(v35-rescue, cable out, `build/hw/power-20261220-110610/`, new `scripts/power-log.sh`). Something outside CORE draws
+~80 mA. Phone powered off. Next: find it; OFF mode is not worth it before that (Next steps 0).)
+Earlier, ~10:50 CET (**CORE and PER retention work on kernel v35** = v34 + patches 0041-0044 (watchdog
 force idle, temperature sensor clock only for conversions, DPLL3 kept locked, UART1/4 and USB host off; LOCAL now 0045);
 `build/hw/coreret-20261220-103623/`, `build/hw/pmstress-20261220-104043/`, branch `n9-core-retention`, merged into
 `main`. Phone powered off. Next: power figures, then the owner's choice (Next steps 0).**
@@ -1198,10 +1201,23 @@ fix the vblank wait, and blank + poweroff.
    - **v35 Debian, cable in** (`build/hw/pmstress-20261220-104043/`): voltages match at 300/600/800 MHz, 670 checksums, 0 wrong.
      The udev rule `72-n9-runtime-pm.rules` is in `/srv/n9-rootfs`; UART3 suspends with it. CORE retention in Debian is
      not tested (the NFS root needs the cable).
-   - **Power saving not measured:** the gauge gave single readings of 51-173 mA with the cable out, too noisy.
+   - **Power measured** (`scripts/power-log.sh`, `build/hw/power-20261220-110610/`, v35-rescue, cable out, fb0 blank = 1
+     (**but the owner saw the display on during the run**, so the figures include the panel),
+     LEDs off, one boot, alternating phases of 2 min, gauge read every 2 s):
+     all states allowed 82.7 / 82.3 / 82.8 mA (CORE in retention 90 %), C4 and deeper disabled 82.6 / 82.6 / 82.6 mA
+     (CORE 0 %); C1 only 153 mA. ~346 mW at 4.19 V. **So C3 saves ~70 mA and CORE retention nothing measurable (< 1 mA).**
+     Gauge not checked against a meter; an offset would shift all phases alike, not the differences.
+   - Checksums with CORE retention at 79 %: 105, 0 wrong (with the earlier 13: 118).
    - `wait-nolo.sh` now takes any USB port. It only watched 8-4; the cable went back into 8-5 and the phone booted Harmattan.
-   **Next, in order:** (a) real power figures: average current over minutes, cable out, v35-rescue, gauge logged to
-   RAM; compare with v34-rescue; a longer checksum run fits in the same session. (b) OFF mode, as its own design, if (a) says it is worth it.
+   **Next:** (a) find what draws the ~80 mA. First the panel: the owner saw it on although the
+     script wrote 1 to fb0/blank, and the supplies agree ( `vmmc2` = vpnl,
+     `vio` and `vpll2` still have users, panel reset high; `survey.txt` in the same directory).
+     Find out why that write does not turn it off (try 4 = powerdown), then repeat the run. Not tested either: the modem, whose power
+     state after a NOLO RAM boot is unknown (no driver, no GPIOs claimed); other chips without a driver.
+     Test one at a time with `power-log.sh`-style phases.
+     Also check that VDD1/VDD2 really drop in retention (PRM_VOLTCTRL 0x48307260, AUTO_RET): not read in this session. If
+     they stay at the "on" level, that alone could hide CORE retention's saving.
+   (b) OFF mode only after that: it can save little while the rest draws 80 mA.
    Background on the patches:
    - **0041, the running OMAP watchdog.** hwmod kept it in no-idle, and then CORE never idles although
      every status bit looks idle (found by the reference, NOTES.md "CORE retention found: the watchdog"). 0041: ti-sysc,
@@ -1858,6 +1874,8 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 ### Phone
 
+- 2026-12-20 ~10:45-11:10 (host time): v35-rescue power log, ~19 min with the cable out, read-only survey. Ended with
+  `poweroff`.
 - 2026-12-20 ~10:32-10:50 (host time): v35-rescue retention test, then one unplanned Harmattan boot (the waiter watched the
   wrong port), then v35 Debian. Ended with `systemctl poweroff`.
 - 2026-12-19 ~23:46-23:54 (host time): v34 stress, survey and one `systemctl reboot` caught by the armed
