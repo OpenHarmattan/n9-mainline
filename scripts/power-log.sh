@@ -8,6 +8,8 @@
 #        scripts/power-log.sh rest [SECONDS]    (default 20: unused power domains, eMMC, then the lights)
 #        scripts/power-log.sh supply [SECONDS]  (default 20: VAUX1 and VMMC2 on as stock has them, touch and camera in reset)
 #        scripts/power-log.sh amp [SECONDS]     (default 20: speaker amp's enable, TWL GPIO 7, low; then the panel's reset too)
+#        scripts/power-log.sh volt [SECONDS]    (default 20: retention voltage 0.975, 1.2, 0.975 and stock's 0.8375 V)
+#        scripts/power-log.sh cke [SECONDS]     (default 20: the SDRAM's CKE pads without their pull-ups, as Nokia's kernel)
 #        scripts/power-log.sh dpll [SECONDS]    (default 20: RISKY, owner's OK each time; DPLL3 may stop for 2 phases)
 #        scripts/power-log.sh fetch             (after the last phase and a replug)
 #        scripts/power-log.sh summary DIR
@@ -24,6 +26,9 @@
 # supply: stock idles with VAUX1 and VMMC2 on, we turn them off while the same chips keep VIO. The TWL's group
 # registers are written behind the kernel's back (VAUX1 2.8 V, VMMC2 3.0 V, the voltages the kernel set) and put back
 # at the end. Then a dump with the cable out: the TWL, pads, GPIO banks, clock and power domains.
+# volt: does the voltage really drop in retention? The RET field of PRM_VC_CMD_VAL_0/1 (VDD1, VDD2) set to the "on"
+# voltage: if the current does not rise, the drop never happens. Then stock's 0.8375 V, with VOLTSETUP1 longer
+# (the kernel's is for 0.975 V: too short a wait would wake CORE under voltage), checksums before and after.
 # dpll: DPLL3 locked, automatic, automatic with checksums and the lights, locked. Automatic without advisory 1.85's
 # workaround 2 can corrupt RAM or crash: rescue image only, the eMMC is unbound first.
 # The gauge is read every 2 s into RAM. The summary drops the first 10 s of each phase.
@@ -48,7 +53,7 @@ summary() {
             m = I[n] / N[n]; d = Q[n] / N[n] - m * m; if (d < 0) d = 0
             printf "%-9s %5d %8.1f %6.1f %7.3f %7.0f %7.0f%%\n", n, N[n], m, sqrt(d), V[n] / N[n], P[n] / N[n], R[n] }
     }' "$1/log.txt"
-    grep -e '^checksums' -e 'WRONG' -e '^DONE' -e '^cable' -e '^ERR' -e '^PANEL' -e '^CMT_EN' -e '^LINE' -e '^SET' -e '^SKIP' -e '^GFX' -e '^EMMC' -e '^DPLL' -e '^SUPPLIES' -e '^TWL' "$1/log.txt" || true
+    grep -e '^checksums' -e 'WRONG' -e '^DONE' -e '^cable' -e '^ERR' -e '^PANEL' -e '^CMT_EN' -e '^LINE' -e '^SET' -e '^SKIP' -e '^GFX' -e '^EMMC' -e '^DPLL' -e '^SUPPLIES' -e '^TWL' -e '^VOLT' -e '^CKE' "$1/log.txt" || true
 }
 case ${1:-} in
 start) M=start; S=${2:-120}; T=$((S * 17 / 2 + 60)) ;;
@@ -59,6 +64,8 @@ chips) M=chips; S=${2:-20}; T=$((S * 7 + 30)) ;;
 rest) M=rest; S=${2:-20}; T=$((S * 5 + 20)) ;;
 supply) M=supply; S=${2:-20}; T=$((S * 7 + 60)) ;;
 amp) M=amp; S=${2:-20}; T=$((S * 4 + 25)) ;;
+volt) M=volt; S=${2:-20}; T=$((S * 4 + 25)) ;;
+cke) M=cke; S=${2:-20}; T=$((S * 3 + 20)) ;;
 dpll) M=dpll; S=${2:-20}; T=$((S * 4 + 25)) ;;
 fetch)
     OUT=build/hw/power-$(date +%Y%m%d-%H%M%S); mkdir -p "$OUT"
@@ -67,7 +74,7 @@ fetch)
     grep -i -e 'Oops' -e 'eocz' -e 'mismatch' -e 'WARNING' -e 'omap_wdt' "$OUT/log.txt" || true
     echo "in $OUT"; exit ;;
 summary) summary "$2"; exit ;;
-*) sed -n '2,32p' "$0"; exit 2 ;;
+*) sed -n '2,38p' "$0"; exit 2 ;;
 esac
 case $S in ''|*[!0-9]*) echo "SECONDS must be a number" >&2; exit 2 ;; esac
 { echo "SECS=$S MODE=$M"; cat <<'PHONE'; } | on_phone 'cat >/tmp/power.sh; rm -f /tmp/power.log; setsid sh /tmp/power.sh </dev/null >/tmp/power.log 2>&1 &'
@@ -230,6 +237,27 @@ if [ $MODE = amp ]; then
     m 49052094 0x00800000; echo "SET panel reset back: bank 3 out $(m 4905203c)"
     echo in >$G/gpio$n/direction; echo "SET amp back to $(state)"; phase asis2 7 $SECS :
     echo "DONE at $(now): plug the cable in"; exit
+fi
+if [ $MODE = volt ]; then
+    grep -q mmcblk /proc/mounts && { echo "ERR eMMC mounted, stop"; exit; }
+    V0=4830722c; V1=48307230; VS=48307290; vs=$(m $VS)
+    [ $(($(m $V0) & 0xff00)) = $((0x1e00)) ] && [ $(($(m $V1) & 0xff00)) = $((0x1e00)) ] || { echo "ERR RET voltage not 0x1E: $(m $V0) $(m $V1)"; exit; }
+    ret() { for a in $V0 $V1; do m $a $((($(m $a) & 0xffff00ff) | ($1 << 8))); done; echo "VOLT RET $1: $(m $V0) $(m $V1), VOLTSETUP1 $(m $VS), VOLTCTRL $(m 48307260), VC errors $(m 48306818)"; }
+    hash; ret 0x1e; phase v975a 7 $SECS :
+    ret 0x30; phase v1200 7 $SECS :
+    ret 0x1e; phase v975b 7 $SECS :
+    m $VS 0x01100110; ret 0x13; phase v8375 7 $SECS :; hash
+    ret 0x1e; m $VS $vs; echo "VOLT VOLTSETUP1 back to $(m $VS)"; hash
+    echo "checksums $N, wrong $BAD"; echo "DONE at $(now): plug the cable in"; exit
+fi
+if [ $MODE = cke ]; then
+    cke() { for a in 48002262 48002264; do busybox devmem 0x$a 16 $1; done; echo "CKE pads $(busybox devmem 0x48002262 16) $(busybox devmem 0x48002264 16)"; }
+    c0=$(busybox devmem 0x48002262 16); c1=$(busybox devmem 0x48002264 16)
+    [ $((c0)) = $((0x118)) ] && [ $((c1)) = $((0x118)) ] || { echo "ERR CKE pads $c0 $c1, expected 0x0118"; exit; }
+    hash; echo "CKE pads $c0 $c1"; phase pull1 7 $SECS :
+    cke 0x0100; phase nopull 7 $SECS :; hash
+    cke 0x0118; phase pull2 7 $SECS :; hash
+    echo "checksums $N, wrong $BAD"; echo "DONE at $(now): plug the cable in"; exit
 fi
 if [ $MODE = dpll ]; then
     grep -q mmcblk /proc/mounts && { echo "ERR eMMC mounted, stop"; exit; }

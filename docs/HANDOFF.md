@@ -1,9 +1,9 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-20 ~17:00 CET (**Stock held at retention draws 8.0 mA, with OFF 3.2 mA: OFF mode is worth only ~5 mA.
-So ~27 of our 35-36 mA is waste in retention (~4.5 of it DPLL3).** Ruled out since: VAUX1/VMMC2 off, touch, camera and panel resets, the speaker amp,
-the flash chip. The 6.18 reference is no known-good here: its CORE never retains in our rescue shell. Next: does the voltage really drop in retention?
-(Next steps 0, "Next: (a)"). Branch `n9-idle-chips`; today's afternoon changes not committed. Phone powered off from the reference kernel.)
+Last updated: 2026-12-20 ~17:10 CET (**Idle hunt parked: 35-36 mA dark on v36, cause not found.** Stock held at retention draws 8.0 mA, with OFF
+3.2 mA, so OFF mode is worth only ~5 mA and ~27 mA is waste in our retention state (~4.5 of it DPLL3). The retention voltage does drop and the SoC's core
+supplies answer by a few mA only, so most of the waste is probably outside VDD1/VDD2. Ruled-out list and open ideas: Next steps 0, "Parked".
+Branch `n9-idle-chips`, merged into `main`. Phone powered off from v36-rescue. **Next: audio** (owner's choice, Next steps 00): design first.)
 Earlier, ~12:20 CET (**Stock Harmattan idles at 3 mA on this phone (same gauge), against our 35-36 mA on v36. So the
 ~32 mA gap is real and ours. Stock is in C7 with MPU and CORE OFF 98 % of the time; we stop at retention and have no TWL sleep scripts.**
 `scripts/stock-power.sh`, `build/hw/stock-power-20261220-121803/`. Branch `n9-idle-chips`, not merged; script and this update not committed.
@@ -1206,8 +1206,14 @@ fix the vblank wait, and blank + poweroff.
 
 ### Next steps
 
+00. **Audio (phase 3), chosen by the owner on 2026-12-20; nothing done yet.** Speaker, headphones, microphones. Design first. Known so far:
+   - the reference has a working driver for both of Nokia's cards (its `sound/soc/ti/dfl61.c`, `omap3-n9-audio.dtsi`, `docs/audio.md`): TWL5031 codec on
+     McBSP3 (speaker, earpiece, digital mics), TLV320DAC33 + TPA6140A2 on McBSP2 (headphones);
+   - the speaker amp's enable, TWL GPIO 7, floats on our kernel (input, no pull): the audio driver must own it and keep it low when idle;
+   - this unit's speaker tests so far were Bluetooth A2DP only. Keep first playbacks quiet;
+   - afterwards re-run `scripts/power-log.sh ret`: a newly driven chip might explain part of the parked idle current.
 0. **Idle power: 35-36 mA dark on v36 (2026-12-20). Chips and unused domains ruled out since.
-   Stock idles at 3 mA, 8 mA when held at retention. Start at "Next: (a)" below: the retention voltage.** Use `scripts/power-log.sh` (modes `panel`, `ret`, `modem`, `chips`, `rest`, `dpll`; each 1.5-3 min unplugged).
+   Stock idles at 3 mA, 8 mA when held at retention. Parked; see "Parked" below.** Use `scripts/power-log.sh` (modes `panel`, `ret`, `modem`, `chips`, `rest`, `dpll`; each 1.5-3 min unplugged).
    **cpufreq/cpuidle: CORE and PER retention done on v35 (2026-12-20, branch `n9-core-retention`, merged into `main`).**
    Modules identical to v34's. Results:
    - **v35-rescue, cable out** (`build/hw/coreret-20261220-103623/`): idle phase of 29 s: CORE in retention 87 % of the time
@@ -1300,10 +1306,14 @@ fix the vblank wait, and blank + poweroff.
    - **6.18 reference, rescue shell, OFF mode off** (`scripts/idle-compare.sh`, `build/hw/idle-6.18.55-n9-reference-ga036c7b31b72-20261220-164746/`): 59-64 mA, CORE and PER
      never in retention (UART3's clock on, VAUX1 on), so not comparable as it is. Its retention command voltage is the same as ours (0x1E).
      `idle-compare.sh diff DIR1 DIR2` lists the registers that differ. **End a reference session with `poweroff`, never a reboot into our kernel** (TWL scripts, above).
-   **Next:** (a) **Is the voltage really lower in retention?** Retention saves < 1 mA over C3, although CORE's clocks and VDD2 should fall; suspicious, not proven.
-     Test on v36-rescue: lower the RET field of PRM_VC_CMD_VAL_0/1 (0x4830722c/7230, now 0x1E = 0.975 V) to stock's 0.8375 V (0x13) and look for any change;
-     repeat with DPLL3 automatic (owner's OK each time). No change at all means the command never takes effect.
-     Then: a known-good to compare with, i.e. the reference made to retain (UART3 autosuspend, its CORE blocker), or our drivers loaded in the rescue image.
+   - **Retention voltage (`power-log.sh volt`, `build/hw/power-20261220-165406/`, 20 s phases):** RET command 0.975 V 36.0 / 36.0 mA, 1.2 V 38.5,
+     stock's 0.8375 V 35.0 (VOLTSETUP1 raised to 0x110 for it), 3 checksums, 0 wrong. So the drop does happen, and stock's value would save ~1 mA.
+   - **SDRAM CKE pads (`power-log.sh cke`, `build/hw/power-20261220-165627/`):** 0x0118 (pull-up) 35.7 / 36.5 mA, 0x0100 (as the reference, after Nokia and
+     SPRZ319F 1.40) 35.8. No saving, 0 of 3 checksums wrong. Worth taking over with OFF mode.
+   **Parked (2026-12-20).** Ideas not tried, in the order I would take them:
+     - a known-good to compare with: the 6.18 reference made to retain in the rescue shell (UART3's clock and its CORE blocker), at the same gauge;
+     - our drivers loaded in the rescue image (or v36 Debian with its root off NFS): Harmattan's drivers may put a chip to sleep that nobody does here;
+     - whether the SDRAM really enters self-refresh in retention (omap3_do_wfi asks for it; not verified).
      Also boot v36 Debian once (DT change only, modules as v35's).
    (b) OFF mode as its own design; worth ~5 mA (measured on stock), so after the retention waste. All warnings below still hold (secure RAM, advisories 1.84/1.85,
      SDRC, GPIO pads): do not just enable it.
@@ -1965,6 +1975,7 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 ### Phone
 
 - 2026-12-20 ~16:35-16:55 (host time): v36-rescue (two runs), then `reboot -f` into the 6.18 reference (one run). Ended with `poweroff -f` from the reference.
+- 2026-12-20 ~16:53-17:00 (host time): v36-rescue, two runs (`volt`, `cke`). Ended with `poweroff -f`.
 - 2026-12-20 ~16:20-16:31 (host time): stock Harmattan, `stock-power.sh ret`, ~8 min unplugged.
 - 2026-12-20 ~12:02-12:18 (host time): stock Harmattan, SDK mode, idle current log with 10 min unplugged. **Left running in
   Harmattan, cable in**; power it off before the next RAM boot. Files in its /dev/shm only (`n9-power.*`).
