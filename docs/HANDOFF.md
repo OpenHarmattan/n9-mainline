@@ -1,8 +1,12 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-20 ~12:00 CET (**Idle hunt, v36-rescue: Bluetooth, GPS, NFC, DAC33, FM, LED, vibra, TV-out, SGX, CAM and the eMMC
+Last updated: 2026-12-20 ~12:20 CET (**Stock Harmattan idles at 3 mA on this phone (same gauge), against our 35-36 mA on v36. So the
+~32 mA gap is real and ours. Stock is in C7 with MPU and CORE OFF 98 % of the time; we stop at retention and have no TWL sleep scripts.**
+`scripts/stock-power.sh`, `build/hw/stock-power-20261220-121803/`. Branch `n9-idle-chips`, not merged; script and this update not committed.
+Next: the TWL's sleep settings, then OFF mode (Next steps 0). Phone left in Harmattan on USB.)
+Earlier, ~12:00 CET (**Idle hunt, v36-rescue: Bluetooth, GPS, NFC, DAC33, FM, LED, vibra, TV-out, SGX, CAM and the eMMC
 are ruled out (~1 mA at most each). DPLL3, kept locked by patch 0043, costs ~4.5 mA (35 -> 30.5 mA with it stopping); ~30 mA unexplained.**
-Branch `n9-idle-chips`, not merged. Next: stock Harmattan's idle current on the same gauge (Next steps 0).)
+Next was: stock Harmattan's idle current on the same gauge (done, above).)
 Earlier, ~11:30 CET (**Idle current explained in part: the panel was lit in the earlier run (~49 mA) and the
 modem was on (~15 mA). Kernel v36 = v35 + patch 0045 (modem held off) idles at 35-36 mA, ~150 mW, dark.** v36-rescue booted; the Debian image
 has not. Branch `n9-panel-power`, merged into `main`. Phone powered off. Next: the remaining ~36 mA (Next steps 0).)
@@ -1199,7 +1203,7 @@ fix the vblank wait, and blank + poweroff.
 ### Next steps
 
 0. **Idle power: 35-36 mA dark on v36 (2026-12-20). Chips and unused domains ruled out since.
-   Start at "Next: (a)" below: stock's idle current on this phone.** Use `scripts/power-log.sh` (modes `panel`, `ret`, `modem`, `chips`, `rest`, `dpll`; each 1.5-3 min unplugged).
+   Stock idles at 3 mA. Start at "Next: (a)" below: the TWL's sleep settings.** Use `scripts/power-log.sh` (modes `panel`, `ret`, `modem`, `chips`, `rest`, `dpll`; each 1.5-3 min unplugged).
    **cpufreq/cpuidle: CORE and PER retention done on v35 (2026-12-20, branch `n9-core-retention`, merged into `main`).**
    Modules identical to v34's. Results:
    - **v35-rescue, cable out** (`build/hw/coreret-20261220-103623/`): idle phase of 29 s: CORE in retention 87 % of the time
@@ -1254,11 +1258,28 @@ fix the vblank wait, and blank + poweroff.
        included, against 45.5 with them steadily lit suggests they were mostly dark, so the oscillator did stop. Not confirmed by eye. Back to locked afterwards. **~30 mA remain unexplained, so DPLL3 is a part, not the main cause.**
      - A proper fix is workaround 2, as Nokia: DPLL3 automatic only around CORE idle, with L3 at OPP50 and VDD2 at OPP100's voltage
        (reference: `clkt34xx_dpll3m2.c`, `omap3_l3_idle_enter()`). Never ship automatic mode without it. The `dpll` mode needs the owner's OK each time.
-   **Next:** (a) read stock Harmattan's idle current on this phone with the same gauge (is ~30 mA real, or partly a gauge offset?), then the TWL's sleep settings. Older list: the remaining ~36 mA. Supplies we can switch are off (above), so look at chips fed from vio or straight from the
-     battery that nothing drives: Bluetooth (its reset/wake lines before `hci_nokia` loads), NFC, audio chips, camera side;
-     then the TWL, which has no sleep scripts here. One at a time, as a mode of `power-log.sh`. Also boot v36 Debian once
+   - **Stock Harmattan: 3 mA (2026-12-20 ~12:08-12:18 CET, `scripts/stock-power.sh`, `build/hw/stock-power-20261220-121803/`).** Cable out, 10 min:
+     - BATTERY_CURRENT (positive = discharging) settled in ~2 min, then 3.5 mA mean with a sample every 2 s (n 106) and 3.0 mA every 10 s
+       (n 31, min 3, max 4), ~4.20 V, ~13 mW. So the sampling costs little, and **~32 mA of our 35-36 mA is real, not a gauge offset**.
+     - Idle states over the last 150 s: C7 98 % of the time, CORE OFF for as long; PER OFF most of the whole uptime; SGX, CAM, DSS and
+       USB host OFF. **Stock's 3 mA is with OFF mode, so this run cannot say how much is OFF itself and how much the TWL's sleep
+       scripts, which OFF triggers.** This weakens the older "OFF mode can save little" argument below and above.
+     - Stock's regulators at that moment (kernel state, not the TWL's registers): vmmc1, vmmc2, vaux1, vpll2, vintana1/2, vintdig, vpll1, vio
+       "enabled"; vemmc, vsim, vaux2/3/4, vdac, VUSB* and vsdio off. 3 mA in spite of that, so some may be in a TWL sleep
+       mode (not checked).
+     - Limits: the value is BME's, in whole mA; its gauge plugin has a `_current_gain`, not checked. The coulomb counter did not move (its
+       unit looks like mAh, too coarse). Display files read "enabled" throughout, so they do not prove the panel dark; 3 mA does.
+       Flight mode, Wi-Fi, Bluetooth and the standby screen were as asked, not confirmed in the log. The phone clock was wrong (2011).
+     - Aegis refuses I2C to everyone but BME (EPERM on I2C_RDWR and I2C_SMBUS, also as devel-su root), hence Nokia's `bmedatalogger`.
+       So the TWL's registers cannot be read on stock that way either.
+     - The log also has cpuidle, pm_debug, interrupt and regulator snapshots (start, middle of each phase, end) for comparison.
+     - By the way: BME says the battery is LI4V35, 4350 mV maximum; our kernel charges to 4.20 V.
+   **Next:** (a) the TWL: dump its power resource registers on v36 (read only), and compare with Nokia's sleep setup in the stock kernel (binary
+     `zImage`, sources in `/mnt/storage/N9/`) and the reference port. See what can sleep without OFF (the sys_clkreq / nsleep path). Also boot v36 Debian once
      (DT change only, modules as v35's).
-   (b) OFF mode only after that: it can save little while the rest draws ~36 mA.
+   (b) OFF mode as its own design; it is now the main suspect together with the TWL. All warnings below still hold (secure RAM, advisories 1.84/1.85,
+     SDRC, GPIO pads): do not just enable it.
+   (c) DPLL3 workaround 2, ~4.5 mA (above).
    Background on the patches:
    - **0041, the running OMAP watchdog.** hwmod kept it in no-idle, and then CORE never idles although
      every status bit looks idle (found by the reference, NOTES.md "CORE retention found: the watchdog"). 0041: ti-sysc,
@@ -1915,6 +1936,8 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 ### Phone
 
+- 2026-12-20 ~12:02-12:18 (host time): stock Harmattan, SDK mode, idle current log with 10 min unplugged. **Left running in
+  Harmattan, cable in**; power it off before the next RAM boot. Files in its /dev/shm only (`n9-power.*`).
 - 2026-12-20 ~11:10-11:25 (host time): v35-rescue, two boots (the first oopsed in a trace probe of ours and was reset with
   sysrq-b, caught by the waiter), three short runs with the cable out. Ended with `poweroff -f`.
 - 2026-12-20 ~11:29-11:33 (host time): v36-rescue, one run with the cable out. Ended with `poweroff -f`.
