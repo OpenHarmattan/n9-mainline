@@ -1,7 +1,7 @@
 From 25028508b8b9d03a1a74f841f16f67768c2d9553 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Fri, 18 Dec 2026 22:31:08 +0100
-Subject: [PATCH 32/45] Bluetooth: hci_nokia: Don't lower RTS while the chip
+Subject: [PATCH 32/46] Bluetooth: hci_nokia: Don't lower RTS while the chip
  wakes the host
 
 The serdev device is runtime suspended when host-wakeup falls and the

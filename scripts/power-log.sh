@@ -3,6 +3,7 @@
 # Usage: scripts/power-log.sh start [SECONDS]   (default 120 per phase; then unplug the cable)
 #        scripts/power-log.sh panel [SECONDS]   (default 25: panel dark, lit, dark, all states allowed)
 #        scripts/power-log.sh ret [SECONDS]     (default 20: ret and noret only, twice each)
+#        scripts/power-log.sh modem [SECONDS]   (default 20: as booted, then cmt_en, gpio 23, held low)
 #        scripts/power-log.sh fetch             (after the last phase and a replug)
 #        scripts/power-log.sh summary DIR
 # One boot, alternating phases, so battery and temperature are the same for both sides:
@@ -32,12 +33,13 @@ summary() {
             m = I[n] / N[n]; d = Q[n] / N[n] - m * m; if (d < 0) d = 0
             printf "%-9s %5d %8.1f %6.1f %7.3f %7.0f %7.0f%%\n", n, N[n], m, sqrt(d), V[n] / N[n], P[n] / N[n], R[n] }
     }' "$1/log.txt"
-    grep -e '^checksums' -e 'WRONG' -e '^DONE' -e '^cable' -e '^ERR' -e '^PANEL' "$1/log.txt" || true
+    grep -e '^checksums' -e 'WRONG' -e '^DONE' -e '^cable' -e '^ERR' -e '^PANEL' -e '^CMT_EN' -e '^SUPPLIES' "$1/log.txt" || true
 }
 case ${1:-} in
 start) M=start; S=${2:-120}; T=$((S * 17 / 2 + 60)) ;;
 panel) M=panel; S=${2:-25}; T=$((S * 3 + 20)) ;;
 ret) M=ret; S=${2:-20}; T=$((S * 4 + 20)) ;;
+modem) M=modem; S=${2:-20}; T=$((S * 3 + 20)) ;;
 fetch)
     OUT=build/hw/power-$(date +%Y%m%d-%H%M%S); mkdir -p "$OUT"
     on_phone 'cat /tmp/power.log; echo "== dmesg"; dmesg' >"$OUT/log.txt"
@@ -45,7 +47,7 @@ fetch)
     grep -i -e 'Oops' -e 'eocz' -e 'mismatch' -e 'WARNING' -e 'omap_wdt' "$OUT/log.txt" || true
     echo "in $OUT"; exit ;;
 summary) summary "$2"; exit ;;
-*) sed -n '2,16p' "$0"; exit 2 ;;
+*) sed -n '2,17p' "$0"; exit 2 ;;
 esac
 case $S in ''|*[!0-9]*) echo "SECONDS must be a number" >&2; exit 2 ;; esac
 { echo "SECS=$S MODE=$M"; cat <<'PHONE'; } | on_phone 'cat >/tmp/power.sh; rm -f /tmp/power.log; setsid sh /tmp/power.sh </dev/null >/tmp/power.log 2>&1 &'
@@ -70,6 +72,7 @@ phase() {    # name, deepest state, seconds, command run every 2 s
     done
     r1=$(core_ret); echo "RET $(busybox awk "BEGIN { printf \"%.1f\", ($r1 - $r0) / 1e7 / ($t - $t0) }")"
     echo "PANEL $1 vmmc2 users $(cat "$PANEL/num_users")"
+    echo "SUPPLIES $1$(for r in /sys/class/regulator/*; do u=$(cat "$r/num_users" 2>/dev/null); [ "${u:-0}" -gt 0 ] && echo " $(cat "$r/name")=$u"; done | tr -d '\n')"
     [ "$1" = lit ] || panel_off || echo "ERR panel supply on after phase $1"
     grep . $C/state*/usage | sed 's/.*\(state[0-9]*\).usage:/\1 /' | tr '\n' ' '; echo
 }
@@ -97,6 +100,14 @@ fi
 if [ $MODE = ret ]; then
     for k in 1 2; do phase ret$k 7 $SECS :; phase noret$k 3 $SECS :; done
     allow 7; echo "DONE at $(now): plug the cable in"; exit
+fi
+if [ $MODE = modem ]; then
+    phase asis 7 $SECS :
+    G=/sys/class/gpio; for c in $G/gpiochip*; do [ "$(cat $c/label)" = 48310000.gpio ] && n=$(($(cat $c/base) + 23)); done
+    echo "$n" >$G/export; echo low >$G/gpio$n/direction
+    echo "CMT_EN gpio $n $(cat $G/gpio$n/direction) value $(cat $G/gpio$n/value)"
+    phase off1 7 $SECS :; phase off2 7 $SECS :    # left low: never driven high here
+    echo "DONE at $(now): plug the cable in"; exit
 fi
 for k in 1 2 3; do phase ret$k 7 $SECS :; phase noret$k 3 $SECS :; done
 phase c1 1 $((SECS / 2)) :

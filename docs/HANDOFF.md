@@ -1,6 +1,9 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-20 ~11:10 CET (**CORE retention saves no measurable power: 82.6 mA with and without it**
+Last updated: 2026-12-20 ~11:30 CET (**Idle current explained in part: the panel was lit in the earlier run (~49 mA) and the
+modem was on (~15 mA). Dark and with the modem off: ~36 mA.** Kernel v36 = v35 + patch 0045 (modem held off), not booted.
+Branch `n9-panel-power`, not merged. Phone powered off. Next: boot v36, then the remaining ~36 mA (Next steps 0).)
+Earlier, 2026-12-20 ~11:10 CET (**CORE retention saves no measurable power: 82.6 mA with and without it**
 (v35-rescue, cable out, `build/hw/power-20261220-110610/`, new `scripts/power-log.sh`). Something outside CORE draws
 ~80 mA. Phone powered off. Next: find it; OFF mode is not worth it before that (Next steps 0).)
 Earlier, ~10:50 CET (**CORE and PER retention work on kernel v35** = v34 + patches 0041-0044 (watchdog
@@ -1219,17 +1222,17 @@ fix the vblank wait, and blank + poweroff.
      - A normal boot is not affected for long: consoleblank=60 blanks after the poll.
      - Retention voltage is set up: PRM_VOLTCTRL 0xA (AUTO_RET), VC command 0x30201E00 (on 1.2 V, retention 0.975 V).
        Registers only, the rails were not measured.
-     - The "CORE retention saves nothing" figure was taken with the display running: repeat it dark (`power-log.sh ret`).
+     - Repeated dark (`power-log.sh ret`, `build/hw/power-20261220-112055/`): 51.0 / 50.8 mA with CORE retention, 51.7 / 51.5
+       without (6 samples each, sd up to 1.1). So retention saves about 1 mA at most; the conclusion stands.
+   - **The modem was on, ~15 mA** (`power-log.sh modem`, `build/hw/power-20261220-112352/`): 51.0 mA as booted, 36.7 / 35.7 mA
+     (~150 mW) with cmt_en (GPIO 23) held low; the step comes within one sample. Not driven by our kernel, the line read high.
+     Patch 0045 holds it low with a GPIO hog (LOCAL now 0046); kernel v36 = v35 + 0045, DT only. **A modem driver must remove the hog.**
+     Tested by hand through sysfs on v35 only, v36 not booted yet.
      - Do not use the trace option "stacktrace" with return probes: the ARM unwinder oopsed and the console hung.
-   **Next (the panel part is done, see the update):** (a) find what draws the ~80 mA. First the panel: the owner saw it on although the
-     script wrote 1 to fb0/blank, and the supplies agree ( `vmmc2` = vpnl,
-     `vio` and `vpll2` still have users, panel reset high; `survey.txt` in the same directory).
-     Find out why that write does not turn it off (try 4 = powerdown), then repeat the run. Not tested either: the modem, whose power
-     state after a NOLO RAM boot is unknown (no driver, no GPIOs claimed); other chips without a driver.
-     Test one at a time with `power-log.sh`-style phases.
-     Also check that VDD1/VDD2 really drop in retention (PRM_VOLTCTRL 0x48307260, AUTO_RET): not read in this session. If
-     they stay at the "on" level, that alone could hide CORE retention's saving.
-   (b) OFF mode only after that: it can save little while the rest draws 80 mA.
+   **Next:** (a) boot v36-rescue and check that idle is ~36 mA without help (`power-log.sh panel`). Then the remaining ~36 mA:
+     chips without a driver or with supplies left on. VUSB1V5/1V8/3V1 still had a user (survey taken with the cable in), vdac is
+     open, VIO and VEMMC are on; Bluetooth, audio, NFC and the camera side not looked at. One at a time, as a mode of `power-log.sh`.
+   (b) OFF mode only after that: it can save little while the rest draws ~36 mA.
    Background on the patches:
    - **0041, the running OMAP watchdog.** hwmod kept it in no-idle, and then CORE never idles although
      every status bit looks idle (found by the reference, NOTES.md "CORE retention found: the watchdog"). 0041: ti-sysc,
@@ -1242,7 +1245,7 @@ fix the vblank wait, and blank + poweroff.
      idles. **Never boot a kernel with 0041 but without 0043.** Workaround 1 (DPLL3 always locked) is in. CORE
      retains with it (above). Advisory 1.84 rules it out for OFF and open switch retention, so OFF mode has to solve this again.
    - Later: I2C's 1 s autosuspend (the script sets 0 at run time), PRM_CLKSETUP 10 ms -> 3.45 ms as stock.
-   - Kernel tree: `external/linux` is on branch `n9-v35c` (= the exported patches; same code as the booted `n9-v35b`,
+   - Kernel tree: `external/linux` is on branch `n9-v36` (= the exported patches); before it `n9-v35c` (= the exported patches; same code as the booted `n9-v35b`,
      only the messages differ); `n9` is still v34, `n9-v35` a superseded draft.
    First half, for reference:
    First half done on v34 (2026-12-19; v33 before it: `build/hw/pm-20261219-231544/`). Phone off.
@@ -1886,6 +1889,8 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 ### Phone
 
+- 2026-12-20 ~11:10-11:25 (host time): v35-rescue, two boots (the first oopsed in a trace probe of ours and was reset with
+  sysrq-b, caught by the waiter), three short runs with the cable out. Ended with `poweroff -f`.
 - 2026-12-20 ~10:45-11:10 (host time): v35-rescue power log, ~19 min with the cable out, read-only survey. Ended with
   `poweroff`.
 - 2026-12-20 ~10:32-10:50 (host time): v35-rescue retention test, then one unplanned Harmattan boot (the waiter watched the

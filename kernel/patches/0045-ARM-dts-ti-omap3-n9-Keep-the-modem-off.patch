@@ -1,0 +1,42 @@
+From afa7759c58d21bbc05d82be2891a0d055caabd29 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Sun, 20 Dec 2026 11:24:33 +0100
+Subject: [PATCH 45/46] ARM: dts: ti: omap3-n9: Keep the modem off
+
+On the Nokia N9 the modem's enable line (GPIO 23) is still high when the
+kernel starts, and nothing in mainline drives it. The modem stays powered
+without a driver.
+
+Hold the line low with a GPIO hog. This has to go again once a driver
+takes over the modem's GPIOs.
+
+Pulling the line low by hand on a running Nokia N9 lowers the idle
+battery current from 51 mA to 36 mA (fuel gauge, display off).
+---
+ arch/arm/boot/dts/ti/omap/omap3-n9.dts | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/arch/arm/boot/dts/ti/omap/omap3-n9.dts b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+index 92ac3870bc3..436225dd482 100644
+--- a/arch/arm/boot/dts/ti/omap/omap3-n9.dts
++++ b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+@@ -186,6 +186,19 @@ &modem {
+ 	compatible = "nokia,n9-modem";
+ };
+ 
++&gpio1 {
++	/*
++	 * The modem is still on when the bootloader starts the kernel.
++	 * Keep it off; to be dropped once a driver controls the modem.
++	 */
++	cmt-en-hog {
++		gpio-hog;
++		gpios = <23 GPIO_ACTIVE_HIGH>;
++		output-low;
++		line-name = "cmt_en";
++	};
++};
++
+ &lis302 {
+ 	st,axis-x = <1>;    /* LIS3_DEV_X */
+ 	st,axis-y = <(-2)>; /* LIS3_INV_DEV_Y */
