@@ -1,0 +1,108 @@
+From 44e4ba589f2912ce455e951ea672194ee169d429 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Sun, 20 Dec 2026 22:28:47 +0100
+Subject: [PATCH 46/49] ASoC: dt-bindings: ti,omap-twl4030: Allow auxiliary
+ devices
+
+Allow boards to describe external amplifiers attached to the TWL
+codec and route audio through their input and output widgets.
+---
+ .../bindings/sound/ti,omap-twl4030.yaml       | 78 ++++++++++---------
+ 1 file changed, 42 insertions(+), 36 deletions(-)
+
+diff --git a/Documentation/devicetree/bindings/sound/ti,omap-twl4030.yaml b/Documentation/devicetree/bindings/sound/ti,omap-twl4030.yaml
+index 27c7019bdc8..faf8f23bb4f 100644
+--- a/Documentation/devicetree/bindings/sound/ti,omap-twl4030.yaml
++++ b/Documentation/devicetree/bindings/sound/ti,omap-twl4030.yaml
+@@ -37,6 +37,10 @@ properties:
+     description: GPIO specifier for jack detection.
+     maxItems: 1
+ 
++  aux-devs:
++    $ref: /schemas/types.yaml#/definitions/phandle-array
++    description: Amplifiers and other analog devices between the codec and the connectors.
++
+   ti,audio-routing:
+     description: |
+       A list of audio routing connections. Each entry is a pair of strings,
+@@ -45,42 +49,44 @@ properties:
+ 
+     $ref: /schemas/types.yaml#/definitions/non-unique-string-array
+     items:
+-      enum:
+-        # Board Connectors
+-        - Headset Stereophone
+-        - Earpiece Spk
+-        - Handsfree Spk
+-        - Ext Spk
+-        - Main Mic
+-        - Sub Mic
+-        - Headset Mic
+-        - Carkit Mic
+-        - Digital0 Mic
+-        - Digital1 Mic
+-        - Line In
+-
+-        # CODEC Pins
+-        - HSOL
+-        - HSOR
+-        - EARPIECE
+-        - HFL
+-        - HFR
+-        - PREDRIVEL
+-        - PREDRIVER
+-        - CARKITL
+-        - CARKITR
+-        - MAINMIC
+-        - SUBMIC
+-        - HSMIC
+-        - DIGIMIC0
+-        - DIGIMIC1
+-        - CARKITMIC
+-        - AUXL
+-        - AUXR
+-
+-        # Headset Mic Bias
+-        - Mic Bias 1   # Used for Main Mic or Digimic0
+-        - Mic Bias 2   # Used for Sub Mic or Digimic1
++      anyOf:
++        - pattern: "^.+ (INL|INR|OUTL|OUTR)$"
++        - enum:
++            # Board Connectors
++            - Headset Stereophone
++            - Earpiece Spk
++            - Handsfree Spk
++            - Ext Spk
++            - Main Mic
++            - Sub Mic
++            - Headset Mic
++            - Carkit Mic
++            - Digital0 Mic
++            - Digital1 Mic
++            - Line In
++
++            # CODEC Pins
++            - HSOL
++            - HSOR
++            - EARPIECE
++            - HFL
++            - HFR
++            - PREDRIVEL
++            - PREDRIVER
++            - CARKITL
++            - CARKITR
++            - MAINMIC
++            - SUBMIC
++            - HSMIC
++            - DIGIMIC0
++            - DIGIMIC1
++            - CARKITMIC
++            - AUXL
++            - AUXR
++
++            # Headset Mic Bias
++            - Mic Bias 1   # Used for Main Mic or Digimic0
++            - Mic Bias 2   # Used for Sub Mic or Digimic1
+ 
+ required:
+   - compatible

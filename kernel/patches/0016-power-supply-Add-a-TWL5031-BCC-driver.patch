@@ -1,7 +1,7 @@
 From 6fec4e436d709ab6472787162f03ee1fd1cac3a8 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 18:02:55 +0100
-Subject: [PATCH 16/46] power: supply: Add a TWL5031 BCC driver
+Subject: [PATCH 16/49] power: supply: Add a TWL5031 BCC driver
 
 The TWL5031 battery charge control (BCC) block, used in the Nokia N9
 and N950, sits between VBUS and an external charger (a bq24153). It

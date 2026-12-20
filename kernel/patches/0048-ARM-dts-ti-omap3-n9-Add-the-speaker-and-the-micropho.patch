@@ -1,0 +1,91 @@
+From 8ef71f3fea632804aea8b1f6b6e9e4fd8c7d7fb2 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Sun, 20 Dec 2026 22:29:16 +0100
+Subject: [PATCH 48/49] ARM: dts: ti: omap3-n9: Add the speaker and the
+ microphones
+
+Connect the TWL5031 audio codec to McBSP3 and describe the external
+loudspeaker amplifier controlled by TWL GPIO 7. Route the digital
+microphones through DIGIMIC0 and enable the earpiece connection.
+
+The wiring and codec setup follow Nokia board files and the rm696
+mainline port. The GPIO-controlled amplifier is managed by DAPM.
+---
+ arch/arm/boot/dts/ti/omap/omap3-n9.dts | 44 ++++++++++++++++++++++++++
+ 1 file changed, 44 insertions(+)
+
+diff --git a/arch/arm/boot/dts/ti/omap/omap3-n9.dts b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+index 436225dd482..55db18ae27d 100644
+--- a/arch/arm/boot/dts/ti/omap/omap3-n9.dts
++++ b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+@@ -59,6 +59,26 @@ rom_rng: rng {
+ 		clocks = <&rng_ick>;
+ 		clock-names = "ick";
+ 	};
++
++	speaker_amp: speaker-amplifier {
++		compatible = "simple-audio-amplifier";
++		enable-gpios = <&twl_gpio 7 GPIO_ACTIVE_HIGH>;
++		sound-name-prefix = "Speaker Amp";
++	};
++
++	sound-twl5031 {
++		compatible = "ti,omap-twl4030";
++		ti,model = "n9-twl5031";
++		ti,mcbsp = <&mcbsp3>;
++		ti,codec = <&twl_audio>;
++		aux-devs = <&speaker_amp>;
++		ti,audio-routing =
++			"Speaker Amp INR", "PREDRIVER",
++			"Ext Spk", "Speaker Amp OUTR",
++			"Earpiece Spk", "EARPIECE",
++			"DIGIMIC0", "Digital0 Mic",
++			"Digital0 Mic", "Mic Bias 1";
++	};
+ };
+ 
+ &omap3_pmx_core {
+@@ -91,6 +111,15 @@ OMAP3_CORE1_IOPAD(0x2168, PIN_INPUT_PULLUP | MUX_MODE3) /* sdmmc3_dat2 */
+ 			OMAP3_CORE1_IOPAD(0x216a, PIN_INPUT_PULLUP | MUX_MODE3) /* sdmmc3_dat3 */
+ 		>;
+ 	};
++
++	mcbsp3_pins: mcbsp3-pins {
++		pinctrl-single,pins = <
++			OMAP3_CORE1_IOPAD(0x216c, PIN_OUTPUT | MUX_MODE0) /* mcbsp3_dx */
++			OMAP3_CORE1_IOPAD(0x216e, PIN_INPUT | MUX_MODE0) /* mcbsp3_dr */
++			OMAP3_CORE1_IOPAD(0x2170, PIN_INPUT | MUX_MODE0) /* mcbsp3_clkx */
++			OMAP3_CORE1_IOPAD(0x2172, PIN_INPUT | MUX_MODE0) /* mcbsp3_fsx */
++		>;
++	};
+ };
+ 
+ &i2c2 {
+@@ -147,12 +176,27 @@ bq24153: charger@6b {
+ };
+ 
+ &twl {
++	twl_audio: audio {
++		compatible = "ti,twl4030-audio";
++
++		codec {
++			ti,ramp_delay_value = <2>;
++			ti,offset_cncl_path = <0x20>; /* ARX2 */
++		};
++	};
++
+ 	twl_bcc: bcc {
+ 		compatible = "ti,twl5031-bcc";
+ 		ti,fuel-gauge = <&bq27521>;
+ 	};
+ };
+ 
++&mcbsp3 {
++	status = "okay";
++	pinctrl-names = "default";
++	pinctrl-0 = <&mcbsp3_pins>;
++};
++
+ &i2c3 {
+ 	ak8975@f {
+ 		compatible = "asahi-kasei,ak8975";

@@ -1,7 +1,7 @@
 From afa7759c58d21bbc05d82be2891a0d055caabd29 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Sun, 20 Dec 2026 11:24:33 +0100
-Subject: [PATCH 45/46] ARM: dts: ti: omap3-n9: Keep the modem off
+Subject: [PATCH 45/49] ARM: dts: ti: omap3-n9: Keep the modem off
 
 On the Nokia N9 the modem's enable line (GPIO 23) is still high when the
 kernel starts, and nothing in mainline drives it. The modem stays powered
