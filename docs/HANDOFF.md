@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-20 ~11:30 CET (**Idle current explained in part: the panel was lit in the earlier run (~49 mA) and the
 modem was on (~15 mA). Kernel v36 = v35 + patch 0045 (modem held off) idles at 35-36 mA, ~150 mW, dark.** v36-rescue booted; the Debian image
-has not. Branch `n9-panel-power`, not merged. Phone powered off. Next: the remaining ~36 mA (Next steps 0).)
+has not. Branch `n9-panel-power`, merged into `main`. Phone powered off. Next: the remaining ~36 mA (Next steps 0).)
 Earlier, 2026-12-20 ~11:10 CET (**CORE retention saves no measurable power: 82.6 mA with and without it**
 (v35-rescue, cable out, `build/hw/power-20261220-110610/`, new `scripts/power-log.sh`). Something outside CORE draws
 ~80 mA. Phone powered off. Next: find it; OFF mode is not worth it before that (Next steps 0).)
@@ -1195,7 +1195,9 @@ fix the vblank wait, and blank + poweroff.
 
 ### Next steps
 
-0. **cpufreq/cpuidle: CORE and PER retention done on v35 (2026-12-20, branch `n9-core-retention`, merged into `main`).**
+0. **Idle power: 35-36 mA dark on v36 (2026-12-20). Start at "Next: (a)" below: the remaining ~36 mA, Bluetooth's reset/wake
+   lines first (findable off the phone).** Use `scripts/power-log.sh` (modes `panel`, `ret`, `modem`; each ~1.5 min unplugged).
+   **cpufreq/cpuidle: CORE and PER retention done on v35 (2026-12-20, branch `n9-core-retention`, merged into `main`).**
    Modules identical to v34's. Results:
    - **v35-rescue, cable out** (`build/hw/coreret-20261220-103623/`): idle phase of 29 s: CORE in retention 87 % of the time
      (281 times), PER 90 %. With a checksum of 4 MB in RAM every 2 s: CORE 78 % (283 times), 13 checksums, 0 wrong.
