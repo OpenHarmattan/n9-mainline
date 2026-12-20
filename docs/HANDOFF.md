@@ -1228,8 +1228,8 @@ fix the vblank wait, and blank + poweroff.
    Known:
    - the reference has a working driver for both of Nokia's cards (its `sound/soc/ti/dfl61.c`, `omap3-n9-audio.dtsi`, `docs/audio.md`): TWL5031 codec on
      McBSP3 (speaker, earpiece, digital mics), TLV320DAC33 + TPA6140A2 on McBSP2 (headphones);
-   - the speaker amp's enable, TWL GPIO 7, floats on our kernel (input, no pull): the audio driver must own it and keep it low when idle;
-   - this unit's speaker tests so far were Bluetooth A2DP only. Keep first playbacks quiet;
+   - the speaker amp's enable, TWL GPIO 7, is now owned by the simple amplifier driver; verified low when idle, high during playback;
+   - raw ALSA speaker and microphone tests passed. Keep the first PipeWire and headphone playbacks quiet;
    - afterwards re-run `scripts/power-log.sh ret`: a newly driven chip might explain part of the parked idle current.
 0. **Idle power: 35-36 mA dark on v36 (2026-12-20). Chips and unused domains ruled out since.
    Stock idles at 3 mA, 8 mA when held at retention. Parked; see "Parked" below.** Use `scripts/power-log.sh` (modes `panel`, `ret`, `modem`, `chips`, `rest`, `dpll`; each 1.5-3 min unplugged).
