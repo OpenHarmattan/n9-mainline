@@ -1,6 +1,10 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-20 ~12:20 CET (**Stock Harmattan idles at 3 mA on this phone (same gauge), against our 35-36 mA on v36. So the
+Last updated: 2026-12-20 ~17:00 CET (**Stock held at retention draws 8.0 mA, with OFF 3.2 mA: OFF mode is worth only ~5 mA.
+So ~27 of our 35-36 mA is waste in retention (~4.5 of it DPLL3).** Ruled out since: VAUX1/VMMC2 off, touch, camera and panel resets, the speaker amp,
+the flash chip. The 6.18 reference is no known-good here: its CORE never retains in our rescue shell. Next: does the voltage really drop in retention?
+(Next steps 0, "Next: (a)"). Branch `n9-idle-chips`; today's afternoon changes not committed. Phone powered off from the reference kernel.)
+Earlier, ~12:20 CET (**Stock Harmattan idles at 3 mA on this phone (same gauge), against our 35-36 mA on v36. So the
 ~32 mA gap is real and ours. Stock is in C7 with MPU and CORE OFF 98 % of the time; we stop at retention and have no TWL sleep scripts.**
 `scripts/stock-power.sh`, `build/hw/stock-power-20261220-121803/`. Branch `n9-idle-chips`, not merged; script and this update not committed.
 Next: the TWL's sleep settings, then OFF mode (Next steps 0). Phone left in Harmattan on USB.)
@@ -1203,7 +1207,7 @@ fix the vblank wait, and blank + poweroff.
 ### Next steps
 
 0. **Idle power: 35-36 mA dark on v36 (2026-12-20). Chips and unused domains ruled out since.
-   Stock idles at 3 mA. Start at "Next: (a)" below: the TWL's sleep settings.** Use `scripts/power-log.sh` (modes `panel`, `ret`, `modem`, `chips`, `rest`, `dpll`; each 1.5-3 min unplugged).
+   Stock idles at 3 mA, 8 mA when held at retention. Start at "Next: (a)" below: the retention voltage.** Use `scripts/power-log.sh` (modes `panel`, `ret`, `modem`, `chips`, `rest`, `dpll`; each 1.5-3 min unplugged).
    **cpufreq/cpuidle: CORE and PER retention done on v35 (2026-12-20, branch `n9-core-retention`, merged into `main`).**
    Modules identical to v34's. Results:
    - **v35-rescue, cable out** (`build/hw/coreret-20261220-103623/`): idle phase of 29 s: CORE in retention 87 % of the time
@@ -1263,7 +1267,7 @@ fix the vblank wait, and blank + poweroff.
        (n 31, min 3, max 4), ~4.20 V, ~13 mW. So the sampling costs little, and **~32 mA of our 35-36 mA is real, not a gauge offset**.
      - Idle states over the last 150 s: C7 98 % of the time, CORE OFF for as long; PER OFF most of the whole uptime; SGX, CAM, DSS and
        USB host OFF. **Stock's 3 mA is with OFF mode, so this run cannot say how much is OFF itself and how much the TWL's sleep
-       scripts, which OFF triggers.** This weakens the older "OFF mode can save little" argument below and above.
+       scripts, which OFF triggers.** Answered by the retention run below: OFF is ~5 mA.
      - Stock's regulators at that moment (kernel state, not the TWL's registers): vmmc1, vmmc2, vaux1, vpll2, vintana1/2, vintdig, vpll1, vio
        "enabled"; vemmc, vsim, vaux2/3/4, vdac, VUSB* and vsdio off. 3 mA in spite of that, so some may be in a TWL sleep
        mode (not checked).
@@ -1274,10 +1278,34 @@ fix the vblank wait, and blank + poweroff.
        So the TWL's registers cannot be read on stock that way either.
      - The log also has cpuidle, pm_debug, interrupt and regulator snapshots (start, middle of each phase, end) for comparison.
      - By the way: BME says the battery is LI4V35, 4350 mV maximum; our kernel charges to 4.20 V.
-   **Next:** (a) the TWL: dump its power resource registers on v36 (read only), and compare with Nokia's sleep setup in the stock kernel (binary
-     `zImage`, sources in `/mnt/storage/N9/`) and the reference port. See what can sleep without OFF (the sys_clkreq / nsleep path). Also boot v36 Debian once
-     (DT change only, modules as v35's).
-   (b) OFF mode as its own design; it is now the main suspect together with the TWL. All warnings below still hold (secure RAM, advisories 1.84/1.85,
+   - **Stock held at retention: 8.0 mA (2026-12-20 16:25-16:31 CET, `scripts/stock-power.sh ret`, `build/hw/stock-power-20261220-163052/`).**
+     `pm_debug/enable_off_mode` 1 -> 0 -> 1 as root (it reads back, so Aegis allows it), cable out, a sample every 10 s:
+     - OFF 3.2 mA (n 5), retention **8.0 mA** (n 10, every sample 8), OFF again 3.3 mA (n 7). CORE OFF 97-98 % of the time in the OFF phases,
+       CORE in retention 97-98 % in the other. So OFF saves ~5 mA, and stock in the state we reach draws ~27 mA less than we do.
+     - DSS, CAM and USBHOST were in RET then, SGX and IVA2 OFF.
+   - **The TWL's sleep settings are not the cause (desk work):** its sleep script and remaps act when the SoC drops nSLEEP1 (sys_off_mode),
+     which needs OFF; sys_clkreq (its third input) never drops while DPLL3 is locked. Our registers (decoded from the `chips` run) differ from
+     Nokia's in VDD1 (sleep: SLEEP, Nokia's OFF) and the LDOs (SLEEP, Nokia's ACTIVE). Nokia's whole table and scripts are in the reference's `twl4030-power.c`
+     (`n9_rconfig`, `n9_scripts`), needed for OFF mode only. With them the N9 must reboot by the global software reset:
+     the reference's phone stayed dead until a battery pull otherwise (its NOTES.md, "CORE OFF").
+   - Our registers at idle look clean (`build/hw/coreret-20261220-103623/`): CORE and PER functional clocks 0, IVA2 RET, EMU off.
+   - **Half-powered chips, speaker amp, panel reset: ruled out (2026-12-20 ~16:35-16:45 CET, v36-rescue, 20 s phases).**
+     - `power-log.sh supply` (`build/hw/power-20261220-163830/`): as booted 35.8 / 36.3 mA; VAUX1 on 44.0 (the touch chip runs); VMMC2 on too 44.5;
+       both on with touch (GPIO 81) and camera (97) in reset 34.7; both off, resets held 34.2. Group registers read back 0x2e / 0x00, so the writes took
+       (the state and voltage reads in the log are empty, a script flaw). So the supplies cost nothing by themselves and leaving them off is fine.
+     - `power-log.sh amp` (`build/hw/power-20261220-164150/`): TWL GPIO 7 (speaker amp enable) floats on our kernel, an input without a pull. Driven low 36.5,
+       panel reset (GPIO 87) low too 35.0, as booted 36.0 / 35.5 mA. No saving, but the pin should still be driven low once there is an audio driver.
+     - The flash chip (AS3645A) holds its reset values, output off (read over I2C). Full dump with the cable out in the `supply` log: TWL, pads, GPIO, clocks.
+       All DPLLs but DPLL3 (and the MPU's, awake) stopped, no functional clocks, TWL codec and USB PHY off.
+   - **6.18 reference, rescue shell, OFF mode off** (`scripts/idle-compare.sh`, `build/hw/idle-6.18.55-n9-reference-ga036c7b31b72-20261220-164746/`): 59-64 mA, CORE and PER
+     never in retention (UART3's clock on, VAUX1 on), so not comparable as it is. Its retention command voltage is the same as ours (0x1E).
+     `idle-compare.sh diff DIR1 DIR2` lists the registers that differ. **End a reference session with `poweroff`, never a reboot into our kernel** (TWL scripts, above).
+   **Next:** (a) **Is the voltage really lower in retention?** Retention saves < 1 mA over C3, although CORE's clocks and VDD2 should fall; suspicious, not proven.
+     Test on v36-rescue: lower the RET field of PRM_VC_CMD_VAL_0/1 (0x4830722c/7230, now 0x1E = 0.975 V) to stock's 0.8375 V (0x13) and look for any change;
+     repeat with DPLL3 automatic (owner's OK each time). No change at all means the command never takes effect.
+     Then: a known-good to compare with, i.e. the reference made to retain (UART3 autosuspend, its CORE blocker), or our drivers loaded in the rescue image.
+     Also boot v36 Debian once (DT change only, modules as v35's).
+   (b) OFF mode as its own design; worth ~5 mA (measured on stock), so after the retention waste. All warnings below still hold (secure RAM, advisories 1.84/1.85,
      SDRC, GPIO pads): do not just enable it.
    (c) DPLL3 workaround 2, ~4.5 mA (above).
    Background on the patches:
@@ -1936,6 +1964,8 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 ### Phone
 
+- 2026-12-20 ~16:35-16:55 (host time): v36-rescue (two runs), then `reboot -f` into the 6.18 reference (one run). Ended with `poweroff -f` from the reference.
+- 2026-12-20 ~16:20-16:31 (host time): stock Harmattan, `stock-power.sh ret`, ~8 min unplugged.
 - 2026-12-20 ~12:02-12:18 (host time): stock Harmattan, SDK mode, idle current log with 10 min unplugged. **Left running in
   Harmattan, cable in**; power it off before the next RAM boot. Files in its /dev/shm only (`n9-power.*`).
 - 2026-12-20 ~11:10-11:25 (host time): v35-rescue, two boots (the first oopsed in a trace probe of ours and was reset with

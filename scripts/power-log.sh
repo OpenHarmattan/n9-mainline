@@ -6,6 +6,8 @@
 #        scripts/power-log.sh modem [SECONDS]   (default 20: as booted, then cmt_en, gpio 23, held low)
 #        scripts/power-log.sh chips [SECONDS]   (default 20: as booted, then one more chip held off per phase)
 #        scripts/power-log.sh rest [SECONDS]    (default 20: unused power domains, eMMC, then the lights)
+#        scripts/power-log.sh supply [SECONDS]  (default 20: VAUX1 and VMMC2 on as stock has them, touch and camera in reset)
+#        scripts/power-log.sh amp [SECONDS]     (default 20: speaker amp's enable, TWL GPIO 7, low; then the panel's reset too)
 #        scripts/power-log.sh dpll [SECONDS]    (default 20: RISKY, owner's OK each time; DPLL3 may stop for 2 phases)
 #        scripts/power-log.sh fetch             (after the last phase and a replug)
 #        scripts/power-log.sh summary DIR
@@ -19,6 +21,9 @@
 # only logged (LINE), and a chip with nothing to change gets no phase. Only ever drives low.
 # rest: SGX (off) and CAM (retention) really asleep, left on, asleep again; then the eMMC unbound (its supply off;
 # never with it mounted); last, GPIO 92 high: the front and back lights are then lit while sys_clk is requested.
+# supply: stock idles with VAUX1 and VMMC2 on, we turn them off while the same chips keep VIO. The TWL's group
+# registers are written behind the kernel's back (VAUX1 2.8 V, VMMC2 3.0 V, the voltages the kernel set) and put back
+# at the end. Then a dump with the cable out: the TWL, pads, GPIO banks, clock and power domains.
 # dpll: DPLL3 locked, automatic, automatic with checksums and the lights, locked. Automatic without advisory 1.85's
 # workaround 2 can corrupt RAM or crash: rescue image only, the eMMC is unbound first.
 # The gauge is read every 2 s into RAM. The summary drops the first 10 s of each phase.
@@ -43,7 +48,7 @@ summary() {
             m = I[n] / N[n]; d = Q[n] / N[n] - m * m; if (d < 0) d = 0
             printf "%-9s %5d %8.1f %6.1f %7.3f %7.0f %7.0f%%\n", n, N[n], m, sqrt(d), V[n] / N[n], P[n] / N[n], R[n] }
     }' "$1/log.txt"
-    grep -e '^checksums' -e 'WRONG' -e '^DONE' -e '^cable' -e '^ERR' -e '^PANEL' -e '^CMT_EN' -e '^LINE' -e '^SET' -e '^SKIP' -e '^GFX' -e '^EMMC' -e '^DPLL' -e '^SUPPLIES' "$1/log.txt" || true
+    grep -e '^checksums' -e 'WRONG' -e '^DONE' -e '^cable' -e '^ERR' -e '^PANEL' -e '^CMT_EN' -e '^LINE' -e '^SET' -e '^SKIP' -e '^GFX' -e '^EMMC' -e '^DPLL' -e '^SUPPLIES' -e '^TWL' "$1/log.txt" || true
 }
 case ${1:-} in
 start) M=start; S=${2:-120}; T=$((S * 17 / 2 + 60)) ;;
@@ -52,6 +57,8 @@ ret) M=ret; S=${2:-20}; T=$((S * 4 + 20)) ;;
 modem) M=modem; S=${2:-20}; T=$((S * 3 + 20)) ;;
 chips) M=chips; S=${2:-20}; T=$((S * 7 + 30)) ;;
 rest) M=rest; S=${2:-20}; T=$((S * 5 + 20)) ;;
+supply) M=supply; S=${2:-20}; T=$((S * 7 + 60)) ;;
+amp) M=amp; S=${2:-20}; T=$((S * 4 + 25)) ;;
 dpll) M=dpll; S=${2:-20}; T=$((S * 4 + 25)) ;;
 fetch)
     OUT=build/hw/power-$(date +%Y%m%d-%H%M%S); mkdir -p "$OUT"
@@ -60,7 +67,7 @@ fetch)
     grep -i -e 'Oops' -e 'eocz' -e 'mismatch' -e 'WARNING' -e 'omap_wdt' "$OUT/log.txt" || true
     echo "in $OUT"; exit ;;
 summary) summary "$2"; exit ;;
-*) sed -n '2,27p' "$0"; exit 2 ;;
+*) sed -n '2,32p' "$0"; exit 2 ;;
 esac
 case $S in ''|*[!0-9]*) echo "SECONDS must be a number" >&2; exit 2 ;; esac
 { echo "SECS=$S MODE=$M"; cat <<'PHONE'; } | on_phone 'cat >/tmp/power.sh; rm -f /tmp/power.log; setsid sh /tmp/power.sh </dev/null >/tmp/power.log 2>&1 &'
@@ -93,7 +100,8 @@ hash() { N=$((N + 1)); [ "$(sha256sum <$F)" = "$REF" ] || { BAD=$((BAD + 1)); ec
 # Chip lines: name, gpio bank address, offset, pad register (48002xxx)
 LINES='bt:48310000:26:25f2 bt:49050000:5:2080 gps:49052000:30:210c gps:49052000:27:2106
 nfc:49052000:13:20ea nfc:49052000:14:20ec dac:49050000:28:20c6
-misc:49058000:18:21d6 misc:49050000:9:2088 misc:49058000:22:21de misc:49050000:8:2086'
+misc:49058000:18:21d6 misc:49050000:9:2088 misc:49058000:22:21de misc:49050000:8:2086
+touch:49052000:17:20f2 cam:49054000:1:2112'
 G=/sys/class/gpio
 line() {    # bank offset: sets n, exports the line if needed (its direction and level stay as they are)
     n=; for gc in $G/gpiochip*; do [ "$(cat $gc/label)" = "$1.gpio" ] && n=$(($(cat $gc/base) + $2)); done
@@ -133,6 +141,41 @@ for l in /sys/class/leds/*; do echo none >$l/trigger; echo 0 >$l/brightness; don
 for p in /sys/bus/platform/devices/480[67]*.i2c/power/autosuspend_delay_ms; do echo 0 >"$p"; done
 sleep 5; panel_off || { echo "ERR panel supply still on after the blank, stop"; exit; }
 echo "panel supply off"
+twl() {    # name, group register, value (0x20 on for the processor, 0x00 off)
+    i2cset -f -y 0 0x4b $2 $3 b || echo "ERR i2cset $1"; usleep 50000
+    echo "TWL $1 group $(i2cget -f -y 0 0x4b $2) state $(i2cget -f -y 0 0x4b $(($2 + 2))) voltage $(i2cget -f -y 0 0x4b $(($2 + 3)))"
+}
+dump() {
+    for a in 48 49 4a 4b; do echo "== TWL 0x$a"; cat /sys/kernel/debug/regmap/[01]-00$a/registers; done
+    echo "== pads"; a=$((0x48002030)); while [ $a -le $((0x48002a58)) ]; do
+        [ $a -eq $((0x48002268)) ] && a=$((0x480025a0)); [ $a -eq $((0x480025fc)) ] && a=$((0x48002a00))
+        printf '%x %s\n' $a "$(busybox devmem $a 32)"; a=$((a + 4)); done
+    echo "== gpio banks: OE, DATAIN, DATAOUT"
+    for b in 48310000 49050000 49052000 49054000 49056000 49058000; do
+        echo on >/sys/bus/platform/devices/$b.gpio/power/control    # a bank nobody uses has its clock off: bus error
+        echo "$b $(m $(printf %x $((0x$b + 0x34)))) $(m $(printf %x $((0x$b + 0x38)))) $(m $(printf %x $((0x$b + 0x3c))))"
+        echo auto >/sys/bus/platform/devices/$b.gpio/power/control; done
+    echo "== clocks and power"
+    for a in 48004000 48004004 48004020 48004024 48004034 48004040 48004904 48004920 48004924 48004934 48004940 48004a00 48004a08 \
+        48004a10 48004a18 48004a20 48004a28 48004a30 48004a38 48004a48 48004a4c 48004b00 48004b10 48004b48 48004b4c 48004c00 48004c10 \
+        48004c20 48004d00 48004d04 48004d20 48004d24 48004d30 48004d34 48004d40 48004d44 48004d48 48004d50 48004d70 48004e00 48004e10 \
+        48004e20 48004e48 48004e4c 48004f00 48004f10 48004f48 48004f4c 48005000 48005010 48005020 48005048 4800504c 48005140 48005148 \
+        48005400 48005410 48005448 4800544c 483060e0 483060e4 483060e8 483069e0 483069e4 483069e8 48306ae0 48306ae4 48306ae8 48306be0 \
+        48306be4 48306ee0 48306ee4 48306ee8 48306fe0 48306fe4 48306fe8 483070e0 483070e4 483070e8 483071e4 48307220 48307224 48307228 \
+        4830722c 48307230 48307234 48307238 48307260 48307264 48307270 48307290 48307294 48307298 4830729c 483072b0 483072c4 483072e0 \
+        483073e0 483073e4 483074e0 483074e4 48306050 48002274 480022d8 48002520 6d000010 6d000060 6d000070 6d000080 6d0000b0; do echo "$a $(m $a)"; done
+    echo "== dump done"
+}
+if [ $MODE = supply ]; then
+    for l in $LINES; do
+        IFS=: read -r c b o p <<X
+$l
+X
+        case $c in touch|cam) line $b $o && echo "LINE $c $b.$o gpio $n: $(state), pad $(busybox devmem 0x4800$p 16)" ;; esac
+    done
+    # the kernel drops unused supplies ~34 s after boot: wait, so that it does not happen in a phase
+    while read -r t _ </proc/uptime; [ "${t%.*}" -lt 40 ]; do sleep 1; done
+fi
 if [ $MODE = chips ]; then
     for l in $LINES; do
         IFS=: read -r c b o p <<X
@@ -163,6 +206,29 @@ if [ $MODE = modem ]; then
     echo "$n" >$G/export; echo low >$G/gpio$n/direction
     echo "CMT_EN gpio $n $(cat $G/gpio$n/direction) value $(cat $G/gpio$n/value)"
     phase off1 7 $SECS :; phase off2 7 $SECS :    # left low: never driven high here
+    echo "DONE at $(now): plug the cable in"; exit
+fi
+if [ $MODE = supply ]; then
+    phase asis1 7 $SECS :
+    twl VAUX1 0x72 0x20; echo "TWL touch chip answers: $(i2cget -f -y 1 0x4b 0x00 2>&1)"; phase vaux1 7 $SECS :
+    twl VMMC2 0x86 0x20; phase both 7 $SECS :
+    chip_off touch; chip_off cam; phase bothrst 7 $SECS :
+    twl VMMC2 0x86 0x00; twl VAUX1 0x72 0x00; phase offrst 7 $SECS :
+    for c in touch cam; do for l in $LINES; do case $l in $c:*) IFS=: read -r c b o p <<X
+$l
+X
+        line $b $o && echo in >$G/gpio$n/direction && echo "SET $c gpio $n back to $(state)" ;; esac; done; done
+    phase asis2 7 $SECS :
+    dump; echo "DONE at $(now): plug the cable in"; exit
+fi
+if [ $MODE = amp ]; then
+    phase asis1 7 $SECS :
+    for gc in $G/gpiochip*; do [ "$(cat $gc/label)" = twl4030 ] && n=$(($(cat $gc/base) + 7)); done
+    echo $n >$G/export; echo "LINE amp TWL gpio 7 ($n): $(state)"
+    echo low >$G/gpio$n/direction; echo "SET amp now $(state)"; phase ampoff 7 $SECS :
+    m 49052090 0x00800000; echo "SET panel reset low: bank 3 out $(m 4905203c)"; phase ampoffrst 7 $SECS :
+    m 49052094 0x00800000; echo "SET panel reset back: bank 3 out $(m 4905203c)"
+    echo in >$G/gpio$n/direction; echo "SET amp back to $(state)"; phase asis2 7 $SECS :
     echo "DONE at $(now): plug the cable in"; exit
 fi
 if [ $MODE = dpll ]; then
