@@ -1,6 +1,9 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-20 ~11:30 CET (**Idle current explained in part: the panel was lit in the earlier run (~49 mA) and the
+Last updated: 2026-12-20 ~12:00 CET (**Idle hunt, v36-rescue: Bluetooth, GPS, NFC, DAC33, FM, LED, vibra, TV-out, SGX, CAM and the eMMC
+are ruled out (~1 mA at most each). DPLL3, kept locked by patch 0043, costs ~4.5 mA (35 -> 30.5 mA with it stopping); ~30 mA unexplained.**
+Branch `n9-idle-chips`, not merged. Next: stock Harmattan's idle current on the same gauge (Next steps 0).)
+Earlier, ~11:30 CET (**Idle current explained in part: the panel was lit in the earlier run (~49 mA) and the
 modem was on (~15 mA). Kernel v36 = v35 + patch 0045 (modem held off) idles at 35-36 mA, ~150 mW, dark.** v36-rescue booted; the Debian image
 has not. Branch `n9-panel-power`, merged into `main`. Phone powered off. Next: the remaining ~36 mA (Next steps 0).)
 Earlier, 2026-12-20 ~11:10 CET (**CORE retention saves no measurable power: 82.6 mA with and without it**
@@ -1195,8 +1198,8 @@ fix the vblank wait, and blank + poweroff.
 
 ### Next steps
 
-0. **Idle power: 35-36 mA dark on v36 (2026-12-20). Start at "Next: (a)" below: the remaining ~36 mA, Bluetooth's reset/wake
-   lines first (findable off the phone).** Use `scripts/power-log.sh` (modes `panel`, `ret`, `modem`; each ~1.5 min unplugged).
+0. **Idle power: 35-36 mA dark on v36 (2026-12-20). Chips and unused domains ruled out since.
+   Start at "Next: (a)" below: stock's idle current on this phone.** Use `scripts/power-log.sh` (modes `panel`, `ret`, `modem`, `chips`, `rest`, `dpll`; each 1.5-3 min unplugged).
    **cpufreq/cpuidle: CORE and PER retention done on v35 (2026-12-20, branch `n9-core-retention`, merged into `main`).**
    Modules identical to v34's. Results:
    - **v35-rescue, cable out** (`build/hw/coreret-20261220-103623/`): idle phase of 29 s: CORE in retention 87 % of the time
@@ -1233,7 +1236,25 @@ fix the vblank wait, and blank + poweroff.
      Supplies in use with the cable out and the panel dark: only VEMMC, vio, VDD1/ABB and the TWL's own (vintana1/2, vintdig,
      vpll1). The USB, Wi-Fi, panel and VAUX supplies are off.
      - Do not use the trace option "stacktrace" with return probes: the ARM unwinder oopsed and the console hung.
-   **Next:** (a) the remaining ~36 mA. Supplies we can switch are off (above), so look at chips fed from vio or straight from the
+   - **Chips ruled out, DPLL3 is the lead (2026-12-20 ~11:55 CET, v36-rescue, cable out, 20 s phases, branch `n9-idle-chips`).**
+     - `power-log.sh chips` (`build/hw/power-20261220-114423/`): 35.3-36.2 mA in every phase, with the lines of Bluetooth (wake
+       only; reset, GPIO 26, is in mode 7 with a pull-down, so not driven), GPS, NFC, DAC33, and FM/LED/vibra/TV-out held low one
+       after another. No change needed for them. NOLO leaves most of these lines undriven with the input buffer off, so "in 0" says nothing.
+     - `power-log.sh rest` (`build/hw/power-20261220-115103/`): SGX off and CAM in retention 35.0 / 35.3 mA, both on but idle 36.0,
+       eMMC unbound too 34.7. At most ~1 mA each, within the noise. SGX and CAM never leave "on, inactive" by themselves
+       after boot; a software wake and sleep of their clock domains (CM_CLKSTCTRL 2, 1, 3) makes them go.
+     - VAUX1 and VMMC1 are on until the regulator cleanup ~34 s after boot, then off in the TWL's registers too.
+     - **The oscillator never stops:** with GPIO 92 high the front (white) and back (red) lights show sys_clkreq; they were steady (owner)
+       while CORE was in retention 96 % of the time (45.5 mA with them lit). CM_AUTOIDLE_PLL reads 0x8: DPLL3 is always
+       locked, by our patch 0043 (advisory 1.85, workaround 1). That keeps the oscillator on;
+       the current with DPLL3 stopping is below.
+     - **DPLL3 measured (owner's OK, one-off, `power-log.sh dpll`, `build/hw/power-20261220-115419/`):** locked 34.7 / 35.0 mA,
+       automatic **30.5 mA** (6 samples each), so stopping it saves ~4.5 mA (13 %). 11 checksums, 0 wrong, no crash, over ~40 s:
+       too short to call it safe. The lights were on for the second half but nobody watched them; that phase's mostly 35-36 mA, checksums
+       included, against 45.5 with them steadily lit suggests they were mostly dark, so the oscillator did stop. Not confirmed by eye. Back to locked afterwards. **~30 mA remain unexplained, so DPLL3 is a part, not the main cause.**
+     - A proper fix is workaround 2, as Nokia: DPLL3 automatic only around CORE idle, with L3 at OPP50 and VDD2 at OPP100's voltage
+       (reference: `clkt34xx_dpll3m2.c`, `omap3_l3_idle_enter()`). Never ship automatic mode without it. The `dpll` mode needs the owner's OK each time.
+   **Next:** (a) read stock Harmattan's idle current on this phone with the same gauge (is ~30 mA real, or partly a gauge offset?), then the TWL's sleep settings. Older list: the remaining ~36 mA. Supplies we can switch are off (above), so look at chips fed from vio or straight from the
      battery that nothing drives: Bluetooth (its reset/wake lines before `hci_nokia` loads), NFC, audio chips, camera side;
      then the TWL, which has no sleep scripts here. One at a time, as a mode of `power-log.sh`. Also boot v36 Debian once
      (DT change only, modules as v35's).
