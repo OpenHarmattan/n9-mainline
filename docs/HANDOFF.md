@@ -1,6 +1,10 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-20 ~23:03 CET (**Audio Task 3 passes on v37 with the corrected module.** Initial boot failed card registration (`-EINVAL` from TWL4030 set_fmt): ASoC chose I2S without a clock provider. Patch 0049 sets the initial codec-clocked HiFi format; LOCAL is now 0050. Both playback and capture registered after hot-loading the fixed module. Kernel v37a and its rescue image built, corrected modules installed in the Debian NFS root after poweroff. They have not been RAM-booted yet.
+Last updated: 2026-12-20 23:05 CET (**Stopping for tomorrow; raw audio passes, PipeWire setup installed but untested.** Branch `n9-audio`.
+Kernel v37a (`build/zImage-n9-v37a`, `-v37a-rescue`) is built, matching modules installed in `/srv/n9-rootfs`.
+ALSA UCM `n9-twl5031` (Speaker, Mic) sets the approved SPK_FINE=63 and MIC_GAIN=6, and the WirePlumber output priorities are installed from the overlay. Both UCM files pass ALSA config syntax parsing, the WirePlumber rule parses with `pw-config`, and live root files match the overlay.
+**Next tomorrow: Task 4 Step 3 (boot v37a, validate UCM and PipeWire), then Steps 4–7, then headphones (v38).** Phone powered off, USB gadget gone, no waiter running. The idle hunt stays parked.)
+Earlier, 2026-12-20 ~23:03 CET (**Audio Task 3 passes on v37 with the corrected module.** Initial boot failed card registration (`-EINVAL` from TWL4030 set_fmt): ASoC chose I2S without a clock provider. Patch 0049 sets the initial codec-clocked HiFi format; LOCAL is now 0050. Both playback and capture registered after hot-loading the fixed module. Kernel v37a and its rescue image built, corrected modules installed in the Debian NFS root after poweroff. They have not been RAM-booted yet.
 Quiet tones through fine 63 and full-scale tones through fine 63 passed by ear. **SPK_FINE=63**, approved again on repeat. Slight stop transient was acceptable to the owner. One minute of the owner's music at fine 51 with additional 12 dB source attenuation was clear and comfortable; no underruns or new DMA errors. TWL GPIO 7 went low/high/low throughout. Microphones: gain 10 gave clear quiet speech (peaks -5.9/-15.5 dBFS), but clipped 288 left samples during louder duplex speech. **MIC_GAIN=6** (-4 dB relative to the first test), final simultaneous 10 s recording peaks -10.1/-18.0 dBFS, 0 clipped samples, no xruns, clear by ear. Logs `build/hw/audio-v37-probe/`, `build/hw/audio-20261220-223924/`, `-225733/`, `-225910/`. Phone powered off. **Next: Task 4, UCM and PipeWire** on `n9-audio`.)
 Earlier, 2026-12-20 ~22:35 CET (**Audio Tasks 1–2: kernel v37 built, not booted.** Patches 0046–0048 add
 auxiliary devices to `omap-twl4030` and the N9 speaker amplifier and microphones; LOCAL is now 0049. Both
@@ -1216,7 +1220,12 @@ fix the vblank wait, and blank + poweroff.
 ### Next steps
 
 00. **Audio (phase 3), chosen by the owner on 2026-12-20; Tasks 1–3 complete on v37 with the 0049 module fix.** Design: `docs/superpowers/specs/2026-12-20-n9-audio-design.md`
-   (branch `n9-audio`), plan `docs/superpowers/plans/2026-12-20-n9-audio.md`. Order: speaker and microphones, then headphones chosen by hand. **Plug detection is wanted too, but after other work.** Next: Task 4 (UCM and PipeWire on v37a), using SPK_FINE=63 and MIC_GAIN=6. Known:
+   (branch `n9-audio`), plan `docs/superpowers/plans/2026-12-20-n9-audio.md`. Order: speaker and microphones, then headphones chosen by hand. **Plug detection is wanted too, but after other work.** Next: Task 4 Step 3 (UCM and PipeWire on v37a). UCM files and WirePlumber priorities are configured and installed, using SPK_FINE=63 and MIC_GAIN=6; neither has been tried on the N9. Tomorrow:
+   1. Check for an existing waiter (`pgrep -af wait-nolo`), arm `build/reference/wait-nolo.sh build/zImage-n9-v37a`, then the owner power-cycles USB. Wait for Debian SSH (~1 min).
+   2. Verify `aplay -l`, `arecord -l`, `/proc/asound/cards`, the TWL amplifier low, and `alsaucm -c hw:0 list _verbs` contains HiFi. If it does not, examine UCM selection and the PipeWire/WirePlumber journal before touching gains.
+   3. Complete Task 4 Steps 4–7 (PipeWire playback/recording, cap check, interruption/reboot). Use `scripts/audio-test.sh pipewire --keep`; the owner needs to listen again.
+   4. Task 5 adds headphones in v38, patches 0050–0056, LOCAL 0057.
+   Known:
    - the reference has a working driver for both of Nokia's cards (its `sound/soc/ti/dfl61.c`, `omap3-n9-audio.dtsi`, `docs/audio.md`): TWL5031 codec on
      McBSP3 (speaker, earpiece, digital mics), TLV320DAC33 + TPA6140A2 on McBSP2 (headphones);
    - the speaker amp's enable, TWL GPIO 7, floats on our kernel (input, no pull): the audio driver must own it and keep it low when idle;
@@ -1984,6 +1993,7 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 ### Phone
 
+- 2026-12-20 ~22:36–23:02 (host time): RAM-booted v37 once; hot-loaded the fixed `omap-twl4030` (0049). Raw audio tests passed, including repeated full-scale gain 63, 60 s music, clear mic and duplex at gain 6. Ended with `systemctl poweroff`; USB gadget disappeared. Corrected v37a modules and UCM/WirePlumber setup installed in the NFS root after shutdown. No waiter armed.
 - 2026-12-20 ~16:35-16:55 (host time): v36-rescue (two runs), then `reboot -f` into the 6.18 reference (one run). Ended with `poweroff -f` from the reference.
 - 2026-12-20 ~16:53-17:00 (host time): v36-rescue, two runs (`volt`, `cke`). Ended with `poweroff -f`.
 - 2026-12-20 ~16:20-16:31 (host time): stock Harmattan, `stock-power.sh ret`, ~8 min unplugged.
