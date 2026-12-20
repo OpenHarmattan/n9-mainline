@@ -1,4 +1,4 @@
-From 384dc40fd291ad831010703fdbb747d928c40a1d Mon Sep 17 00:00:00 2001
+From df3903555c04f7ba0a845b1e5d675827d5b6f29b Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 16 Dec 2026 08:57:46 +0100
 Subject: [PATCH 50/50] LOCAL: ARM: dts: ti: omap3-n950-n9: Make the whole-chip

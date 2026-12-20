@@ -11,10 +11,12 @@ shift
 KEEP=0
 if [ "${1:-}" = --keep ]; then KEEP=1; shift; fi
 [ "$#" = 0 ] || exit 2
-ph() {
+ssh_phone() {
     ssh -o UserKnownHostsFile=build/reference/known_hosts_debian -o HostKeyAlias=n9-debian \
         -o ConnectTimeout=5 root@192.168.2.15 "$@"
 }
+# Keep SSH from reading answers intended for the local listening prompts.
+ph() { ssh_phone "$@" </dev/null; }
 REL=$(ls build/modules/lib/modules)
 [ "$(ph uname -r)" = "$REL" ] || { echo "phone kernel differs from build/modules ($REL)" >&2; exit 1; }
 OUT=build/hw/audio-$(date +%Y%m%d-%H%M%S)
@@ -85,10 +87,11 @@ speaker_gain() {
 }
 mic_gain() {
     mix 'TX1 Capture Route' Digimic0
-    mix 'TX1 Digital Capture Volume' '10,10'
+    # Gain 10 clipped on louder speech; gain 6 passed the duplex retest.
+    mix 'TX1 Digital Capture Volume' '6,6'
 }
 play_file() {
-    ph "cat >'$REMOTE/play.wav'" <"$1"
+    ssh_phone "cat >'$REMOTE/play.wav'" <"$1"
     amp_log before-play
     if [ "$MODE" = pipewire ]; then
         ph "runuser -u n9 -- env XDG_RUNTIME_DIR=/run/user/1000 pw-play --volume 0.3 '$REMOTE/play.wav'" >"$OUT/$2-play.log" 2>&1 &
@@ -107,6 +110,10 @@ tone() {
     python3 -I scripts/audio_tool.py tone "$2" "$3" "$1" "$4" >"$OUT/$5.wav"
     play_file "$OUT/$5.wav" "$5"
 }
+record_result() {
+    ph "cat '$REMOTE/record.wav'" >"$OUT/record.wav"
+    python3 -I scripts/audio_tool.py analyse "$OUT/record.wav" | tee "$OUT/record-levels.json"
+}
 record() {
     log "recording 10 seconds"
     if [ "$MODE" = pipewire ]; then
@@ -114,8 +121,7 @@ record() {
     else
         ph "arecord -D hw:$CARD,0 -f S16_LE -r 48000 -c 2 -d 10 '$REMOTE/record.wav'" >"$OUT/record.log" 2>&1
     fi
-    ph "cat '$REMOTE/record.wav'" >"$OUT/record.wav"
-    python3 -I scripts/audio_tool.py analyse "$OUT/record.wav" | tee "$OUT/record-levels.json"
+    record_result
 }
 case "$MODE" in
 speaker)
@@ -160,12 +166,18 @@ mic)
 duplex)
     mic_gain
     speaker_gain 33
+    python3 -I scripts/audio_tool.py tone 1000 10 -20 both >"$OUT/duplex.wav"
+    ssh_phone "cat >'$REMOTE/play.wav'" <"$OUT/duplex.wav"
     if ask 'Ready to speak while a quiet tone plays?'; then
-        python3 -I scripts/audio_tool.py tone 1000 10 -20 both >"$OUT/duplex.wav"
-        play_file "$OUT/duplex.wav" duplex &
-        playback=$!
-        record
-        wait "$playback"
+        amp_log before-duplex
+        # Start both PCM streams together on the phone, after transferring the tone.
+        ph "arecord -D hw:$CARD,0 -f S16_LE -r 48000 -c 2 -d 10 '$REMOTE/record.wav' >'$REMOTE/record.log' 2>&1 & rec=\$!
+            aplay -D hw:$CARD,0 '$REMOTE/play.wav' >'$REMOTE/play.log' 2>&1 & play=\$!
+            sleep 1; grep -A1 twl4030 /sys/kernel/debug/gpio
+            rc=0; wait \"\$rec\" || rc=1; wait \"\$play\" || rc=1
+            sleep 12; grep -A1 twl4030 /sys/kernel/debug/gpio
+            cat '$REMOTE/record.log' '$REMOTE/play.log'; exit \"\$rc\"" >"$OUT/duplex.log"
+        record_result
     fi
     ;;
 headphones)

@@ -1,4 +1,4 @@
-From 8ef71f3fea632804aea8b1f6b6e9e4fd8c7d7fb2 Mon Sep 17 00:00:00 2001
+From 40f9d9c996f4591ad0b8e8054798b3e327fd7799 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Sun, 20 Dec 2026 22:29:16 +0100
 Subject: [PATCH 48/50] ARM: dts: ti: omap3-n9: Add the speaker and the
@@ -10,6 +10,10 @@ microphones through DIGIMIC0 and enable the earpiece connection.
 
 The wiring and codec setup follow Nokia board files and the rm696
 mainline port. The GPIO-controlled amplifier is managed by DAPM.
+
+Tested on Nokia N9 RM-696 with the initial HiFi format fix: clear
+loudspeaker tones and one minute of music, stereo microphone recording,
+and simultaneous playback and recording without new DMA errors.
 ---
  arch/arm/boot/dts/ti/omap/omap3-n9.dts | 44 ++++++++++++++++++++++++++
  1 file changed, 44 insertions(+)
