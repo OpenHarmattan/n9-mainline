@@ -1,8 +1,8 @@
 # n9-refresh: handoff
 
 Last updated: 2026-12-20 ~11:30 CET (**Idle current explained in part: the panel was lit in the earlier run (~49 mA) and the
-modem was on (~15 mA). Dark and with the modem off: ~36 mA.** Kernel v36 = v35 + patch 0045 (modem held off), not booted.
-Branch `n9-panel-power`, not merged. Phone powered off. Next: boot v36, then the remaining ~36 mA (Next steps 0).)
+modem was on (~15 mA). Kernel v36 = v35 + patch 0045 (modem held off) idles at 35-36 mA, ~150 mW, dark.** v36-rescue booted; the Debian image
+has not. Branch `n9-panel-power`, not merged. Phone powered off. Next: the remaining ~36 mA (Next steps 0).)
 Earlier, 2026-12-20 ~11:10 CET (**CORE retention saves no measurable power: 82.6 mA with and without it**
 (v35-rescue, cable out, `build/hw/power-20261220-110610/`, new `scripts/power-log.sh`). Something outside CORE draws
 ~80 mA. Phone powered off. Next: find it; OFF mode is not worth it before that (Next steps 0).)
@@ -1227,11 +1227,14 @@ fix the vblank wait, and blank + poweroff.
    - **The modem was on, ~15 mA** (`power-log.sh modem`, `build/hw/power-20261220-112352/`): 51.0 mA as booted, 36.7 / 35.7 mA
      (~150 mW) with cmt_en (GPIO 23) held low; the step comes within one sample. Not driven by our kernel, the line read high.
      Patch 0045 holds it low with a GPIO hog (LOCAL now 0046); kernel v36 = v35 + 0045, DT only. **A modem driver must remove the hog.**
-     Tested by hand through sysfs on v35 only, v36 not booted yet.
+     **Confirmed on v36-rescue** (`build/hw/power-20261220-112940/`): dark 36.1 / 35.1 mA, lit 83.8, CORE retention 93 %, no errors.
+     Supplies in use with the cable out and the panel dark: only VEMMC, vio, VDD1/ABB and the TWL's own (vintana1/2, vintdig,
+     vpll1). The USB, Wi-Fi, panel and VAUX supplies are off.
      - Do not use the trace option "stacktrace" with return probes: the ARM unwinder oopsed and the console hung.
-   **Next:** (a) boot v36-rescue and check that idle is ~36 mA without help (`power-log.sh panel`). Then the remaining ~36 mA:
-     chips without a driver or with supplies left on. VUSB1V5/1V8/3V1 still had a user (survey taken with the cable in), vdac is
-     open, VIO and VEMMC are on; Bluetooth, audio, NFC and the camera side not looked at. One at a time, as a mode of `power-log.sh`.
+   **Next:** (a) the remaining ~36 mA. Supplies we can switch are off (above), so look at chips fed from vio or straight from the
+     battery that nothing drives: Bluetooth (its reset/wake lines before `hci_nokia` loads), NFC, audio chips, camera side;
+     then the TWL, which has no sleep scripts here. One at a time, as a mode of `power-log.sh`. Also boot v36 Debian once
+     (DT change only, modules as v35's).
    (b) OFF mode only after that: it can save little while the rest draws ~36 mA.
    Background on the patches:
    - **0041, the running OMAP watchdog.** hwmod kept it in no-idle, and then CORE never idles although
@@ -1891,6 +1894,7 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 - 2026-12-20 ~11:10-11:25 (host time): v35-rescue, two boots (the first oopsed in a trace probe of ours and was reset with
   sysrq-b, caught by the waiter), three short runs with the cable out. Ended with `poweroff -f`.
+- 2026-12-20 ~11:29-11:33 (host time): v36-rescue, one run with the cable out. Ended with `poweroff -f`.
 - 2026-12-20 ~10:45-11:10 (host time): v35-rescue power log, ~19 min with the cable out, read-only survey. Ended with
   `poweroff`.
 - 2026-12-20 ~10:32-10:50 (host time): v35-rescue retention test, then one unplanned Harmattan boot (the waiter watched the
