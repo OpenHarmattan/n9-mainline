@@ -1209,7 +1209,19 @@ fix the vblank wait, and blank + poweroff.
      Gauge not checked against a meter; an offset would shift all phases alike, not the differences.
    - Checksums with CORE retention at 79 %: 105, 0 wrong (with the earlier 13: 118).
    - `wait-nolo.sh` now takes any USB port. It only watched 8-4; the cable went back into 8-5 and the phone booted Harmattan.
-   **Next:** (a) find what draws the ~80 mA. First the panel: the owner saw it on although the
+   - **Update 2026-12-20 ~11:20 CET: the panel was lit in the run above; with it dark, idle is ~51 mA (~212 mW).**
+     `scripts/power-log.sh panel` (`build/hw/power-20261220-111814/`, v35-rescue, cable out, 25 s phases): dark 59.9 (one
+     4 s bump to 95 mA, cause unknown; otherwise 51), lit 100.0, dark again 50.9 mA. Panel and display path ~49 mA with console text.
+     - Cause (`scripts/panel-check.sh`, `build/hw/panel-*/`): DRM's first connector poll, 10 s after omapdrm binds
+       (~14.5 s after boot), sends one hotplug event; fbdev then commits the mode again and lights the panel, and
+       fb0/blank still reads 1. The scripts blanked before that. Writing 1 works (vmmc2 to 0 users at once) and, after the
+       poll, holds (watched 32 s). `power-log.sh` and `core-ret.sh` now wait for 20 s uptime; check vmmc2's users, not fb0/blank.
+     - A normal boot is not affected for long: consoleblank=60 blanks after the poll.
+     - Retention voltage is set up: PRM_VOLTCTRL 0xA (AUTO_RET), VC command 0x30201E00 (on 1.2 V, retention 0.975 V).
+       Registers only, the rails were not measured.
+     - The "CORE retention saves nothing" figure was taken with the display running: repeat it dark (`power-log.sh ret`).
+     - Do not use the trace option "stacktrace" with return probes: the ARM unwinder oopsed and the console hung.
+   **Next (the panel part is done, see the update):** (a) find what draws the ~80 mA. First the panel: the owner saw it on although the
      script wrote 1 to fb0/blank, and the supplies agree ( `vmmc2` = vpnl,
      `vio` and `vpll2` still have users, panel reset high; `survey.txt` in the same directory).
      Find out why that write does not turn it off (try 4 = powerdown), then repeat the run. Not tested either: the modem, whose power

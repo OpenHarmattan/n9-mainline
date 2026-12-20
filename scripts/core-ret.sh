@@ -55,6 +55,8 @@ phase() {    # name, command run every 2 s
 }
 hash() { N=$((N + 1)); [ "$(sha256sum <$F)" = "$REF" ] || { BAD=$((BAD + 1)); echo "WRONG checksum, run $N at $(now)"; }; }
 uname -rv
+# DRM's first connector poll, ~14.5 s after boot, lights the panel again without changing fb0/blank.
+while read -r t _ </proc/uptime; [ "${t%.*}" -lt 20 ]; do sleep 1; done
 echo 1 >/sys/class/graphics/fb0/blank
 for p in /sys/bus/platform/devices/480[67]*.i2c/power/autosuspend_delay_ms; do echo 0 >"$p"; done
 F=/tmp/sum.bin; head -c 4000000 /dev/urandom >$F; REF=$(sha256sum <$F); N=0; BAD=0
