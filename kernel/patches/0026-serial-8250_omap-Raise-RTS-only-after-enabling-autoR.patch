@@ -1,7 +1,7 @@
 From 10e205507a43e1df67bae0fec6bbb2d229fd76d9 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 23:00:10 +0100
-Subject: [PATCH 26/49] serial: 8250_omap: Raise RTS only after enabling
+Subject: [PATCH 26/50] serial: 8250_omap: Raise RTS only after enabling
  autoRTS
 
 __omap8250_set_mctrl() writes the MCR first and then switches the LCR

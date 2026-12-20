@@ -1,0 +1,32 @@
+From c8fde8029a741ed956fd14acecfbc491ae8a3161 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Sun, 20 Dec 2026 22:41:00 +0100
+Subject: [PATCH 49/50] ASoC: ti: omap-twl4030: Set the initial HiFi DAI format
+
+ASoC automatically selects the HiFi format at card registration, but
+TWL4030 and McBSP do not advertise a clock provider in their selectable
+formats. The codec rejects the resulting format with -EINVAL.
+
+Set the initial format to stereo I2S with the codec supplying the clocks,
+matching the format already selected by hw_params. The 4-channel path
+continues to select DSP_A when the stream is configured.
+
+Tested on Nokia N9: the card registers with both playback and capture
+PCMs after reloading the module; before this change it fails at probe.
+---
+ sound/soc/ti/omap-twl4030.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/sound/soc/ti/omap-twl4030.c b/sound/soc/ti/omap-twl4030.c
+index 87c3f4a1599..60662a32a3a 100644
+--- a/sound/soc/ti/omap-twl4030.c
++++ b/sound/soc/ti/omap-twl4030.c
+@@ -173,6 +173,8 @@ static struct snd_soc_dai_link omap_twl4030_dai_links[] = {
+ 	{
+ 		.name = "TWL4030 HiFi",
+ 		.stream_name = "TWL4030 HiFi",
++		.dai_fmt = SND_SOC_DAIFMT_I2S | SND_SOC_DAIFMT_NB_NF |
++			   SND_SOC_DAIFMT_CBP_CFP,
+ 		.init = omap_twl4030_init,
+ 		.ops = &omap_twl4030_ops,
+ 		SND_SOC_DAILINK_REG(hifi),
