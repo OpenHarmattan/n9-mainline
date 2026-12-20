@@ -1,4 +1,4 @@
-From 6afe2e6c89c54261f99b8cbcf92ff0f0e1b436b6 Mon Sep 17 00:00:00 2001
+From dd9936b1d000ef615a08d2453183fe3418bf43e6 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Sun, 20 Dec 2026 00:05:04 +0100
 Subject: [PATCH 44/45] ARM: dts: ti: omap3-n9: Disable the unused UARTs and
@@ -9,6 +9,8 @@ port apart from the OTG controller. The drivers keep all of them active,
 and with them the CORE, PER and USBHOST power domains.
 
 Disable them. UART3 is left alone.
+
+Tested on the Nokia N9: PER and CORE go to retention.
 
 The UART wiring is from zsavajji's rm696_mainline_port.
 ---

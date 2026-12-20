@@ -1,4 +1,4 @@
-From e8ec506ee8a85dee0914e8333fa94c21fe21f7b7 Mon Sep 17 00:00:00 2001
+From 6459b3742c1f5df5da9d6fe5efb822c3d43f1822 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Sun, 20 Dec 2026 00:04:25 +0100
 Subject: [PATCH 43/45] ARM: OMAP3: PM: Keep DPLL3 locked on 3630
@@ -16,6 +16,9 @@ is the case on most boards, but it does once CORE goes to retention.
 Use TI's workaround 1 and keep DPLL3 locked. Advisory 1.84 rules that out
 for CORE OFF and open switch retention, which need more work on 3630
 anyway; OFF mode is disabled by default.
+
+Tested on the Nokia N9: CORE still goes to retention with DPLL3 locked,
+and checksums of SDRAM contents stay right over about 280 retentions.
 
 Found by zsavajji in rm696_mainline_port.
 ---

@@ -1,4 +1,4 @@
-From ab7cd5cb79ede9c05f382524a41e6d300076028e Mon Sep 17 00:00:00 2001
+From 82221fd9b26d22dfcf43b795010e60695755c7fc Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Sun, 20 Dec 2026 00:04:25 +0100
 Subject: [PATCH 42/45] thermal: ti-soc-thermal: Run the OMAP3 sensor's clock
@@ -13,6 +13,9 @@ Enable the clock only for a conversion on sensors without a continuous
 mode. After a context loss these need no conversion either, the next read
 starts one. Nothing changes for the other SoCs: OMAP4 has a continuous
 mode, and OMAP5 and DRA7 do not control the clock.
+
+Tested on the Nokia N9: the clock is off in idle and CORE goes to
+retention.
 
 Found by zsavajji in rm696_mainline_port.
 ---

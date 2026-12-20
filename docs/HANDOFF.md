@@ -1,9 +1,9 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-20 (**Kernel v35 built, NOT BOOTED** = v34 + patches 0041-0044 (watchdog force idle,
-temperature sensor clock only for conversions, DPLL3 kept locked (DM3730 advisory 1.85), UART1/4 and USB host off; LOCAL
-now 0045), branch `n9-core-retention`, not merged. Phone off. Next: one short session with `zImage-n9-v35-rescue` and
-`scripts/core-ret.sh` (Next steps 0).**
+Last updated: 2026-12-20 ~10:50 CET (**CORE and PER retention work on kernel v35** = v34 + patches 0041-0044 (watchdog
+force idle, temperature sensor clock only for conversions, DPLL3 kept locked, UART1/4 and USB host off; LOCAL now 0045);
+`build/hw/coreret-20261220-103623/`, `build/hw/pmstress-20261220-104043/`, branch `n9-core-retention`, merged into
+`main`. Phone powered off. Next: power figures, then the owner's choice (Next steps 0).**
 Earlier, 2026-12-19 ~23:55 CET (**Kernel v34: CPU voltage fixed, cpuidle reaches C3** = v33 + patch 0040 (VDD1
 through the voltage controller; LOCAL now 0041), `omap3_isp` out of the config; `build/hw/pmstress-20261219-234758/`,
 `build/hw/pm-20261219-234915/`, branch `n9-cpuidle`, merged into `main`. Phone powered off. Next: CORE and PER retention (Next steps 0).**
@@ -1189,38 +1189,33 @@ fix the vblank wait, and blank + poweroff.
 
 ### Next steps
 
-0. **NEXT: cpufreq/cpuidle, second half, branch `n9-core-retention`: boot v35-rescue and run the CORE/PER retention test.**
-   **v35 (2026-12-20, built off the phone, not booted).** Build clean; modules identical to v34's, so no module step.
-   Session: `build/reference/wait-nolo.sh build/zImage-n9-v35-rescue`; `scripts/core-ret.sh start`; owner unplugs the
-   cable for ~70 s, replugs; `scripts/core-ret.sh fetch`. Rescue on purpose: no NFS root to lose, and a memory error can
-   do no harm. Then a normal Debian boot of `zImage-n9-v35` with `scripts/pm-stress.sh`.
-   **Resume here (stopped 2026-12-20, owner continues the next day):** nothing is running, no waiter armed, phone not
-   touched this session. Ask the owner whether the phone is at hand, then do the session above. `scripts/core-ret.sh`
-   has only been syntax-checked, never run on the phone. Read the log like this:
-   - `core_pwrdm` / `per_pwrdm` RET counts rising between "idle before" and "idle after" = it works; then look at the
-     checksums (`wrong 0` expected) and the battery current;
-   - C5 usage rising but CORE RET still 0: check `WD_SYSCONFIG` (idle mode bits 4:3 must be 0), the FCLKEN lines (must be
-     0 while idle; the snapshot itself may wake I2C2 through the gauge read) and the "active:" list (musb still on
-     without a cable?). If all are clean, the locked DPLL3 (`AUTOIDLE_PLL` bits 2:0 = 0) is the suspect;
-   - C5 usage not rising: cpuidle isn't choosing it (wake-ups or a latency limit), a different problem.
-   If it passes: add "Tested on" to 0041-0044, copy the udev rule to `/srv/n9-rootfs`, Debian boot + `pm-stress.sh`,
-   then merge the branch.
-   - **Likely main blocker: the running OMAP watchdog.** hwmod kept it in no-idle, and then CORE never idles although
+0. **cpufreq/cpuidle: CORE and PER retention done on v35 (2026-12-20, branch `n9-core-retention`, merged into `main`).**
+   Modules identical to v34's. Results:
+   - **v35-rescue, cable out** (`build/hw/coreret-20261220-103623/`): idle phase of 29 s: CORE in retention 87 % of the time
+     (281 times), PER 90 %. With a checksum of 4 MB in RAM every 2 s: CORE 78 % (283 times), 13 checksums, 0 wrong.
+     **So CORE does retain with DPLL3 locked; workaround 2 is not needed.** Only 13 checksums: a longer run would say more.
+   - PER retains with the cable in, too; CORE stays ON then (musb). Both watchdogs fed, up > 3 min, no kernel errors.
+   - **v35 Debian, cable in** (`build/hw/pmstress-20261220-104043/`): voltages match at 300/600/800 MHz, 670 checksums, 0 wrong.
+     The udev rule `72-n9-runtime-pm.rules` is in `/srv/n9-rootfs`; UART3 suspends with it. CORE retention in Debian is
+     not tested (the NFS root needs the cable).
+   - **Power saving not measured:** the gauge gave single readings of 51-173 mA with the cable out, too noisy.
+   - `wait-nolo.sh` now takes any USB port. It only watched 8-4; the cable went back into 8-5 and the phone booted Harmattan.
+   **Next, in order:** (a) real power figures: average current over minutes, cable out, v35-rescue, gauge logged to
+   RAM; compare with v34-rescue; a longer checksum run fits in the same session. (b) OFF mode, as its own design, if (a) says it is worth it.
+   Background on the patches:
+   - **0041, the running OMAP watchdog.** hwmod kept it in no-idle, and then CORE never idles although
      every status bit looks idle (found by the reference, NOTES.md "CORE retention found: the watchdog"). 0041: ti-sysc,
-     force idle only. Check on the first boot that both watchdogs are still fed and the phone stays up > 60 s.
+     force idle only.
    - v34's clocks decoded: CORE_FCLKEN1 0x16000 = UART1, UART2, I2C2; FCLKEN3 0x6 = temperature sensor (0042) and USB TLL;
      PER 0x40800 = UART3, UART4. 0044 turns UART1/4 and the USB host off; UART3 gets a 3 s autosuspend (rcS, and udev
-     `72-n9-runtime-pm.rules`, **not yet copied to the live `/srv/n9-rootfs`**). UART2 stays on while Bluetooth is up.
+     `72-n9-runtime-pm.rules`, in the live `/srv/n9-rootfs` since 2026-12-20). UART2 stays on while Bluetooth is up.
    - **Memory safety, 0043:** TI's SPRZ319 advisory 1.85 (read in TI's PDF): DPLL3 in automatic mode, as mainline sets
      it, can release the SDRAM controller before DPLL3 locks on a wake from CORE retention. Harmless only while CORE never
-     idles. **Never boot a kernel with 0041 but without 0043.** Workaround 1 (DPLL3 always locked) is in. Open question
-     for the session: does CORE retain with DPLL3 locked? The reference says no, but it tested that while the watchdog
-     still blocked CORE; advisory 1.84 rules it out only for OFF and open switch retention.
-     If no: workaround 2 (L3 to OPP50 from SRAM with SDRC timings, VDD2 at OPP100, around each retention; the reference's
-     `clkt34xx_dpll3m2.c`) is a real port and needs its own design and the owner's go.
-   - Later, if it retains: I2C's 1 s autosuspend (the script sets 0 at run time), PRM_CLKSETUP 10 ms -> 3.45 ms as stock.
-   - Kernel tree: `external/linux` is on branch `n9-v35b` (= the exported patches); `n9` is still v34, `n9-v35` a
-     superseded draft.
+     idles. **Never boot a kernel with 0041 but without 0043.** Workaround 1 (DPLL3 always locked) is in. CORE
+     retains with it (above). Advisory 1.84 rules it out for OFF and open switch retention, so OFF mode has to solve this again.
+   - Later: I2C's 1 s autosuspend (the script sets 0 at run time), PRM_CLKSETUP 10 ms -> 3.45 ms as stock.
+   - Kernel tree: `external/linux` is on branch `n9-v35c` (= the exported patches; same code as the booted `n9-v35b`,
+     only the messages differ); `n9` is still v34, `n9-v35` a superseded draft.
    First half, for reference:
    First half done on v34 (2026-12-19; v33 before it: `build/hw/pm-20261219-231544/`). Phone off.
    - **v34 needs its own modules** (now in `/srv/n9-rootfs`; same release string). To boot v33 or older, first
@@ -1256,7 +1251,7 @@ fix the vblank wait, and blank + poweroff.
      latencies (mainline's generic table differs a lot), erratum 1.107 at boot, `&sham` disabled (it kept
      its interface clock on), the idle fallback `omap3_pm_idle` calling `omap3_do_wfi` from C (crashed the
      reference on a governor change: **do not change the cpuidle governor at run time**).
-   Order: (1) CORE and PER retention; (2) OFF mode last, as its own design. Real power figures need USB unplugged (the
+   Order: (1) CORE and PER retention (done, v35); (2) OFF mode last, as its own design. Real power figures need USB unplugged (the
    gauge logs to RAM, or over Wi-Fi), since musb holds CORE on while connected.
    Still open from before, when the hotspot or the speaker is out anyway: Wi-Fi during A2DP, idle current at
    20 dBm (1a, "Not measured").
@@ -1863,6 +1858,8 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 ### Phone
 
+- 2026-12-20 ~10:32-10:50 (host time): v35-rescue retention test, then one unplanned Harmattan boot (the waiter watched the
+  wrong port), then v35 Debian. Ended with `systemctl poweroff`.
 - 2026-12-19 ~23:46-23:54 (host time): v34 stress, survey and one `systemctl reboot` caught by the armed
   waiter (v34 booted again). Ended with `systemctl poweroff`.
 - 2026-12-19, after that (phone clock 22:14-22:20 UTC): power survey on v33 (`build/hw/pm-20261219-231544/`), `omap3_isp` unloaded
@@ -2028,7 +2025,7 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
    - Wi-Fi: wlcore SDIO on DT `&mmc3` (Harmattan's `mmc1`) with linux-firmware wl127x-fw-5
      + this phone's NVS from CAL (done 2026-12-19, v32, Next steps 1a);
    - ~~Bluetooth: hci_nokia~~ (Stages 1-2 done, v26; Stage 3 power with suspend);
-   - ~~magnetometer~~ (done, v33, Next steps 0b); cpufreq (done, v34), cpuidle (C3 since v34; CORE/PER next, Next steps 0);
+   - ~~magnetometer~~ (done, v33, Next steps 0b); cpufreq (done, v34), cpuidle (C3 since v34, CORE/PER retention since v35; OFF mode open, Next steps 0);
    - start sending patches upstream.
 2. **Phase 3:**
    - audio (twl4030 codec, tlv320dac33, tpa6130a2; sound card in DT);

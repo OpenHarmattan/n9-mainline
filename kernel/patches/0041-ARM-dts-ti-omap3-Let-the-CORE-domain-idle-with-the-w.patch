@@ -1,4 +1,4 @@
-From ff3520e4ae0b9066389ba77b65e7d02ca9a5e9da Mon Sep 17 00:00:00 2001
+From 6cb42e044ca867e472a800708a6a8159bb341541 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Sun, 20 Dec 2026 00:04:02 +0100
 Subject: [PATCH 41/45] ARM: dts: ti: omap3: Let the CORE domain idle with the
@@ -15,6 +15,10 @@ module is in use. Describe the watchdog as a ti-sysc interconnect target
 module instead, with force idle as its only mode, and drop the platform
 data. The module is not reset at init: omap_wdt stops a watchdog that the
 bootloader left running.
+
+Tested on the Nokia N9 with the next three patches: with USB unplugged,
+CORE is in retention for 87 % of an idle phase, where it never left ON
+before. Both watchdogs are still fed and do not reset the phone.
 
 Found by zsavajji in rm696_mainline_port.
 ---
