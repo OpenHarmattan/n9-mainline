@@ -65,7 +65,8 @@ case "$CARDS" in
     *) echo "missing n9-twl5031 in /proc/asound/cards" >&2; exit 1 ;;
 esac
 
-ph 'mountpoint -q /sys/kernel/debug || mount -t debugfs none /sys/kernel/debug'
+# The rescue rcS mounts debugfs already; its busybox has no mountpoint applet.
+ph '[ -e /sys/kernel/debug/gpio ] || mount -t debugfs none /sys/kernel/debug'
 PIN=$(ph 'awk "/^gpiochip/ {twl = /twl4030/} twl && index(\$0, \"|enable\") {print}" /sys/kernel/debug/gpio')
 echo "speaker amplifier enable: ${PIN:-not found}"
 case "$PIN" in
