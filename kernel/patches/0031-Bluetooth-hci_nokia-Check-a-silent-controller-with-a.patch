@@ -1,7 +1,7 @@
 From 38532a57134a5bf853a78dff4b2603f1fc9d1b59 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Fri, 18 Dec 2026 19:50:14 +0100
-Subject: [PATCH 31/57] Bluetooth: hci_nokia: Check a silent controller with a
+Subject: [PATCH 31/58] Bluetooth: hci_nokia: Check a silent controller with a
  command
 
 The recovery added for a controller that stopped answering starts on

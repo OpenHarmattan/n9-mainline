@@ -1,7 +1,7 @@
-From cc864da29c72a7a9231123a46945aa0af0966db5 Mon Sep 17 00:00:00 2001
+From a996c7a5b8060089df90d7c5e4615af60c382e88 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Mon, 21 Dec 2026 18:52:58 +0100
-Subject: [PATCH 55/57] ASoC: ti: Add the Nokia N9 headphone card
+Subject: [PATCH 56/58] ASoC: ti: Add the Nokia N9 headphone card
 
 The N9 has a second sound card using the TLV320DAC33 as the McBSP2
 clock provider and a TPA6140A2 auxiliary amplifier. Configure the 32

@@ -1,7 +1,7 @@
-From 8f120a7f10f86c54ed47fa4ef233c9fc87d63bea Mon Sep 17 00:00:00 2001
+From f276fcec53c2f38748eb91fd553ecd4ef0eb5257 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Mon, 21 Dec 2026 18:53:24 +0100
-Subject: [PATCH 56/57] ARM: dts: ti: omap3-n9: Add the headphone output
+Subject: [PATCH 57/58] ARM: dts: ti: omap3-n9: Add the headphone output
 
 Describe the TLV320DAC33 on I2C2 and McBSP2 and the TPA6140A2 analog
 amplifier powered by the battery. The wired headphone output has its
