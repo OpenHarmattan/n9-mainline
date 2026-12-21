@@ -1,6 +1,7 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-21 ~18:56 CET (**Audio Task 5: v38 built, awaiting hardware.** Branch `n9-audio`, kernel branch `n9-v38`. Patches 0050–0056 implement the TPA6140A2 match and supply binding, DAC33 binding and OF match, N9 headphone machine driver and DT. LOCAL is now 0057. Debian and rescue images `build/zImage-n9-v38{,-rescue}` built; fragment check and three binding examples passed, v37/v38 DT schema diagnostics identical. Installed 818 matching modules in `/srv/n9-rootfs`. Phone powered off. **Next: Task 6, headphone session.**)
+Last updated: 2026-12-21 ~19:03 CET (**v38 boots and raw wired headphones work; stopping at the owner's request.** Branch `n9-audio`, kernel branch `n9-v38`. Both ALSA cards registered (DAC33 card 0, TWL5031 card 1); I2C 1-0019 and 1-0060 bound. The TPA6140A2 reports revision 3 (`UNTESTED version detected (3)`), exactly as the reference kernel did on this phone (`build/hw/idle-6.18.55-n9-reference-ga036c7b31b72-20261220-164746/log.txt`). Its correct 0–21 volume control is exposed. DAC digital gain 127, switch on; −20 dBFS tones at amp steps 2, 4, 6, 8, 10, 12, 14, 16, 18, 20 and 21 all heard clean and comfortable by the owner. Speaker amplifier remained low throughout headphone playback; no new audio/DMA warnings. Logs `build/hw/audio-v38-probe/`, `build/hw/audio-20261221-185808/`. **HP_VOL has not yet been approved at full scale. Next: Task 6 Step 3 (left/right and pops), Step 4 (gradual full-scale confirmation), Steps 5–7 (UCM and independence), then Task 7.** Phone powered off; no waiter. Both v38 images and matching modules remain installed.)
+Earlier, 2026-12-21 ~18:56 CET (**Audio Task 5: v38 built, awaiting hardware.** Branch `n9-audio`, kernel branch `n9-v38`. Patches 0050–0056 implement the TPA6140A2 match and supply binding, DAC33 binding and OF match, N9 headphone machine driver and DT. LOCAL is now 0057. Debian and rescue images `build/zImage-n9-v38{,-rescue}` built; fragment check and three binding examples passed, v37/v38 DT schema diagnostics identical. Installed 818 matching modules in `/srv/n9-rootfs`. Phone powered off. **Next: Task 6, headphone session.**)
 Earlier, 2026-12-21 ~18:49 CET (**Audio Task 4 passes on v37a.** Branch `n9-audio`.
 UCM HiFi exposes Speaker and Mic, WirePlumber speaker priority 900. Quiet tone and 9.64 s recording passed by ear (mic peaks -22.1/-22.5 dBFS), and 60 s music was clean with zero `pw-top` errors. Full-scale 1 s tones at 100% and 150% were both accepted; `amixer contents` was unchanged. The amplifier was low/high/low across playback and returned low after reboot during playback (NOLO successfully caught and RAM-booted v37a; no lasting noise). Corrected `audio-test.sh` cleanup so PipeWire mode leaves UCM speaker routes under WirePlumber control. Logs `build/hw/audio-20261221-184138/`. Phone powered off, no waiter. **Next: Task 5, kernel v38 headphones.**)
 Earlier, 2026-12-20 23:05 CET (**Stopping for tomorrow; raw audio passes, PipeWire setup installed but untested.** Branch `n9-audio`.
@@ -106,6 +107,7 @@ root over USB ECM (`root@192.168.2.15`).
 
 | Works on hardware | Since |
 |---|---|
+| Raw ALSA wired headphone playback, quiet tones through capped gain 21 | v38, 2026-12-21 (channel and full-scale checks pending) |
 | PipeWire speaker and microphone, fixed UCM gain, playback interruption and reboot | v37a, 2026-12-21 |
 | Raw ALSA loudspeaker, built-in stereo microphone, simultaneous playback/capture | v37 + 0049 hot-loaded (v37a built), 2026-12-20 |
 | Boot, rescue initramfs, Debian over NFS, watchdogs, ROM RNG | 2026-12-16 (Phase 1a/1b) |
@@ -1225,7 +1227,7 @@ fix the vblank wait, and blank + poweroff.
 
 00. **Audio (phase 3), chosen by the owner on 2026-12-20; Tasks 1–4 complete, v37a passes raw ALSA and PipeWire.** Design: `docs/superpowers/specs/2026-12-20-n9-audio-design.md`
    (branch `n9-audio`), plan `docs/superpowers/plans/2026-12-20-n9-audio.md`. Order: speaker and microphones, then headphones chosen by hand. **Plug detection is wanted too, but after other work.** UCM and WirePlumber use SPK_FINE=63 and MIC_GAIN=6, validated on v37a.
-   Task 5 adds headphones in v38, patches 0050–0056, LOCAL 0057; both images built and modules installed but hardware untested. Next: Task 6 headphone calibration and UCM, Task 7 regression tests and idle current.
+   Task 5 adds headphones in v38, patches 0050–0056, LOCAL 0057; both images built and modules installed. Task 6 Steps 1–2 passed on v38, with the same amplifier revision-3 warning as the reference. Next boot v38, stop WirePlumber for raw tests, set DAC33's digital volume to 127, playback switch on and headphone gain 21 (discover ALSA card by name). Resume Task 6 Step 3 (left/right at −20 dBFS, pops), Step 4 (first full-scale tone off ears, increase source level in steps from −20 dBFS, reduce gain if needed; record HP_VOL only after full-scale approval), Steps 5–7 (headphone UCM, routing and independent card unbind/rebind). Task 7 regression tests and idle current afterwards.
    Known:
    - the reference has a working driver for both of Nokia's cards (its `sound/soc/ti/dfl61.c`, `omap3-n9-audio.dtsi`, `docs/audio.md`): TWL5031 codec on
      McBSP3 (speaker, earpiece, digital mics), TLV320DAC33 + TPA6140A2 on McBSP2 (headphones);
@@ -1994,6 +1996,7 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 ### Phone
 
+- 2026-12-21 ~18:56–19:03: v38 booted over NOLO, both sound cards registered, headphone quiet-gain tests through step 21 passed. Owner requested stopping before channel and full-scale tests. Powered off with `systemctl poweroff`, no waiter.
 - 2026-12-21 ~18:41–18:49: v37a and one reboot caught by NOLO. PipeWire speaker/microphone, both volume cap tests and interrupted playback passed. Amplifier low with both PCMs closed after reboot. Debian powered off with `systemctl poweroff`; no waiter.
 - 2026-12-20 ~22:36–23:02 (host time): RAM-booted v37 once; hot-loaded the fixed `omap-twl4030` (0049). Raw audio tests passed, including repeated full-scale gain 63, 60 s music, clear mic and duplex at gain 6. Ended with `systemctl poweroff`; USB gadget disappeared. Corrected v37a modules and UCM/WirePlumber setup installed in the NFS root after shutdown. No waiter armed.
 - 2026-12-20 ~16:35-16:55 (host time): v36-rescue (two runs), then `reboot -f` into the 6.18 reference (one run). Ended with `poweroff -f` from the reference.
