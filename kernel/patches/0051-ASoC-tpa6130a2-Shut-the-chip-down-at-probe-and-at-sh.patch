@@ -1,4 +1,4 @@
-From 8c612112566ecbc157fc2d6790d0b9b081165bca Mon Sep 17 00:00:00 2001
+From 5400feeb25559977fcdfeaafe74a1ad4113d4df7 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Mon, 21 Dec 2026 21:32:03 +0100
 Subject: [PATCH 51/58] ASoC: tpa6130a2: Shut the chip down at probe and at
@@ -16,7 +16,11 @@ enabled for as long as the battery lasts.
 Mute the outputs and set the software shutdown bit at probe, and do the
 same when the system reboots or powers off.
 
-Found by reading the code. Not yet tested on hardware.
+Tested on a Nokia N9, reading register 0x01 over I2C. After a sysrq
+reboot with the outputs enabled (by hand, muted), it still read 0xc0 in a
+kernel with no audio drivers loaded, and 0x01 (off) once this driver had
+probed. After a forced reboot during playback it read 0x01 with no driver
+loaded.
 ---
  sound/soc/codecs/tpa6130a2.c | 28 ++++++++++++++++++++++++++++
  1 file changed, 28 insertions(+)
