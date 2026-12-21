@@ -1,11 +1,12 @@
-From 1d1bddf5065b3c6aa893889437dca1fe35d6e177 Mon Sep 17 00:00:00 2001
+From 0edfea6ce26523d66b4154e9fc53134aeda6a3c6 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Sun, 20 Dec 2026 22:41:00 +0100
-Subject: [PATCH 49/50] ASoC: ti: omap-twl4030: Set the initial HiFi DAI format
+Subject: [PATCH 48/57] ASoC: ti: omap-twl4030: Set the initial HiFi DAI format
 
 ASoC automatically selects the HiFi format at card registration, but
 TWL4030 and McBSP do not advertise a clock provider in their selectable
-formats. The codec rejects the resulting format with -EINVAL.
+formats. The codec rejects the resulting format with -EINVAL, so the
+card no longer registers since both drivers gained selectable formats.
 
 Set the initial format to stereo I2S with the codec supplying the clocks,
 matching the format already selected by hw_params. The 4-channel path
@@ -13,6 +14,9 @@ continues to select DSP_A when the stream is configured.
 
 Tested on Nokia N9: the card registers with both playback and capture
 PCMs after reloading the module; before this change it fails at probe.
+
+Fixes: 688b914d2789 ("ASoC: codecs: twl4030: use .auto_selectable_formats")
+Fixes: 768d917175b2 ("ASoC: ti: use .auto_selectable_formats")
 ---
  sound/soc/ti/omap-twl4030.c | 2 ++
  1 file changed, 2 insertions(+)

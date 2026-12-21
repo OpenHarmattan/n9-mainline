@@ -1,7 +1,7 @@
 #!/bin/sh
 # Load the N9 audio modules on the rescue image (v38+) and check that both cards probe.
 # Usage: scripts/audio-rescue-load.sh
-#   Boot build/zImage-n9-v38-rescue first and wait for SSH. The rescue initramfs has no modules
+#   Boot build/zImage-n9-v39-rescue first and wait for SSH. The rescue initramfs has no modules
 #   and no modprobe database, so this copies the built modules to the phone's /tmp in dependency
 #   order and insmods them. It fails unless both ALSA cards appear and the speaker amplifier
 #   enable pin (TWL GPIO 7) is driven low.
@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 SSH="ssh -o UserKnownHostsFile=build/reference/known_hosts -o HostKeyAlias=n9-rescue -o ConnectTimeout=5 root@192.168.2.15"
 ph() { $SSH "$@"; }
 
-$SSH true || { echo "no SSH to the rescue image on the phone (boot build/zImage-n9-v38-rescue first)" >&2; exit 1; }
+$SSH true || { echo "no SSH to the rescue image on the phone (boot build/zImage-n9-v39-rescue first)" >&2; exit 1; }
 if ph 'grep -q "n9.nfsroot=" /proc/cmdline'; then
     echo "this is the Debian image, not rescue: audio modules are already loaded by udev" >&2
     exit 1

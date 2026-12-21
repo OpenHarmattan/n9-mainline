@@ -1,4 +1,4 @@
-From 9c9f3610540a5c6dee639153f2ca828eefed28fe Mon Sep 17 00:00:00 2001
+From cc864da29c72a7a9231123a46945aa0af0966db5 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Mon, 21 Dec 2026 18:52:58 +0100
 Subject: [PATCH 55/57] ASoC: ti: Add the Nokia N9 headphone card
@@ -8,12 +8,13 @@ clock provider and a TPA6140A2 auxiliary amplifier. Configure the 32
 kHz sleep clock, route the headphone signal and limit the amplifier
 gain to step 21 (-6 dB), following Nokia board wiring and the rm696
 mainline port. Allocate card and link data per device to support
-independent removal and reprobe.
+independent removal and reprobe. Use the ASoC PM operations so that a
+system suspend also stops a running stream.
 ---
  sound/soc/ti/Kconfig    |  12 ++++
  sound/soc/ti/Makefile   |   2 +
- sound/soc/ti/nokia-n9.c | 132 ++++++++++++++++++++++++++++++++++++++++
- 3 files changed, 146 insertions(+)
+ sound/soc/ti/nokia-n9.c | 133 ++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 147 insertions(+)
  create mode 100644 sound/soc/ti/nokia-n9.c
 
 diff --git a/sound/soc/ti/Kconfig b/sound/soc/ti/Kconfig
@@ -61,10 +62,10 @@ index 421e13bc04d..17e56fe32f3 100644
  obj-$(CONFIG_SND_SOC_OMAP_ABE_TWL6040) += snd-soc-omap-abe-twl6040.o
 diff --git a/sound/soc/ti/nokia-n9.c b/sound/soc/ti/nokia-n9.c
 new file mode 100644
-index 00000000000..fb14c2a5a44
+index 00000000000..26f75a80867
 --- /dev/null
 +++ b/sound/soc/ti/nokia-n9.c
-@@ -0,0 +1,132 @@
+@@ -0,0 +1,133 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/* Nokia N9 wired headphone audio card. */
 +
@@ -189,6 +190,7 @@ index 00000000000..fb14c2a5a44
 +static struct platform_driver n9_headphones_driver = {
 +	.driver = {
 +		.name = "nokia-n9-headphones",
++		.pm = &snd_soc_pm_ops,
 +		.of_match_table = n9_headphones_of_match,
 +	},
 +	.probe = n9_headphones_probe,

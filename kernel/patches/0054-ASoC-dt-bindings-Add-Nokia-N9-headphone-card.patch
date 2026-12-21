@@ -1,4 +1,4 @@
-From 982e7e6403af6e2c81f9e4ffb7d24afb632cc608 Mon Sep 17 00:00:00 2001
+From 52a346533c768bc299763526f24d3bfa05390342 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Mon, 21 Dec 2026 18:52:10 +0100
 Subject: [PATCH 54/57] ASoC: dt-bindings: Add Nokia N9 headphone card

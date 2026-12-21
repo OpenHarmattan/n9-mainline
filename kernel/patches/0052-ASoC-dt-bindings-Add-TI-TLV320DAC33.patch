@@ -1,4 +1,4 @@
-From 5292db888a34335129ceb4c9a48bf91135176550 Mon Sep 17 00:00:00 2001
+From 3ee2cfdf1124a5038ff21e926179abd44630289d Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Mon, 21 Dec 2026 18:51:23 +0100
 Subject: [PATCH 52/57] ASoC: dt-bindings: Add TI TLV320DAC33

@@ -1,4 +1,4 @@
-From 4e9b2ae0857611b47dec11e21b5bc10b70713bb8 Mon Sep 17 00:00:00 2001
+From a01387c1319326ccf768968a16b9b9a788325fe0 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Mon, 21 Dec 2026 18:50:47 +0100
 Subject: [PATCH 50/57] ASoC: tpa6130a2: Match the TPA6140A2 as its own model

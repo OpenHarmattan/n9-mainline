@@ -1,7 +1,7 @@
 From 1477ceea6d070aa8db59aea3c5f666f738f18e3f Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Sat, 19 Dec 2026 16:18:39 +0100
-Subject: [PATCH 37/50] wifi: wlcore: Ignore an unset TX power
+Subject: [PATCH 37/57] wifi: wlcore: Ignore an unset TX power
 
 mac80211 reports BSS_CHANGED_TXPOWER with txpower still INT_MIN when the
 user sets a TX power before the interface has a channel. wlcore tries to

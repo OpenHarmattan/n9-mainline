@@ -1,7 +1,7 @@
 From 742f65cab7cdd41fdc0394d93364a3d3648cd6ea Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Sat, 19 Dec 2026 16:18:39 +0100
-Subject: [PATCH 36/50] wifi: wlcore: Don't reset the TX power on idle changes
+Subject: [PATCH 36/57] wifi: wlcore: Don't reset the TX power on idle changes
 
 wl1271_op_config() sends hw->conf.power_level to the firmware whenever
 it differs from the interface's power level. mac80211 doesn't maintain
