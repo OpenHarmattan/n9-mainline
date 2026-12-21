@@ -1,6 +1,7 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-21 ~19:03 CET (**v38 boots and raw wired headphones work; stopping at the owner's request.** Branch `n9-audio`, kernel branch `n9-v38`. Both ALSA cards registered (DAC33 card 0, TWL5031 card 1); I2C 1-0019 and 1-0060 bound. The TPA6140A2 reports revision 3 (`UNTESTED version detected (3)`), exactly as the reference kernel did on this phone (`build/hw/idle-6.18.55-n9-reference-ga036c7b31b72-20261220-164746/log.txt`). Its correct 0–21 volume control is exposed. DAC digital gain 127, switch on; −20 dBFS tones at amp steps 2, 4, 6, 8, 10, 12, 14, 16, 18, 20 and 21 all heard clean and comfortable by the owner. Speaker amplifier remained low throughout headphone playback; no new audio/DMA warnings. Logs `build/hw/audio-v38-probe/`, `build/hw/audio-20261221-185808/`. **HP_VOL has not yet been approved at full scale. Next: Task 6 Step 3 (left/right and pops), Step 4 (gradual full-scale confirmation), Steps 5–7 (UCM and independence), then Task 7.** Phone powered off; no waiter. Both v38 images and matching modules remain installed.)
+Last updated: 2026-12-21 ~21:15 CET (**Audio Task 6 done on v38; Task 7 partly done; stopped for a new session.** Branch `n9-audio`, kernel branch `n9-v38`. Task 6 Steps 3–7 passed on v38: left/right correct and no loud pop (only a faint, acceptable end transient); **HP_VOL=21 approved at full scale** (−20 → −14 → −8 → −2 dBFS, then the first 0 dBFS tone off the ears and 0 dBFS on the ears); `n9-dac33` UCM added and installed (`Headphones`, `PlaybackPriority 100`, DAC digital 127/switch on, TPA6140A2 21, no volume element). `wpctl status` lists Speaker (default) and Headphones; switching the default both ways moves the music, the speaker amplifier stays low for Headphones, and unbinding/rebinding `sound-dac33` leaves Speaker working and restores the card plus headphone playback. Committed `audio: headphones (v38), chosen by hand` (`0bfd2ce`). **Note:** Debian trixie's WirePlumber 0.5.8 `wpctl set-default` is broken on armhf (`Node '<id>' not found`; upstream #773, fixed in 0.5.9); switching was validated through `pw-metadata -n default 0 default.configured.audio.sink '{"name":"<node.name>"}'`. Task 7: battery check passed on v38 Debian (charging, 1000 mA, 4.191 V, 100 %); `scripts/audio-rescue-load.sh` written but not yet run on rescue; touch/Wi-Fi/Bluetooth regressions and idle current not yet run (owner deferred). Logs `build/hw/audio-20261221-201824/`. Phone powered off; no waiter. **Next: Task 7 Steps 1–2 (touch taps/swipes, Wi-Fi association + ping, Bluetooth speaker handoff), Step 3 run `scripts/audio-rescue-load.sh` on v38-rescue, Step 4 idle current (`power-log.sh ret`, load modules, `ret` again), final HANDOFF and commit, then owner decides merge.**
+Earlier, 2026-12-21 ~19:03 CET (**v38 boots and raw wired headphones work; stopping at the owner's request.** Branch `n9-audio`, kernel branch `n9-v38`. Both ALSA cards registered (DAC33 card 0, TWL5031 card 1); I2C 1-0019 and 1-0060 bound. The TPA6140A2 reports revision 3 (`UNTESTED version detected (3)`), exactly as the reference kernel did on this phone (`build/hw/idle-6.18.55-n9-reference-ga036c7b31b72-20261220-164746/log.txt`). Its correct 0–21 volume control is exposed. DAC digital gain 127, switch on; −20 dBFS tones at amp steps 2, 4, 6, 8, 10, 12, 14, 16, 18, 20 and 21 all heard clean and comfortable by the owner. Speaker amplifier remained low throughout headphone playback; no new audio/DMA warnings. Logs `build/hw/audio-v38-probe/`, `build/hw/audio-20261221-185808/`. **HP_VOL has not yet been approved at full scale. Next: Task 6 Step 3 (left/right and pops), Step 4 (gradual full-scale confirmation), Steps 5–7 (UCM and independence), then Task 7.** Phone powered off; no waiter. Both v38 images and matching modules remain installed.)
 Earlier, 2026-12-21 ~18:56 CET (**Audio Task 5: v38 built, awaiting hardware.** Branch `n9-audio`, kernel branch `n9-v38`. Patches 0050–0056 implement the TPA6140A2 match and supply binding, DAC33 binding and OF match, N9 headphone machine driver and DT. LOCAL is now 0057. Debian and rescue images `build/zImage-n9-v38{,-rescue}` built; fragment check and three binding examples passed, v37/v38 DT schema diagnostics identical. Installed 818 matching modules in `/srv/n9-rootfs`. Phone powered off. **Next: Task 6, headphone session.**)
 Earlier, 2026-12-21 ~18:49 CET (**Audio Task 4 passes on v37a.** Branch `n9-audio`.
 UCM HiFi exposes Speaker and Mic, WirePlumber speaker priority 900. Quiet tone and 9.64 s recording passed by ear (mic peaks -22.1/-22.5 dBFS), and 60 s music was clean with zero `pw-top` errors. Full-scale 1 s tones at 100% and 150% were both accepted; `amixer contents` was unchanged. The amplifier was low/high/low across playback and returned low after reboot during playback (NOLO successfully caught and RAM-booted v37a; no lasting noise). Corrected `audio-test.sh` cleanup so PipeWire mode leaves UCM speaker routes under WirePlumber control. Logs `build/hw/audio-20261221-184138/`. Phone powered off, no waiter. **Next: Task 5, kernel v38 headphones.**)
@@ -86,28 +87,29 @@ Nokia N9 (RM-696, TI OMAP3630 HS, 1 GB RAM, stock MeeGo Harmattan PR1.3 on 2.6.3
 | 2026-12-17 | **Charging limits**: 500 mA USB input, 4.20 V, 650 mA charge, 100 mA termination; the BCC guard stops at 0-45 degC / 4.30 V. Below what Harmattan used (VOREG 4.32 V, safety register 4.34 V / 950 mA, locked by NOLO). bq2415x fixes as four separate patches (units, safety register, LOW_CHG, VOREG re-assert). | Claude, plan approved by user |
 | 2026-12-17 | **Bluetooth: staged on mainline** (bring-up, then speed/robustness, then power), our own code on v7.4; the reference port's Bluetooth commits are notes, credited. Design approved; one plan with Stage 1 firm, Stages 2-3 re-planned from Stage 1's logs. The PC's adapter is the scripted peer; the owner's mouse, keyboard, headphones and speaker for the rest. SCO voice and FM go to later phases. | user (design), Claude (plan) |
 | 2026-12-17 | **Phone user `n9`** (uid 1000, SSH key only, lingering) for PipeWire, WirePlumber and obexd, whose user units skip root; WirePlumber's BlueZ seat monitoring off (SSH sessions have no seat). PAN with static addresses 10.77.0.x. | Claude, in the Bluetooth plan |
+| 2026-12-21 | **Audio gains fixed in UCM/DT**: SPK_FINE=63 (0 dB), MIC_GAIN=6 (-4 dB), HP_VOL=21 (TPA6140A2 cap, -6 dB); no hardware volume elements, PipeWire adjusts volume in software. Headphones use a small N9 machine driver, not simple-audio-card, because DAC33 needs the 32 kHz sleep clock (clock ID 1) and its driver has no Kconfig prompt. UCM profiles `n9-twl5031` and `n9-dac33`; WirePlumber priority Speaker 900, Headphones 800. | Claude, approved by owner on hardware |
+| 2026-12-21 | **Default-sink workaround**: Debian trixie's WirePlumber 0.5.8 `wpctl set-default` is broken on armhf (`Node '<id>' not found`, upstream #773, fixed in 0.5.9). Use `pw-metadata -n default 0 default.configured.audio.sink '{"name":"<node.name>"}'` to switch defaults until a newer package is acceptable. | Claude, found on hardware |
 | 2026-12-16 | MUSB gadget-only (`USB_MUSB_GADGET`) for now, like the reference. Dual-role was never tested with a bare `-b` boot, so it is not known to be broken; revisit when USB host mode matters. | Claude |
 
 The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Phase 1a (the mainline kernel and rescue initramfs) passed its hardware exit checks on 2026-12-16. MyDocs (eMMC p1) was omitted from the backup at the owner's direction.
 
 ## Current state
 
-**At a glance (2026-12-19).** **Bluetooth Stage 2 is done** (summary table below); the upstream
-series waits in `kernel/upstream/` for the owner's `Signed-off-by`. **Kernel v27** (review fixes
-folded into 0023, 0025, 0029, 0031; `build/zImage-n9-v27`, `-v27-rescue`, `-v27-dbg`) was booted as
-**v27-dbg in session 9** (all checks pass; see below): its modules (`hci_nokia` srcversion 1EC7C69B8550FC4230E7D8F) are now the ones in
-`/srv/n9-rootfs` for both `7.4.0-rc7-n9+` and `-n9-dbg+`, so an older image loads v27's modules. Kernel **v26** = mainline v7.4-rc7 + 34 patches, booted (as
-`v26-dbg`) in Stage 2 session 7 (v26 adds 0032/0033 to v25, both in `hci_nokia.ko`). Open: a kernel
-crash during OBEX pushes, 2 in ~39 (SDMA read error at address 0 -> L3 timeout `BUG_ON`; session 6
-entry below). RAM-boot with a bare `0xFFFF -b` (`build/reference/wait-nolo.sh build/zImage-n9-v26-dbg`
-for hardware sessions, so a crash names its SDMA channel; plain `-v26` otherwise). `/srv/n9-rootfs`
-holds **v26's modules** under `7.4.0-rc7-n9+` (same release string as v20-v25, so an older image
-would load v26 modules) and the debug image's under `7.4.0-rc7-n9-dbg+`. Debian 13 armhf on an NFS
-root over USB ECM (`root@192.168.2.15`).
+**At a glance (2026-12-21).** **Audio Task 6 is done on kernel v38** (branch `n9-audio`, kernel
+branch `n9-v38`; mainline v7.4-rc7 + 57 patches): wired headphones work through raw ALSA and
+PipeWire/UCM with **HP_VOL=21 approved at full scale**, and the `n9-dac33` UCM is committed
+(`0bfd2ce`). v38 Debian and rescue images are `build/zImage-n9-v38{,-rescue}`; `/srv/n9-rootfs`
+holds the matching modules under `7.4.0-rc7-n9+`. **Task 7 is in progress:** battery check passed;
+`scripts/audio-rescue-load.sh` is written; touch, Wi-Fi, Bluetooth handoff and the rescue idle-current
+comparison remain. **Bluetooth Stage 2 is done** (summary below); its upstream series waits in
+`kernel/upstream/` for the owner's `Signed-off-by`. Open from Bluetooth: the OBEX-push kernel crash
+(2 in ~39 on v25, 0 in 60 on v26). Debian 13 armhf on an NFS root over USB ECM
+(`root@192.168.2.15`).
 
 | Works on hardware | Since |
 |---|---|
-| Raw ALSA wired headphone playback, quiet tones through capped gain 21 | v38, 2026-12-21 (channel and full-scale checks pending) |
+| Raw ALSA wired headphone playback through capped gain 21; HP_VOL=21 approved at full scale, left/right correct, no loud pop | v38, 2026-12-21 (`build/hw/audio-20261221-201824`) |
+| PipeWire wired headphones: `n9-dac33` UCM, Speaker/Headphones default switching, independent card unbind/rebind | v38, 2026-12-21 |
 | PipeWire speaker and microphone, fixed UCM gain, playback interruption and reboot | v37a, 2026-12-21 |
 | Raw ALSA loudspeaker, built-in stereo microphone, simultaneous playback/capture | v37 + 0049 hot-loaded (v37a built), 2026-12-20 |
 | Boot, rescue initramfs, Debian over NFS, watchdogs, ROM RNG | 2026-12-16 (Phase 1a/1b) |
@@ -129,13 +131,15 @@ root over USB ECM (`root@192.168.2.15`).
 | Touchscreen (maXTouch, factory NVM settings): taps within ~23 px, swipes, quiet idle IRQ | v29 (`build/hw/touch-20261219-121020`) |
 | Keys: volume up/down (autorepeat, both together), power (powers Debian off) | v32 (`build/hw/keys-20261219-225541`) |
 
-Not yet: A2DP to headphones (MOMENTUM 4 refused pairing), a Bluetooth mouse, SCO voice audio (later phase); the chip wedge's own trigger (unknown; recovered automatically since v22), the
+Not yet: A2DP to headphones (MOMENTUM 4 refused pairing), a Bluetooth mouse, SCO voice audio (later phase); headphone
+plug detection (wanted, later); the chip wedge's own trigger (unknown; recovered automatically since v22), the
 OBEX-push crash (open, see above), touchscreen edge accuracy (Nokia's settings, later),
-audio, modem, sensors, suspend. Accelerometer: broken on this unit (deferred).
+modem, sensors, suspend. Accelerometer: broken on this unit (deferred).
+Audio Task 7 regressions and idle current are pending; speaker, microphones and headphones work on v38.
 
 Patch stack (`kernel/patches/`): 0001-0004 DT basics (BCI off, NOLO/CAL read-only, ramoops,
 ROM RNG); 0005-0011 display; 0012-0013 gauge; 0014-0017 TWL5031 BCC; 0018-0022 bq2415x + charger
-DT; 0023 `hci_nokia` firmware by chip version, 0024 `hci_sync` tolerate broken LE states, 0025 `hci_nokia` LE states quirk (v19); 0026 8250_omap RTS after EFR, 0027 `hci_nokia` RTS-only runtime PM (v20); 0028 `hci_nokia` bounded TX drain wait + flush on close (v21; fixed and tested on a wedged chip in v23); 0029 `hci_nokia` automatic recovery from a wedged chip (v22); 0030 mgmt: Pair Device on an LE link still in `BT_CONFIG` waits for L2CAP (v24, Finding 1); 0031 `hci_nokia` checks a silent controller with a command (v25); 0032 `hci_nokia` no RTS drop while host-wakeup is high, 0033 `hci_nokia` 100 ms autosuspend (v26); 0034 touchscreen DT node (v28; axes v29); 0035 Wi-Fi DT node (WL1271 on MMC3/SDIO, v30, not booted yet); **0036 LOCAL** (whole-chip OneNAND read-only,
+DT; 0023 `hci_nokia` firmware by chip version, 0024 `hci_sync` tolerate broken LE states, 0025 `hci_nokia` LE states quirk (v19); 0026 8250_omap RTS after EFR, 0027 `hci_nokia` RTS-only runtime PM (v20); 0028 `hci_nokia` bounded TX drain wait + flush on close (v21; fixed and tested on a wedged chip in v23); 0029 `hci_nokia` automatic recovery from a wedged chip (v22); 0030 mgmt: Pair Device on an LE link still in `BT_CONFIG` waits for L2CAP (v24, Finding 1); 0031 `hci_nokia` checks a silent controller with a command (v25); 0032 `hci_nokia` no RTS drop while host-wakeup is high, 0033 `hci_nokia` 100 ms autosuspend (v26); 0034 touchscreen DT node (v28; axes v29); 0035 Wi-Fi DT node (v30); 0036-0038 `wlcore` TX-power and first-join fixes (v32); 0039 magnetometer supplies/matrix (v33); 0040 TWL VDD1/VDD2 scaling (v34); 0041-0044 CORE/PER retention (watchdog idle, thermal clock, DPLL3 locked, unused UARTs/USB host off; v35); 0045 modem held off (v36); 0046-0049 speaker amplifier, microphones and TWL4030 auxiliary devices/initial HiFi format (v37/v37a); 0050-0056 TPA6140A2 match, DAC33 binding and OF match, N9 headphone machine driver and DT (v38); **0057 LOCAL** (whole-chip OneNAND read-only,
 never upstream, always last). Debug-only, never in the series: `build/dbg-l3-sdma-dump.patch` (applied
 by `build/build-dbg.sh`). None sent
 upstream yet: the owner adds `Signed-off-by` first.
@@ -1225,15 +1229,17 @@ fix the vblank wait, and blank + poweroff.
 
 ### Next steps
 
-00. **Audio (phase 3), chosen by the owner on 2026-12-20; Tasks 1–4 complete, v37a passes raw ALSA and PipeWire.** Design: `docs/superpowers/specs/2026-12-20-n9-audio-design.md`
-   (branch `n9-audio`), plan `docs/superpowers/plans/2026-12-20-n9-audio.md`. Order: speaker and microphones, then headphones chosen by hand. **Plug detection is wanted too, but after other work.** UCM and WirePlumber use SPK_FINE=63 and MIC_GAIN=6, validated on v37a.
-   Task 5 adds headphones in v38, patches 0050–0056, LOCAL 0057; both images built and modules installed. Task 6 Steps 1–2 passed on v38, with the same amplifier revision-3 warning as the reference. Next boot v38, stop WirePlumber for raw tests, set DAC33's digital volume to 127, playback switch on and headphone gain 21 (discover ALSA card by name). Resume Task 6 Step 3 (left/right at −20 dBFS, pops), Step 4 (first full-scale tone off ears, increase source level in steps from −20 dBFS, reduce gain if needed; record HP_VOL only after full-scale approval), Steps 5–7 (headphone UCM, routing and independent card unbind/rebind). Task 7 regression tests and idle current afterwards.
+00. **Audio (phase 3), chosen by the owner on 2026-12-20; Tasks 1–6 complete on v38; Task 7 in progress.** Design: `docs/superpowers/specs/2026-12-20-n9-audio-design.md`
+   (branch `n9-audio`), plan `docs/superpowers/plans/2026-12-20-n9-audio.md`. Order: speaker and microphones, then headphones chosen by hand. **Plug detection is wanted too, but after other work.** UCM and WirePlumber use SPK_FINE=63 and MIC_GAIN=6, validated on v37a; HP_VOL=21 approved at full scale on v38.
+   Task 5 adds headphones in v38, patches 0050–0056, LOCAL 0057; both images built and modules installed. Task 6 Steps 1–7 passed on v38: channels, pops, HP_VOL=21, `n9-dac33` UCM and PipeWire default switching, unbind/rebind independence; commit `audio: headphones (v38), chosen by hand` (`0bfd2ce`).
+   **Task 7 remaining:** Step 1 regression checks: touchscreen (`scripts/touch-test.sh --keep`), Wi-Fi association and a ping (owner writes `/run/n9-wifi.conf` on the phone); battery check already passed on v38 Debian (charging, 1000 mA, 4.191 V, 100 %). Step 2 Bluetooth speaker handoff (ULT FIELD 3). Step 3 run `scripts/audio-rescue-load.sh` on `build/zImage-n9-v38-rescue`. Step 4 idle current on v38-rescue, one boot: `scripts/power-log.sh ret`, load the modules, `ret` again (expected at most 1.5 mA more, total 35–37 mA). Step 5 final HANDOFF; Step 6 commit `HANDOFF: audio works (v38)`; the owner decides on merging `n9-audio`.
+   **WirePlumber note:** `wpctl set-default` is broken on armhf in Debian trixie's WirePlumber 0.5.8 (`Node '<id>' not found`; upstream #773, fixed in 0.5.9). Switch the default sink with `pw-metadata -n default 0 default.configured.audio.sink '{"name":"<node.name>"}'`.
    Known:
    - the reference has a working driver for both of Nokia's cards (its `sound/soc/ti/dfl61.c`, `omap3-n9-audio.dtsi`, `docs/audio.md`): TWL5031 codec on
      McBSP3 (speaker, earpiece, digital mics), TLV320DAC33 + TPA6140A2 on McBSP2 (headphones);
-   - the speaker amp's enable, TWL GPIO 7, is now owned by the simple amplifier driver; verified low when idle, high during playback;
-   - raw ALSA speaker and microphone tests passed. Keep the first PipeWire and headphone playbacks quiet;
-   - afterwards re-run `scripts/power-log.sh ret`: a newly driven chip might explain part of the parked idle current.
+   - the speaker amp's enable, TWL GPIO 7, is now owned by the simple amplifier driver; verified low when idle, high during speaker playback, and staying low during headphone playback;
+   - raw ALSA speaker, microphone and headphone tests passed. Keep the first PipeWire and headphone playbacks quiet;
+   - Task 7's idle check also answers whether a newly driven chip explains part of the parked idle current.
 0. **Idle power: 35-36 mA dark on v36 (2026-12-20). Chips and unused domains ruled out since.
    Stock idles at 3 mA, 8 mA when held at retention. Parked; see "Parked" below.** Use `scripts/power-log.sh` (modes `panel`, `ret`, `modem`, `chips`, `rest`, `dpll`; each 1.5-3 min unplugged).
    **cpufreq/cpuidle: CORE and PER retention done on v35 (2026-12-20, branch `n9-core-retention`, merged into `main`).**
@@ -1996,6 +2002,7 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 ### Phone
 
+- 2026-12-21 ~20:18–21:15 (host time): v38 Debian RAM-booted over NOLO. Task 6 Steps 3–7 passed: left/right correct, no loud pop, HP_VOL=21 approved at full scale (0 dBFS first off the ears, then on), `n9-dac33` UCM + PipeWire Speaker/Headphones with switching both ways (workaround for the armhf `wpctl set-default` bug), unbind/rebind independence. Battery check passed (charging, 1000 mA, 4.191 V, 100 %). Touch/Wi-Fi/Bluetooth regressions deferred by the owner. Logs `build/hw/audio-20261221-201824/`. Powered off with `systemctl poweroff`; no waiter.
 - 2026-12-21 ~18:56–19:03: v38 booted over NOLO, both sound cards registered, headphone quiet-gain tests through step 21 passed. Owner requested stopping before channel and full-scale tests. Powered off with `systemctl poweroff`, no waiter.
 - 2026-12-21 ~18:41–18:49: v37a and one reboot caught by NOLO. PipeWire speaker/microphone, both volume cap tests and interrupted playback passed. Amplifier low with both PCMs closed after reboot. Debian powered off with `systemctl poweroff`; no waiter.
 - 2026-12-20 ~22:36–23:02 (host time): RAM-booted v37 once; hot-loaded the fixed `omap-twl4030` (0049). Raw audio tests passed, including repeated full-scale gain 63, 60 s music, clear mic and duplex at gain 6. Ended with `systemctl poweroff`; USB gadget disappeared. Corrected v37a modules and UCM/WirePlumber setup installed in the NFS root after shutdown. No waiter armed.
