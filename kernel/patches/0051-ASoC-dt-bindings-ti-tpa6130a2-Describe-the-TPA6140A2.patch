@@ -1,0 +1,50 @@
+From 12b8fa0bf92503074e18d5e5bbb9e227df701cf7 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Mon, 21 Dec 2026 18:51:07 +0100
+Subject: [PATCH 51/57] ASoC: dt-bindings: ti,tpa6130a2: Describe the TPA6140A2
+ supply
+
+The TPA6140A2 uses AVdd while the TPA6130A2 uses Vdd. Require the
+corresponding regulator for each compatible, matching the names
+requested by the codec driver.
+---
+ .../devicetree/bindings/sound/ti,tpa6130a2.yaml  | 16 ++++++++++++++--
+ 1 file changed, 14 insertions(+), 2 deletions(-)
+
+diff --git a/Documentation/devicetree/bindings/sound/ti,tpa6130a2.yaml b/Documentation/devicetree/bindings/sound/ti,tpa6130a2.yaml
+index 5634b601ce6..5865bb1fe81 100644
+--- a/Documentation/devicetree/bindings/sound/ti,tpa6130a2.yaml
++++ b/Documentation/devicetree/bindings/sound/ti,tpa6130a2.yaml
+@@ -22,7 +22,10 @@ properties:
+     maxItems: 1
+ 
+   Vdd-supply:
+-    description: power supply regulator
++    description: TPA6130A2 power supply regulator
++
++  AVdd-supply:
++    description: TPA6140A2 analog power supply regulator
+ 
+   power-gpio:
+     description: gpio pin to power the device
+@@ -30,10 +33,19 @@ properties:
+ required:
+   - compatible
+   - reg
+-  - Vdd-supply
+ 
+ allOf:
+   - $ref: dai-common.yaml#
++  - if:
++      properties:
++        compatible:
++          const: ti,tpa6140a2
++    then:
++      required:
++        - AVdd-supply
++    else:
++      required:
++        - Vdd-supply
+ 
+ unevaluatedProperties: false
+ 

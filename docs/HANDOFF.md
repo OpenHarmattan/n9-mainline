@@ -1,6 +1,7 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-21 ~18:49 CET (**Audio Task 4 passes on v37a.** Branch `n9-audio`.
+Last updated: 2026-12-21 ~18:56 CET (**Audio Task 5: v38 built, awaiting hardware.** Branch `n9-audio`, kernel branch `n9-v38`. Patches 0050–0056 implement the TPA6140A2 match and supply binding, DAC33 binding and OF match, N9 headphone machine driver and DT. LOCAL is now 0057. Debian and rescue images `build/zImage-n9-v38{,-rescue}` built; fragment check and three binding examples passed, v37/v38 DT schema diagnostics identical. Installed 818 matching modules in `/srv/n9-rootfs`. Phone powered off. **Next: Task 6, headphone session.**)
+Earlier, 2026-12-21 ~18:49 CET (**Audio Task 4 passes on v37a.** Branch `n9-audio`.
 UCM HiFi exposes Speaker and Mic, WirePlumber speaker priority 900. Quiet tone and 9.64 s recording passed by ear (mic peaks -22.1/-22.5 dBFS), and 60 s music was clean with zero `pw-top` errors. Full-scale 1 s tones at 100% and 150% were both accepted; `amixer contents` was unchanged. The amplifier was low/high/low across playback and returned low after reboot during playback (NOLO successfully caught and RAM-booted v37a; no lasting noise). Corrected `audio-test.sh` cleanup so PipeWire mode leaves UCM speaker routes under WirePlumber control. Logs `build/hw/audio-20261221-184138/`. Phone powered off, no waiter. **Next: Task 5, kernel v38 headphones.**)
 Earlier, 2026-12-20 23:05 CET (**Stopping for tomorrow; raw audio passes, PipeWire setup installed but untested.** Branch `n9-audio`.
 Kernel v37a (`build/zImage-n9-v37a`, `-v37a-rescue`) is built, matching modules installed in `/srv/n9-rootfs`.
@@ -1224,7 +1225,7 @@ fix the vblank wait, and blank + poweroff.
 
 00. **Audio (phase 3), chosen by the owner on 2026-12-20; Tasks 1–4 complete, v37a passes raw ALSA and PipeWire.** Design: `docs/superpowers/specs/2026-12-20-n9-audio-design.md`
    (branch `n9-audio`), plan `docs/superpowers/plans/2026-12-20-n9-audio.md`. Order: speaker and microphones, then headphones chosen by hand. **Plug detection is wanted too, but after other work.** UCM and WirePlumber use SPK_FINE=63 and MIC_GAIN=6, validated on v37a.
-   Next: Task 5 adds headphones in v38, patches 0050–0056, LOCAL 0057. Then Task 6 headphone calibration and UCM, Task 7 regression tests and idle current.
+   Task 5 adds headphones in v38, patches 0050–0056, LOCAL 0057; both images built and modules installed but hardware untested. Next: Task 6 headphone calibration and UCM, Task 7 regression tests and idle current.
    Known:
    - the reference has a working driver for both of Nokia's cards (its `sound/soc/ti/dfl61.c`, `omap3-n9-audio.dtsi`, `docs/audio.md`): TWL5031 codec on
      McBSP3 (speaker, earpiece, digital mics), TLV320DAC33 + TPA6140A2 on McBSP2 (headphones);

@@ -1,0 +1,98 @@
+From a7cc49468a914d0c738e9063b181a0f2c4fe0c91 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Mon, 21 Dec 2026 18:53:24 +0100
+Subject: [PATCH 56/57] ARM: dts: ti: omap3-n9: Add the headphone output
+
+Describe the TLV320DAC33 on I2C2 and McBSP2 and the TPA6140A2 analog
+amplifier powered by the battery. The wired headphone output has its
+own sound card; the speaker and microphone remain on McBSP3. Use the
+wiring documented by the rm696 mainline port and Nokia board files.
+---
+ arch/arm/boot/dts/ti/omap/omap3-n9.dts | 46 ++++++++++++++++++++++++++
+ 1 file changed, 46 insertions(+)
+
+diff --git a/arch/arm/boot/dts/ti/omap/omap3-n9.dts b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+index 55db18ae27d..92924cdbc04 100644
+--- a/arch/arm/boot/dts/ti/omap/omap3-n9.dts
++++ b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+@@ -79,6 +79,19 @@ sound-twl5031 {
+ 			"DIGIMIC0", "Digital0 Mic",
+ 			"Digital0 Mic", "Mic Bias 1";
+ 	};
++
++	vbat: regulator-vbat {
++		compatible = "regulator-fixed";
++		regulator-name = "VBAT";
++		regulator-always-on;
++	};
++
++	sound-dac33 {
++		compatible = "nokia,n9-headphones";
++		nokia,cpu-dai = <&mcbsp2>;
++		nokia,audio-codec = <&dac33>;
++		nokia,headphone-amplifier = <&tpa6140a2>;
++	};
+ };
+ 
+ &omap3_pmx_core {
+@@ -112,6 +125,14 @@ OMAP3_CORE1_IOPAD(0x216a, PIN_INPUT_PULLUP | MUX_MODE3) /* sdmmc3_dat3 */
+ 		>;
+ 	};
+ 
++	mcbsp2_pins: mcbsp2-pins {
++		pinctrl-single,pins = <
++			OMAP3_CORE1_IOPAD(0x213c, PIN_INPUT | MUX_MODE0)  /* mcbsp2_fsx */
++			OMAP3_CORE1_IOPAD(0x213e, PIN_INPUT | MUX_MODE0)  /* mcbsp2_clkx */
++			OMAP3_CORE1_IOPAD(0x2142, PIN_OUTPUT | MUX_MODE0) /* mcbsp2_dx */
++		>;
++	};
++
+ 	mcbsp3_pins: mcbsp3-pins {
+ 		pinctrl-single,pins = <
+ 			OMAP3_CORE1_IOPAD(0x216c, PIN_OUTPUT | MUX_MODE0) /* mcbsp3_dx */
+@@ -144,6 +165,17 @@ smia_1_1: endpoint {
+ 		};
+ 	};
+ 
++	dac33: codec@19 {
++		compatible = "ti,tlv320dac33";
++		reg = <0x19>;
++		reset-gpios = <&gpio2 28 GPIO_ACTIVE_HIGH>; /* gpio 60 */
++		interrupts-extended = <&gpio2 21 IRQ_TYPE_EDGE_RISING>; /* gpio 53 */
++		AVDD-supply = <&vaux4>;
++		DVDD-supply = <&vio>;
++		IOVDD-supply = <&vio>;
++		#sound-dai-cells = <0>;
++	};
++
+ 	touchscreen@4b {
+ 		compatible = "atmel,maxtouch";
+ 		reg = <0x4b>;
+@@ -162,6 +194,14 @@ bq27521: fuel-gauge@55 {
+ 		power-supplies = <&bq24153>;
+ 	};
+ 
++	/* The headphone amplifier is supplied directly by the battery. */
++	tpa6140a2: amplifier@60 {
++		compatible = "ti,tpa6140a2";
++		reg = <0x60>;
++		AVdd-supply = <&vbat>;
++		sound-name-prefix = "TPA6140A2";
++	};
++
+ 	bq24153: charger@6b {
+ 		compatible = "ti,bq24153";
+ 		reg = <0x6b>;
+@@ -191,6 +231,12 @@ twl_bcc: bcc {
+ 	};
+ };
+ 
++&mcbsp2 {
++	status = "okay";
++	pinctrl-names = "default";
++	pinctrl-0 = <&mcbsp2_pins>;
++};
++
+ &mcbsp3 {
+ 	status = "okay";
+ 	pinctrl-names = "default";
