@@ -38,7 +38,11 @@ speaker_off() {
     fi
 }
 cleanup() {
-    speaker_off
+    # WirePlumber owns the UCM routes in PipeWire mode. Leave them enabled;
+    # DAPM powers down the amplifier when the stream suspends.
+    if [ "$MODE" != pipewire ]; then
+        speaker_off
+    fi
     if [ -n "$REMOTE" ]; then
         ph "rm -rf '$REMOTE'" >/dev/null 2>&1 || true
     fi
