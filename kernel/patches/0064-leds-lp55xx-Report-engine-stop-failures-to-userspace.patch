@@ -1,0 +1,355 @@
+From a9e197b1daff8b49663f4c0c4a5fd024b4fcd87e Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Tue, 22 Dec 2026 12:48:56 +0100
+Subject: [PATCH 64/65] leds: lp55xx: Report engine stop failures to userspace
+
+A failed OP MODE read or write can leave an engine running while
+engineN_mode reports disabled. Return the bus error through both
+engineN_mode and run_engine and leave the cached mode unchanged.
+Do not enter load mode following an unsuccessful stop.
+
+Keep the chip-specific shutdown sequences intact and return errors
+from the shared run sequence as well.
+
+Fixes: f3ea9ba498d0 ("leds: lp5521: Restore direct PWM for the stopped engine")
+---
+ drivers/leds/leds-lp5521.c        | 15 ++++----
+ drivers/leds/leds-lp5523.c        | 10 +++---
+ drivers/leds/leds-lp5562.c        | 22 ++++++++----
+ drivers/leds/leds-lp5569.c        | 10 +++---
+ drivers/leds/leds-lp55xx-common.c | 58 ++++++++++++++++++-------------
+ drivers/leds/leds-lp55xx-common.h |  6 ++--
+ drivers/leds/leds-lp8501.c        | 10 +++---
+ 7 files changed, 78 insertions(+), 53 deletions(-)
+
+diff --git a/drivers/leds/leds-lp5521.c b/drivers/leds/leds-lp5521.c
+index dfb0a051104..4e264253d0a 100644
+--- a/drivers/leds/leds-lp5521.c
++++ b/drivers/leds/leds-lp5521.c
+@@ -82,22 +82,25 @@ static inline void lp5521_wait_enable_done(void)
+ 	usleep_range(500, 600);
+ }
+ 
+-static void lp5521_run_engine(struct lp55xx_chip *chip, bool start)
++static int lp5521_run_engine(struct lp55xx_chip *chip, bool start)
+ {
+ 	int ret;
+ 
+ 	/* stop engine */
+ 	if (!start) {
+-		lp55xx_stop_engine(chip);
+-		if (chip->engine_idx >= LP55XX_ENGINE_1 &&
+-		    chip->engine_idx <= LP55XX_ENGINE_3)
+-			chip->engines[chip->engine_idx - 1].mode = LP55XX_ENGINE_DISABLED;
+-		return;
++		ret = lp55xx_stop_engine(chip);
++		if (ret)
++			return ret;
++
++		chip->engines[chip->engine_idx - 1].mode = LP55XX_ENGINE_DISABLED;
++		return 0;
+ 	}
+ 
+ 	ret = lp55xx_run_engine_common(chip);
+ 	if (!ret)
+ 		lp5521_wait_enable_done();
++
++	return ret;
+ }
+ 
+ static int lp5521_post_init_device(struct lp55xx_chip *chip)
+diff --git a/drivers/leds/leds-lp5523.c b/drivers/leds/leds-lp5523.c
+index 39cb26d343c..9769bf00f02 100644
+--- a/drivers/leds/leds-lp5523.c
++++ b/drivers/leds/leds-lp5523.c
+@@ -107,16 +107,18 @@ static int lp5523_post_init_device(struct lp55xx_chip *chip)
+ 	return lp5523_init_program_engine(chip);
+ }
+ 
+-static void lp5523_run_engine(struct lp55xx_chip *chip, bool start)
++static int lp5523_run_engine(struct lp55xx_chip *chip, bool start)
+ {
++	int ret;
++
+ 	/* stop engine */
+ 	if (!start) {
+-		lp55xx_stop_engine(chip);
++		ret = lp55xx_stop_engine(chip);
+ 		lp55xx_turn_off_channels(chip);
+-		return;
++		return ret;
+ 	}
+ 
+-	lp55xx_run_engine_common(chip);
++	return lp55xx_run_engine_common(chip);
+ }
+ 
+ static int lp5523_init_program_engine(struct lp55xx_chip *chip)
+diff --git a/drivers/leds/leds-lp5562.c b/drivers/leds/leds-lp5562.c
+index 6a1447e22b0..94a6d0c6fa3 100644
+--- a/drivers/leds/leds-lp5562.c
++++ b/drivers/leds/leds-lp5562.c
+@@ -108,24 +108,32 @@ static int lp5562_set_led_current(struct lp55xx_led *led, u8 led_current)
+ 	return lp55xx_write(led->chip, addr[led->chan_nr], led_current);
+ }
+ 
+-static void lp5562_run_engine(struct lp55xx_chip *chip, bool start)
++static int lp5562_run_engine(struct lp55xx_chip *chip, bool start)
+ {
+-	int ret;
++	int ret, err;
+ 
+ 	/* stop engine */
+ 	if (!start) {
+-		lp55xx_write(chip, LP5562_REG_ENABLE, LP5562_ENABLE_DEFAULT);
++		ret = lp55xx_write(chip, LP5562_REG_ENABLE, LP5562_ENABLE_DEFAULT);
+ 		lp5562_wait_enable_done();
+-		lp55xx_stop_all_engine(chip);
+-		lp55xx_write(chip, LP5562_REG_ENG_SEL, LP5562_ENG_SEL_PWM);
+-		lp55xx_write(chip, LP5562_REG_OP_MODE, LP5562_CMD_DIRECT);
++		err = lp55xx_stop_all_engine(chip);
++		if (!ret)
++			ret = err;
++		err = lp55xx_write(chip, LP5562_REG_ENG_SEL, LP5562_ENG_SEL_PWM);
++		if (!ret)
++			ret = err;
++		err = lp55xx_write(chip, LP5562_REG_OP_MODE, LP5562_CMD_DIRECT);
++		if (!ret)
++			ret = err;
+ 		lp5562_wait_opmode_done();
+-		return;
++		return ret;
+ 	}
+ 
+ 	ret = lp55xx_run_engine_common(chip);
+ 	if (!ret)
+ 		lp5562_wait_enable_done();
++
++	return ret;
+ }
+ 
+ static int lp5562_post_init_device(struct lp55xx_chip *chip)
+diff --git a/drivers/leds/leds-lp5569.c b/drivers/leds/leds-lp5569.c
+index 199db3efca6..f65cd9113d8 100644
+--- a/drivers/leds/leds-lp5569.c
++++ b/drivers/leds/leds-lp5569.c
+@@ -100,15 +100,17 @@
+ #define LP5569_DEFAULT_CONFIG \
+ 	(LP5569_AUTO_INC | LP5569_PWR_SAVE | LP5569_PWM_PWR_SAVE)
+ 
+-static void lp5569_run_engine(struct lp55xx_chip *chip, bool start)
++static int lp5569_run_engine(struct lp55xx_chip *chip, bool start)
+ {
++	int ret;
++
+ 	if (!start) {
+-		lp55xx_stop_engine(chip);
++		ret = lp55xx_stop_engine(chip);
+ 		lp55xx_turn_off_channels(chip);
+-		return;
++		return ret;
+ 	}
+ 
+-	lp55xx_run_engine_common(chip);
++	return lp55xx_run_engine_common(chip);
+ }
+ 
+ static int lp5569_init_program_engine(struct lp55xx_chip *chip)
+diff --git a/drivers/leds/leds-lp55xx-common.c b/drivers/leds/leds-lp55xx-common.c
+index ab34df97272..bd35adfc92e 100644
+--- a/drivers/leds/leds-lp55xx-common.c
++++ b/drivers/leds/leds-lp55xx-common.c
+@@ -107,12 +107,15 @@ static void lp55xx_wait_opmode_done(struct lp55xx_chip *chip)
+ 	}
+ }
+ 
+-void lp55xx_stop_all_engine(struct lp55xx_chip *chip)
++int lp55xx_stop_all_engine(struct lp55xx_chip *chip)
+ {
+ 	const struct lp55xx_device_config *cfg = chip->cfg;
++	int ret;
+ 
+-	lp55xx_write(chip, cfg->reg_op_mode.addr, LP55xx_MODE_DISABLE_ALL_ENG);
++	ret = lp55xx_write(chip, cfg->reg_op_mode.addr, LP55xx_MODE_DISABLE_ALL_ENG);
+ 	lp55xx_wait_opmode_done(chip);
++
++	return ret;
+ }
+ EXPORT_SYMBOL_GPL(lp55xx_stop_all_engine);
+ 
+@@ -161,11 +164,12 @@ int lp55xx_run_engine_common(struct lp55xx_chip *chip)
+ 		exec |= LP55xx_EXEC_RUN_ENG << LP55xx_EXEC_ENGn_SHIFT(i, cfg->reg_exec.shift);
+ 	}
+ 
+-	lp55xx_write(chip, cfg->reg_op_mode.addr, mode);
+-	lp55xx_wait_opmode_done(chip);
+-	lp55xx_write(chip, cfg->reg_exec.addr, exec);
++	ret = lp55xx_write(chip, cfg->reg_op_mode.addr, mode);
++	if (ret)
++		return ret;
+ 
+-	return 0;
++	lp55xx_wait_opmode_done(chip);
++	return lp55xx_write(chip, cfg->reg_exec.addr, exec);
+ }
+ EXPORT_SYMBOL_GPL(lp55xx_run_engine_common);
+ 
+@@ -323,20 +327,23 @@ void lp55xx_turn_off_channels(struct lp55xx_chip *chip)
+ }
+ EXPORT_SYMBOL_GPL(lp55xx_turn_off_channels);
+ 
+-void lp55xx_stop_engine(struct lp55xx_chip *chip)
++int lp55xx_stop_engine(struct lp55xx_chip *chip)
+ {
+ 	enum lp55xx_engine_index idx = chip->engine_idx;
+ 	const struct lp55xx_device_config *cfg = chip->cfg;
+ 	u8 mask, val;
++	int ret;
+ 
+ 	if (idx < LP55XX_ENGINE_1 || idx > LP55XX_ENGINE_3)
+-		return;
++		return -EINVAL;
+ 
+ 	mask = LP55xx_MODE_ENGn_MASK(idx, cfg->reg_op_mode.shift);
+ 	val = cfg->engine_stop_mode << LP55xx_MODE_ENGn_SHIFT(idx, cfg->reg_op_mode.shift);
+-	lp55xx_update_bits(chip, cfg->reg_op_mode.addr, mask, val);
++	ret = lp55xx_update_bits(chip, cfg->reg_op_mode.addr, mask, val);
+ 
+ 	lp55xx_wait_opmode_done(chip);
++
++	return ret;
+ }
+ EXPORT_SYMBOL_GPL(lp55xx_stop_engine);
+ 
+@@ -635,12 +642,6 @@ static ssize_t select_engine_store(struct device *dev,
+ 	return len;
+ }
+ 
+-static inline void lp55xx_run_engine(struct lp55xx_chip *chip, bool start)
+-{
+-	if (chip->cfg->run_engine)
+-		chip->cfg->run_engine(chip, start);
+-}
+-
+ static ssize_t run_engine_store(struct device *dev,
+ 				struct device_attribute *attr,
+ 				const char *buf, size_t len)
+@@ -648,19 +649,16 @@ static ssize_t run_engine_store(struct device *dev,
+ 	struct lp55xx_led *led = i2c_get_clientdata(to_i2c_client(dev));
+ 	struct lp55xx_chip *chip = led->chip;
+ 	unsigned long val;
++	int ret;
+ 
+ 	if (kstrtoul(buf, 0, &val))
+ 		return -EINVAL;
+ 
+ 	guard(mutex)(&chip->lock);
+ 
+-	/* run or stop the selected engine */
+-	if (val <= 0) {
+-		lp55xx_run_engine(chip, false);
+-		return len;
+-	}
+-
+-	lp55xx_run_engine(chip, true);
++	ret = chip->cfg->run_engine(chip, !!val);
++	if (ret)
++		return ret;
+ 
+ 	return len;
+ }
+@@ -696,20 +694,30 @@ ssize_t lp55xx_store_engine_mode(struct device *dev,
+ 	struct lp55xx_chip *chip = led->chip;
+ 	const struct lp55xx_device_config *cfg = chip->cfg;
+ 	struct lp55xx_engine *engine = &chip->engines[nr - 1];
++	int ret;
+ 
+ 	guard(mutex)(&chip->lock);
+ 
+ 	chip->engine_idx = nr;
+ 
+ 	if (!strncmp(buf, "run", 3)) {
+-		cfg->run_engine(chip, true);
++		ret = cfg->run_engine(chip, true);
++		if (ret)
++			return ret;
++
+ 		engine->mode = LP55XX_ENGINE_RUN;
+ 	} else if (!strncmp(buf, "load", 4)) {
+-		lp55xx_stop_engine(chip);
++		ret = lp55xx_stop_engine(chip);
++		if (ret)
++			return ret;
++
+ 		lp55xx_load_engine(chip);
+ 		engine->mode = LP55XX_ENGINE_LOAD;
+ 	} else if (!strncmp(buf, "disabled", 8)) {
+-		lp55xx_stop_engine(chip);
++		ret = lp55xx_stop_engine(chip);
++		if (ret)
++			return ret;
++
+ 		engine->mode = LP55XX_ENGINE_DISABLED;
+ 	}
+ 
+diff --git a/drivers/leds/leds-lp55xx-common.h b/drivers/leds/leds-lp55xx-common.h
+index 582ae42275f..cea5dfe380c 100644
+--- a/drivers/leds/leds-lp55xx-common.h
++++ b/drivers/leds/leds-lp55xx-common.h
+@@ -166,7 +166,7 @@ struct lp55xx_device_config {
+ 	void (*firmware_cb)(struct lp55xx_chip *chip);
+ 
+ 	/* used for running firmware LED patterns */
+-	void (*run_engine) (struct lp55xx_chip *chip, bool start);
++	int (*run_engine)(struct lp55xx_chip *chip, bool start);
+ 
+ 	/* additional device specific attributes */
+ 	const struct attribute_group *dev_attr_group;
+@@ -235,7 +235,7 @@ extern int lp55xx_update_bits(struct lp55xx_chip *chip, u8 reg,
+ extern bool lp55xx_is_extclk_used(struct lp55xx_chip *chip);
+ 
+ /* common chip functions */
+-extern void lp55xx_stop_all_engine(struct lp55xx_chip *chip);
++extern int lp55xx_stop_all_engine(struct lp55xx_chip *chip);
+ extern void lp55xx_load_engine(struct lp55xx_chip *chip);
+ extern int lp55xx_run_engine_common(struct lp55xx_chip *chip);
+ extern int lp55xx_update_program_memory(struct lp55xx_chip *chip,
+@@ -245,7 +245,7 @@ extern int lp55xx_led_brightness(struct lp55xx_led *led);
+ extern int lp55xx_multicolor_brightness(struct lp55xx_led *led);
+ extern int lp55xx_set_led_current(struct lp55xx_led *led, u8 led_current);
+ extern void lp55xx_turn_off_channels(struct lp55xx_chip *chip);
+-extern void lp55xx_stop_engine(struct lp55xx_chip *chip);
++extern int lp55xx_stop_engine(struct lp55xx_chip *chip);
+ 
+ /* common probe/remove function */
+ extern int lp55xx_probe(struct i2c_client *client);
+diff --git a/drivers/leds/leds-lp8501.c b/drivers/leds/leds-lp8501.c
+index 8009689db7b..af4f730ab61 100644
+--- a/drivers/leds/leds-lp8501.c
++++ b/drivers/leds/leds-lp8501.c
+@@ -79,16 +79,18 @@ static int lp8501_post_init_device(struct lp55xx_chip *chip)
+ 				LP8501_PWR_CONFIG_M, chip->pdata->pwr_sel);
+ }
+ 
+-static void lp8501_run_engine(struct lp55xx_chip *chip, bool start)
++static int lp8501_run_engine(struct lp55xx_chip *chip, bool start)
+ {
++	int ret;
++
+ 	/* stop engine */
+ 	if (!start) {
+-		lp55xx_stop_all_engine(chip);
++		ret = lp55xx_stop_all_engine(chip);
+ 		lp55xx_turn_off_channels(chip);
+-		return;
++		return ret;
+ 	}
+ 
+-	lp55xx_run_engine_common(chip);
++	return lp55xx_run_engine_common(chip);
+ }
+ 
+ /* Chip specific configurations */
+-- 
+2.56.1
+

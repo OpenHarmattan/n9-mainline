@@ -1,0 +1,188 @@
+From 3705a121f894efd49d5065c86c7bd980bf101c2c Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Tue, 22 Dec 2026 12:48:28 +0100
+Subject: [PATCH 63/65] leds: lp55xx: Program LED current before class
+ registration
+
+A failed current write leaves the reset current in effect while sysfs
+reports the requested value. On the N9 this can mean 17.5 mA instead
+of 5 mA. The LED can also become active through a trigger as soon as
+the class device is registered.
+
+Initialize the chip pointer and apply the configured current first.
+Return bus errors from both current callbacks so probe can unwind
+and runtime writes only update the cached current on success.
+---
+ drivers/leds/leds-lp5562.c        |  5 ++--
+ drivers/leds/leds-lp55xx-common.c | 50 ++++++++++++++++++-------------
+ drivers/leds/leds-lp55xx-common.h |  4 +--
+ 3 files changed, 34 insertions(+), 25 deletions(-)
+
+diff --git a/drivers/leds/leds-lp5562.c b/drivers/leds/leds-lp5562.c
+index 9e6056821eb..6a1447e22b0 100644
+--- a/drivers/leds/leds-lp5562.c
++++ b/drivers/leds/leds-lp5562.c
+@@ -96,7 +96,7 @@ static inline void lp5562_wait_enable_done(void)
+ 	usleep_range(500, 600);
+ }
+ 
+-static void lp5562_set_led_current(struct lp55xx_led *led, u8 led_current)
++static int lp5562_set_led_current(struct lp55xx_led *led, u8 led_current)
+ {
+ 	static const u8 addr[] = {
+ 		LP5562_REG_R_CURRENT,
+@@ -105,8 +105,7 @@ static void lp5562_set_led_current(struct lp55xx_led *led, u8 led_current)
+ 		LP5562_REG_W_CURRENT,
+ 	};
+ 
+-	led->led_current = led_current;
+-	lp55xx_write(led->chip, addr[led->chan_nr], led_current);
++	return lp55xx_write(led->chip, addr[led->chan_nr], led_current);
+ }
+ 
+ static void lp5562_run_engine(struct lp55xx_chip *chip, bool start)
+diff --git a/drivers/leds/leds-lp55xx-common.c b/drivers/leds/leds-lp55xx-common.c
+index eb6bb46c9be..ab34df97272 100644
+--- a/drivers/leds/leds-lp55xx-common.c
++++ b/drivers/leds/leds-lp55xx-common.c
+@@ -303,14 +303,13 @@ int lp55xx_multicolor_brightness(struct lp55xx_led *led)
+ }
+ EXPORT_SYMBOL_GPL(lp55xx_multicolor_brightness);
+ 
+-void lp55xx_set_led_current(struct lp55xx_led *led, u8 led_current)
++int lp55xx_set_led_current(struct lp55xx_led *led, u8 led_current)
+ {
+ 	struct lp55xx_chip *chip = led->chip;
+ 	const struct lp55xx_device_config *cfg = chip->cfg;
+ 
+-	led->led_current = led_current;
+-	lp55xx_write(led->chip, cfg->reg_led_current_base.addr + led->chan_nr,
+-		     led_current);
++	return lp55xx_write(chip, cfg->reg_led_current_base.addr + led->chan_nr,
++			    led_current);
+ }
+ EXPORT_SYMBOL_GPL(lp55xx_set_led_current);
+ 
+@@ -384,6 +383,21 @@ static int lp55xx_post_init_device(struct lp55xx_chip *chip)
+ 	return cfg->post_init_device(chip);
+ }
+ 
++static int lp55xx_apply_current(struct lp55xx_led *led, u8 curr)
++{
++	const struct lp55xx_device_config *cfg = led->chip->cfg;
++	int ret;
++
++	if (cfg->set_led_current) {
++		ret = cfg->set_led_current(led, curr);
++		if (ret)
++			return ret;
++	}
++
++	led->led_current = curr;
++	return 0;
++}
++
+ static ssize_t led_current_show(struct device *dev,
+ 			    struct device_attribute *attr,
+ 			    char *buf)
+@@ -400,6 +414,7 @@ static ssize_t led_current_store(struct device *dev,
+ 	struct lp55xx_led *led = dev_to_lp55xx_led(dev);
+ 	struct lp55xx_chip *chip = led->chip;
+ 	unsigned long curr;
++	int ret;
+ 
+ 	if (kstrtoul(buf, 0, &curr))
+ 		return -EINVAL;
+@@ -412,7 +427,9 @@ static ssize_t led_current_store(struct device *dev,
+ 
+ 	guard(mutex)(&chip->lock);
+ 
+-	chip->cfg->set_led_current(led, (u8)curr);
++	ret = lp55xx_apply_current(led, curr);
++	if (ret)
++		return ret;
+ 
+ 	return len;
+ }
+@@ -511,7 +528,7 @@ static int lp55xx_init_led(struct lp55xx_led *led,
+ 
+ 	led->cdev.groups = lp55xx_led_groups;
+ 	led->cdev.default_trigger = pdata->led_config[chan].default_trigger;
+-	led->led_current = pdata->led_config[chan].led_current;
++	led->chip = chip;
+ 	led->max_current = pdata->led_config[chan].max_current;
+ 	led->chan_nr = pdata->led_config[chan].chan_nr;
+ 
+@@ -521,6 +538,11 @@ static int lp55xx_init_led(struct lp55xx_led *led,
+ 		return -EINVAL;
+ 	}
+ 
++	/* Set the current limit before a trigger can turn the LED on. */
++	ret = lp55xx_apply_current(led, pdata->led_config[chan].led_current);
++	if (ret)
++		return ret;
++
+ 	if (pdata->led_config[chan].num_colors > 1)
+ 		ret = devm_led_classdev_multicolor_register(dev, &led->mc_cdev);
+ 	else
+@@ -1052,8 +1074,6 @@ static int lp55xx_register_leds(struct lp55xx_led *led, struct lp55xx_chip *chip
+ 	struct lp55xx_platform_data *pdata = chip->pdata;
+ 	const struct lp55xx_device_config *cfg = chip->cfg;
+ 	int num_channels = pdata->num_channels;
+-	struct lp55xx_led *each;
+-	u8 led_current;
+ 	int ret;
+ 	int i;
+ 
+@@ -1068,24 +1088,14 @@ static int lp55xx_register_leds(struct lp55xx_led *led, struct lp55xx_chip *chip
+ 		if (pdata->led_config[i].led_current == 0)
+ 			continue;
+ 
+-		led_current = pdata->led_config[i].led_current;
+-		each = led + i;
+-		ret = lp55xx_init_led(each, chip, i);
++		ret = lp55xx_init_led(led + i, chip, i);
+ 		if (ret)
+-			goto err_init_led;
++			return ret;
+ 
+ 		chip->num_leds++;
+-		each->chip = chip;
+-
+-		/* setting led current at each channel */
+-		if (cfg->set_led_current)
+-			cfg->set_led_current(each, led_current);
+ 	}
+ 
+ 	return 0;
+-
+-err_init_led:
+-	return ret;
+ }
+ 
+ static int lp55xx_register_sysfs(struct lp55xx_chip *chip)
+diff --git a/drivers/leds/leds-lp55xx-common.h b/drivers/leds/leds-lp55xx-common.h
+index 4c63461814e..582ae42275f 100644
+--- a/drivers/leds/leds-lp55xx-common.h
++++ b/drivers/leds/leds-lp55xx-common.h
+@@ -160,7 +160,7 @@ struct lp55xx_device_config {
+ 	int (*multicolor_brightness_fn)(struct lp55xx_led *led);
+ 
+ 	/* current setting function */
+-	void (*set_led_current) (struct lp55xx_led *led, u8 led_current);
++	int (*set_led_current)(struct lp55xx_led *led, u8 led_current);
+ 
+ 	/* access program memory when the firmware is loaded */
+ 	void (*firmware_cb)(struct lp55xx_chip *chip);
+@@ -243,7 +243,7 @@ extern int lp55xx_update_program_memory(struct lp55xx_chip *chip,
+ extern void lp55xx_firmware_loaded_cb(struct lp55xx_chip *chip);
+ extern int lp55xx_led_brightness(struct lp55xx_led *led);
+ extern int lp55xx_multicolor_brightness(struct lp55xx_led *led);
+-extern void lp55xx_set_led_current(struct lp55xx_led *led, u8 led_current);
++extern int lp55xx_set_led_current(struct lp55xx_led *led, u8 led_current);
+ extern void lp55xx_turn_off_channels(struct lp55xx_chip *chip);
+ extern void lp55xx_stop_engine(struct lp55xx_chip *chip);
+ 
+-- 
+2.56.1
+

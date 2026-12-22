@@ -51,3 +51,53 @@ for attr in brightness trigger delay_on delay_off; do
     [ "$(cat "$OTHER/$attr")" = untouched ]
 done
 echo 'LED selection, missing attributes and interrupted blink cleanup passed'
+
+# Use a short sleep and close the output reader while brightness is nonzero.
+mkdir "$TMP/bin"
+printf '#!/bin/sh\n/bin/sleep 0.1\n' > "$TMP/bin/sleep"
+chmod +x "$TMP/bin/sleep"
+export PATH="$TMP/bin:$PATH"
+python3 - "$RUNNER" "$SYS" <<'PY'
+import subprocess
+import sys
+
+with subprocess.Popen(["sh", sys.argv[1], "--phone", sys.argv[2], "sequence"],
+                      stdout=subprocess.PIPE) as runner:
+    for line in runner.stdout:
+        if line.strip() == b"Brightness 16":
+            break
+    else:
+        raise SystemExit("test never reached steady brightness")
+    runner.stdout.close()
+    if runner.wait(timeout=5) == 0:
+        raise SystemExit("broken pipe wrongly reported success")
+PY
+[ "$(cat "$LED/brightness")" = 0 ]
+[ "$(cat "$LED/trigger")" = none ]
+[ "$(cat "$CHIP/engine1_mode")" = disabled ]
+
+# Simulate a failed unload, a no-op unload and a real removal/reprobe.
+export SYS LED
+cat > "$TMP/bin/modprobe" <<'SH'
+#!/bin/sh
+set -eu
+link=$SYS/class/leds/white:status
+if [ "$1" = -r ]; then
+    case $UNLOAD in
+        fail) exit 1 ;;
+        noop) exit 0 ;;
+        remove) unlink "$link" ;;
+    esac
+else
+    ln -s "$LED" "$link"
+fi
+SH
+chmod +x "$TMP/bin/modprobe"
+for outcome in fail noop; do
+    if UNLOAD=$outcome sh "$RUNNER" --phone "$SYS" reload; then
+        echo "accepted invalid reload: $outcome" >&2
+        exit 1
+    fi
+done
+UNLOAD=remove sh "$RUNNER" --phone "$SYS" reload
+echo 'Broken pipe cleanup and module reload checks passed'

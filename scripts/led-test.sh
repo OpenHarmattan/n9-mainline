@@ -18,6 +18,13 @@ phone_test() {
         chip=$parent
     done
     [ -n "$led" ] || { echo 'N9 LP5521 LED missing' >&2; exit 1; }
+    if [ "$stage" = reload ]; then
+        modprobe -r leds-lp5521
+        [ ! -e "$led" ] || { echo "LED still registered after unload" >&2; exit 1; }
+        modprobe leds-lp5521
+        [ -e "$led" ] || { echo "LED missing after reload" >&2; exit 1; }
+        return
+    fi
     for attr in brightness trigger led_current max_current max_brightness; do
         [ -e "$led/$attr" ] || { echo "Missing $led/$attr" >&2; exit 1; }
     done
@@ -40,17 +47,18 @@ phone_test() {
         return "$failed"
     }
     # Invoked by the EXIT trap.
-    # shellcheck disable=SC2317
+    # shellcheck disable=SC2317,SC2329
     cleanup() {
         result=$?
-        trap - EXIT HUP INT TERM
+        trap - EXIT
+        trap '' HUP INT TERM PIPE
         # Try all cleanup operations even if an attribute disappears.
         set +e
         off || result=1
         exit "$result"
     }
     trap cleanup EXIT
-    trap 'exit 1' HUP INT TERM
+    trap 'exit 1' HUP INT TERM PIPE
     bright() {
         echo "Brightness $1"
         echo "$1" > "$led/brightness"
@@ -121,7 +129,7 @@ cleanup_host() {
 }
 trap cleanup_host EXIT
 trap 'exit 1' HUP INT TERM
-ph 'modprobe leds-lp5521; modprobe ledtrig-timer; dmesg' > "$OUT/dmesg-start.txt"
+ph 'set -e; modprobe leds-lp5521; modprobe ledtrig-timer; dmesg' > "$OUT/dmesg-start.txt"
 check_modules() {
     release=$(ph uname -r)
     for module in leds-lp5521 leds-lp55xx-common; do
@@ -155,7 +163,7 @@ run sequence first
 printf 'Record the brightness, timer, breathing and direct control observations.\n> '
 read -r observations
 printf '%s\n' "$observations" >> "$OUT/notes.txt"
-ph 'modprobe -r leds-lp5521; modprobe leds-lp5521'
+run reload module-reload
 check_modules >> "$OUT/modules.txt"
 run sequence reload
 printf 'Record observations after reload.\n> '
