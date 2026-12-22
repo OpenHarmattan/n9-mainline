@@ -1,6 +1,6 @@
 #!/bin/sh
 # N9 rescue initramfs. Brings up: watchdog feeders, USB ECM gadget at 192.168.2.15/24,
-# heartbeat LED, pstore. Never writes eMMC or OneNAND.
+# pstore. Never writes eMMC or OneNAND.
 export PATH=/sbin:/bin:/usr/sbin:/usr/bin
 log() { echo "n9-init: $*" >/dev/kmsg; }
 
@@ -33,15 +33,10 @@ for b in /sys/block/mmcblk*; do
     log "set ${b##*/} read-only"
 done
 
-# 3. "Alive" LED.
-for l in /sys/class/leds/*; do
-    [ -e "$l/trigger" ] && echo heartbeat >"$l/trigger" 2>/dev/null
-done
-
 # UART3 (no device on it) keeps the PER power domain on until it may autosuspend.
 echo 3000 >/sys/bus/platform/devices/49020000.serial/power/autosuspend_delay_ms 2>/dev/null
 
-# 4. USB gadget: one ECM function. Fixed MACs (the host profile matches 02:4e:39:00:00:02).
+# 3. USB gadget: one ECM function. Fixed MACs (the host profile matches 02:4e:39:00:00:02).
 G=/sys/kernel/config/usb_gadget/n9
 mkdir -p $G $G/strings/0x409 $G/configs/c.1/strings/0x409 $G/functions/ecm.usb0
 echo 0x1d6b >$G/idVendor        # Linux Foundation
