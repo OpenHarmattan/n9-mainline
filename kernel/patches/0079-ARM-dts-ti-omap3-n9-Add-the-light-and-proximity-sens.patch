@@ -1,0 +1,54 @@
+From 18fc7d2638d2110070cd99f99b33343d560c9d20 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 23 Dec 2026 16:56:55 +0100
+Subject: [PATCH 79/81] ARM: dts: ti: omap3-n9: Add the light and proximity
+ sensor
+
+The Nokia N9 has an Avago APDS-990x on I2C2, with its interrupt on GPIO
+83 and its supply on VAUX1, shared with the touchscreen.
+
+The LED current and the diode are from Nokia's board file. The lux
+coefficients are from Nokia's values for the dark glass of the N9: a
+glass attenuation of 41.2194 times the device factor 52, times 1 and
+1.9102 for the first equation, 0.2140 and 0.3846 for the second.
+---
+ arch/arm/boot/dts/ti/omap/omap3-n9.dts | 19 +++++++++++++++++++
+ 1 file changed, 19 insertions(+)
+
+diff --git a/arch/arm/boot/dts/ti/omap/omap3-n9.dts b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+index 2384d2a248d..a98a9592fec 100644
+--- a/arch/arm/boot/dts/ti/omap/omap3-n9.dts
++++ b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+@@ -161,6 +161,12 @@ vibra_pins: vibra-pins {
+ 			OMAP3_CORE1_IOPAD(0x21de, PIN_OUTPUT_PULLDOWN | MUX_MODE4) /* gpio 182 */
+ 		>;
+ 	};
++
++	light_sensor_pins: light-sensor-pins {
++		pinctrl-single,pins = <
++			OMAP3_CORE1_IOPAD(0x20f6, PIN_INPUT_PULLUP | MUX_MODE4) /* gpio 83 */
++		>;
++	};
+ };
+ 
+ &i2c2 {
+@@ -217,6 +223,19 @@ led@0 {
+ 		};
+ 	};
+ 
++	light-sensor@39 {
++		compatible = "avago,apds9900";
++		reg = <0x39>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&light_sensor_pins>;
++		interrupts-extended = <&gpio3 19 IRQ_TYPE_EDGE_FALLING>; /* gpio 83 */
++		vdd-supply = <&vaux1>;
++		vddio-supply = <&vio>;
++		led-max-microamp = <25000>;
++		amstaos,proximity-diodes = <1>;
++		amstaos,lux-coefficients = <2143409 4094339>, <458689 824355>;
++	};
++
+ 	touchscreen@4b {
+ 		compatible = "atmel,maxtouch";
+ 		reg = <0x4b>;

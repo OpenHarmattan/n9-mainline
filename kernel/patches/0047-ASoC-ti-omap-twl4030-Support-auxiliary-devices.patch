@@ -1,7 +1,7 @@
 From 08fd4f0a8b3c9631cd85e39cf9c5223507667675 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Sun, 20 Dec 2026 22:28:53 +0100
-Subject: [PATCH 47/71] ASoC: ti: omap-twl4030: Support auxiliary devices
+Subject: [PATCH 47/81] ASoC: ti: omap-twl4030: Support auxiliary devices
 
 Parse optional auxiliary components so DAPM can manage external
 analog amplifiers as part of the sound card. The Nokia N9 uses such

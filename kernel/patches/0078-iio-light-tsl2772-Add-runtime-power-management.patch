@@ -1,0 +1,416 @@
+From 5d5bbc723f4fefb4b1c4909841775e85b925e58f Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 23 Dec 2026 16:56:27 +0100
+Subject: [PATCH 78/81] iio: light: tsl2772: Add runtime power management
+
+The chip measures light and proximity from probe on, and flashes its
+infrared LED for each proximity measurement, whether or not anyone reads
+the values. That costs power on battery devices such as the Nokia N9.
+
+Suspend the chip and release its supplies two seconds after the last
+access. A read resumes it and waits for a new measurement. An enabled
+event holds a runtime PM reference, so the chip keeps watching the
+thresholds. Settings changed meanwhile are stored and written on resume.
+
+After a failed access, suspend at once, so that the next one starts the
+chip from scratch.
+
+System sleep uses the same functions.
+---
+ drivers/iio/light/tsl2772.c | 206 +++++++++++++++++++++++++++++-------
+ 1 file changed, 168 insertions(+), 38 deletions(-)
+
+diff --git a/drivers/iio/light/tsl2772.c b/drivers/iio/light/tsl2772.c
+index fbc322e0ce2..a61c4bd1c01 100644
+--- a/drivers/iio/light/tsl2772.c
++++ b/drivers/iio/light/tsl2772.c
+@@ -18,6 +18,7 @@
+ #include <linux/math64.h>
+ #include <linux/module.h>
+ #include <linux/mutex.h>
++#include <linux/pm_runtime.h>
+ #include <linux/property.h>
+ #include <linux/slab.h>
+ 
+@@ -117,6 +118,7 @@
+ 
+ #define TSL2772_BOOT_MIN_SLEEP_TIME	10000
+ #define TSL2772_BOOT_MAX_SLEEP_TIME	28000
++#define TSL2772_AUTOSUSPEND_DELAY_MS	2000
+ 
+ /* Waiting for a measurement, beyond the first cycle */
+ #define TSL2772_VALID_POLL_US		5000
+@@ -181,6 +183,11 @@ static const int tsl2772_led_currents[][2] = {
+ 
+ struct tsl2772_chip {
+ 	kernel_ulong_t id;
++	/*
++	 * Runtime resume and suspend take als_mutex and prox_mutex, so get a
++	 * runtime PM reference before them. Lock order: event, als, prox.
++	 */
++	struct mutex event_mutex; /* enabling events and their references */
+ 	struct mutex prox_mutex;
+ 	struct mutex als_mutex;
+ 	struct i2c_client *client;
+@@ -193,6 +200,7 @@ struct tsl2772_chip {
+ 	int als_saturation;
+ 	ktime_t first_result; /* end of the first full cycle since the start */
+ 	int tsl2772_chip_status;
++	bool powered; /* supplies on, protected by als_mutex and prox_mutex */
+ 	u8 tsl2772_config[TSL2772_MAX_CONFIG_REG];
+ 	const struct tsl2772_chip_info	*chip_info;
+ 	const struct iio_info *info;
+@@ -854,11 +862,32 @@ static int tsl2772_als_calibrate(struct iio_dev *indio_dev)
+ 	return ret;
+ }
+ 
+-static void tsl2772_disable_regulators_action(void *_data)
++static int tsl2772_power_on(struct tsl2772_chip *chip)
++{
++	int ret;
++
++	ret = regulator_bulk_enable(ARRAY_SIZE(chip->supplies), chip->supplies);
++	if (ret < 0) {
++		dev_err(&chip->client->dev, "Failed to enable regulators: %d\n",
++			ret);
++		return ret;
++	}
++
++	chip->powered = true;
++	usleep_range(TSL2772_BOOT_MIN_SLEEP_TIME, TSL2772_BOOT_MAX_SLEEP_TIME);
++
++	return 0;
++}
++
++static void tsl2772_power_off(void *_data)
+ {
+ 	struct tsl2772_chip *chip = _data;
+ 
++	if (!chip->powered)
++		return;
++
+ 	regulator_bulk_disable(ARRAY_SIZE(chip->supplies), chip->supplies);
++	chip->powered = false;
+ }
+ 
+ /*
+@@ -1001,8 +1030,10 @@ static int tsl2772_chip_off(struct iio_dev *indio_dev)
+ static void tsl2772_chip_off_action(void *data)
+ {
+ 	struct iio_dev *indio_dev = data;
++	struct tsl2772_chip *chip = iio_priv(indio_dev);
+ 
+-	tsl2772_chip_off(indio_dev);
++	if (chip->powered)
++		tsl2772_chip_off(indio_dev);
+ }
+ 
+ /**
+@@ -1010,18 +1041,21 @@ static void tsl2772_chip_off_action(void *data)
+  *                         parameters
+  * @indio_dev:	pointer to IIO device
+  *
+- * Obtain and lock both ALS and PROX resources, determine and save device state
+- * (On/Off), cycle device to implement updated parameter, put device back into
+- * proper state, and unlock resource.
++ * Obtain and lock both ALS and PROX resources, cycle the device to implement
++ * the updated parameter, and unlock the resources. A suspended device gets the
++ * new parameters when it resumes.
+  */
+ static int tsl2772_invoke_change(struct iio_dev *indio_dev)
+ {
+ 	struct tsl2772_chip *chip = iio_priv(indio_dev);
+-	int ret;
++	int ret = 0;
+ 
+ 	mutex_lock(&chip->als_mutex);
+ 	mutex_lock(&chip->prox_mutex);
+ 
++	if (!chip->powered)
++		goto unlock;
++
+ 	if (chip->tsl2772_chip_status == TSL2772_CHIP_WORKING) {
+ 		ret = tsl2772_chip_off(indio_dev);
+ 		if (ret < 0)
+@@ -1069,6 +1103,30 @@ static int tsl2772_prox_cal(struct iio_dev *indio_dev)
+ 	return tsl2772_invoke_change(indio_dev);
+ }
+ 
++/*
++ * Run a function that needs the chip, and let the chip suspend later. After an
++ * error, suspend at once: that restarts the chip for the next access.
++ */
++static int tsl2772_with_chip_on(struct iio_dev *indio_dev,
++				int (*func)(struct iio_dev *indio_dev))
++{
++	struct tsl2772_chip *chip = iio_priv(indio_dev);
++	struct device *dev = &chip->client->dev;
++	int ret;
++
++	ret = pm_runtime_resume_and_get(dev);
++	if (ret < 0)
++		return ret;
++
++	ret = func(indio_dev);
++	if (ret < 0)
++		pm_runtime_put_sync_suspend(dev);
++	else
++		pm_runtime_put_autosuspend(dev);
++
++	return ret;
++}
++
+ static int tsl2772_read_avail(struct iio_dev *indio_dev,
+ 			      struct iio_chan_spec const *chan,
+ 			      const int **vals, int *type, int *length,
+@@ -1141,7 +1199,7 @@ static ssize_t in_illuminance0_calibrate_store(struct device *dev,
+ 	if (!value)
+ 		return -EINVAL;
+ 
+-	ret = tsl2772_als_calibrate(indio_dev);
++	ret = tsl2772_with_chip_on(indio_dev, tsl2772_als_calibrate);
+ 	if (ret < 0)
+ 		return ret;
+ 
+@@ -1229,7 +1287,7 @@ static ssize_t in_proximity0_calibrate_store(struct device *dev,
+ 	if (!value)
+ 		return -EINVAL;
+ 
+-	ret = tsl2772_prox_cal(indio_dev);
++	ret = tsl2772_with_chip_on(indio_dev, tsl2772_prox_cal);
+ 	if (ret < 0)
+ 		return ret;
+ 
+@@ -1260,13 +1318,39 @@ static int tsl2772_write_interrupt_config(struct iio_dev *indio_dev,
+ 					  bool val)
+ {
+ 	struct tsl2772_chip *chip = iio_priv(indio_dev);
++	struct device *dev = &chip->client->dev;
++	bool *enabled;
++	int ret = 0;
+ 
+ 	if (chan->type == IIO_INTENSITY)
+-		chip->settings.als_interrupt_en = val;
++		enabled = &chip->settings.als_interrupt_en;
+ 	else
+-		chip->settings.prox_interrupt_en = val;
++		enabled = &chip->settings.prox_interrupt_en;
+ 
+-	return tsl2772_invoke_change(indio_dev);
++	mutex_lock(&chip->event_mutex);
++
++	if (*enabled == val)
++		goto unlock;
++
++	/* An enabled event holds a reference that keeps the chip on. */
++	if (val) {
++		ret = pm_runtime_resume_and_get(dev);
++		if (ret < 0)
++			goto unlock;
++	}
++
++	*enabled = val;
++	ret = tsl2772_invoke_change(indio_dev);
++	if (ret < 0)
++		*enabled = !val;
++
++	if (!*enabled)
++		pm_runtime_put_autosuspend(dev);
++
++unlock:
++	mutex_unlock(&chip->event_mutex);
++
++	return ret;
+ }
+ 
+ static int tsl2772_write_event_value(struct iio_dev *indio_dev,
+@@ -1416,7 +1500,7 @@ static int tsl2772_read_raw(struct iio_dev *indio_dev,
+ 	case IIO_CHAN_INFO_PROCESSED:
+ 		switch (chan->type) {
+ 		case IIO_LIGHT:
+-			ret = tsl2772_get_lux(indio_dev);
++			ret = tsl2772_with_chip_on(indio_dev, tsl2772_get_lux);
+ 			if (ret < 0)
+ 				return ret;
+ 			*val = ret;
+@@ -1427,7 +1511,7 @@ static int tsl2772_read_raw(struct iio_dev *indio_dev,
+ 	case IIO_CHAN_INFO_RAW:
+ 		switch (chan->type) {
+ 		case IIO_INTENSITY:
+-			ret = tsl2772_get_lux(indio_dev);
++			ret = tsl2772_with_chip_on(indio_dev, tsl2772_get_lux);
+ 			if (ret < 0)
+ 				return ret;
+ 			if (chan->channel == 0)
+@@ -1436,7 +1520,7 @@ static int tsl2772_read_raw(struct iio_dev *indio_dev,
+ 				*val = chip->als_cur_info.als_ch1;
+ 			return IIO_VAL_INT;
+ 		case IIO_PROXIMITY:
+-			ret = tsl2772_get_prox(indio_dev);
++			ret = tsl2772_with_chip_on(indio_dev, tsl2772_get_prox);
+ 			if (ret < 0)
+ 				return ret;
+ 			*val = ret;
+@@ -1930,8 +2014,24 @@ static const struct tsl2772_chip_info tsl2772_chip_info_tbl[] = {
+ 	},
+ };
+ 
++static void tsl2772_pm_disable_action(void *data)
++{
++	struct tsl2772_chip *chip = data;
++	struct device *dev = &chip->client->dev;
++
++	pm_runtime_dont_use_autosuspend(dev);
++	pm_runtime_disable(dev);
++
++	/* The references of events that are still enabled */
++	if (chip->settings.als_interrupt_en)
++		pm_runtime_put_noidle(dev);
++	if (chip->settings.prox_interrupt_en)
++		pm_runtime_put_noidle(dev);
++}
++
+ static int tsl2772_probe(struct i2c_client *clientp)
+ {
++	struct device *dev = &clientp->dev;
+ 	const struct i2c_device_id *id = i2c_client_get_device_id(clientp);
+ 	struct iio_dev *indio_dev;
+ 	struct tsl2772_chip *chip;
+@@ -1954,24 +2054,17 @@ static int tsl2772_probe(struct i2c_client *clientp)
+ 	if (ret < 0)
+ 		return dev_err_probe(&clientp->dev, ret, "Failed to get regulators\n");
+ 
+-	ret = regulator_bulk_enable(ARRAY_SIZE(chip->supplies), chip->supplies);
+-	if (ret < 0) {
+-		dev_err(&clientp->dev, "Failed to enable regulators: %d\n",
+-			ret);
++	ret = tsl2772_power_on(chip);
++	if (ret < 0)
+ 		return ret;
+-	}
+ 
+-	ret = devm_add_action_or_reset(&clientp->dev,
+-					tsl2772_disable_regulators_action,
+-					chip);
++	ret = devm_add_action_or_reset(&clientp->dev, tsl2772_power_off, chip);
+ 	if (ret < 0) {
+ 		dev_err(&clientp->dev, "Failed to setup regulator cleanup action %d\n",
+ 			ret);
+ 		return ret;
+ 	}
+ 
+-	usleep_range(TSL2772_BOOT_MIN_SLEEP_TIME, TSL2772_BOOT_MAX_SLEEP_TIME);
+-
+ 	ret = i2c_smbus_read_byte_data(chip->client,
+ 				       TSL2772_CMD_REG | TSL2772_CHIPID);
+ 	if (ret < 0)
+@@ -1992,6 +2085,7 @@ static int tsl2772_probe(struct i2c_client *clientp)
+ 		return ret;
+ 	}
+ 
++	mutex_init(&chip->event_mutex);
+ 	mutex_init(&chip->als_mutex);
+ 	mutex_init(&chip->prox_mutex);
+ 
+@@ -2036,34 +2130,72 @@ static int tsl2772_probe(struct i2c_client *clientp)
+ 	if (ret < 0)
+ 		return ret;
+ 
++	pm_runtime_set_autosuspend_delay(dev, TSL2772_AUTOSUSPEND_DELAY_MS);
++	pm_runtime_use_autosuspend(dev);
++	pm_runtime_set_active(dev);
++	pm_runtime_enable(dev);
++
++	ret = devm_add_action_or_reset(dev, tsl2772_pm_disable_action, chip);
++	if (ret < 0)
++		return ret;
++
+ 	return devm_iio_device_register(&clientp->dev, indio_dev);
+ }
+ 
+-static int tsl2772_suspend(struct device *dev)
++static int tsl2772_runtime_suspend(struct device *dev)
+ {
+ 	struct iio_dev *indio_dev = dev_get_drvdata(dev);
+ 	struct tsl2772_chip *chip = iio_priv(indio_dev);
+-	int ret;
+ 
+-	ret = tsl2772_chip_off(indio_dev);
+-	regulator_bulk_disable(ARRAY_SIZE(chip->supplies), chip->supplies);
++	if (chip->client->irq)
++		disable_irq(chip->client->irq);
+ 
+-	return ret;
++	mutex_lock(&chip->als_mutex);
++	mutex_lock(&chip->prox_mutex);
++
++	/*
++	 * Continue if the chip does not answer, it has logged the error. An
++	 * error from here would block runtime PM until the driver is reloaded.
++	 */
++	tsl2772_chip_off(indio_dev);
++	tsl2772_power_off(chip);
++
++	mutex_unlock(&chip->prox_mutex);
++	mutex_unlock(&chip->als_mutex);
++
++	return 0;
+ }
+ 
+-static int tsl2772_resume(struct device *dev)
++static int tsl2772_runtime_resume(struct device *dev)
+ {
+ 	struct iio_dev *indio_dev = dev_get_drvdata(dev);
+ 	struct tsl2772_chip *chip = iio_priv(indio_dev);
+ 	int ret;
+ 
+-	ret = regulator_bulk_enable(ARRAY_SIZE(chip->supplies), chip->supplies);
++	mutex_lock(&chip->als_mutex);
++	mutex_lock(&chip->prox_mutex);
++
++	ret = tsl2772_power_on(chip);
++	if (ret < 0)
++		goto unlock;
++
++	ret = tsl2772_chip_on(indio_dev);
++	if (ret < 0) {
++		tsl2772_chip_off(indio_dev);
++		tsl2772_power_off(chip);
++	}
++
++unlock:
++	mutex_unlock(&chip->prox_mutex);
++	mutex_unlock(&chip->als_mutex);
++
+ 	if (ret < 0)
+ 		return ret;
+ 
+-	usleep_range(TSL2772_BOOT_MIN_SLEEP_TIME, TSL2772_BOOT_MAX_SLEEP_TIME);
++	if (chip->client->irq)
++		enable_irq(chip->client->irq);
+ 
+-	return tsl2772_chip_on(indio_dev);
++	return 0;
+ }
+ 
+ static const struct i2c_device_id tsl2772_idtable[] = {
+@@ -2103,16 +2235,14 @@ static const struct of_device_id tsl2772_of_match[] = {
+ };
+ MODULE_DEVICE_TABLE(of, tsl2772_of_match);
+ 
+-static const struct dev_pm_ops tsl2772_pm_ops = {
+-	.suspend = tsl2772_suspend,
+-	.resume  = tsl2772_resume,
+-};
++static DEFINE_RUNTIME_DEV_PM_OPS(tsl2772_pm_ops, tsl2772_runtime_suspend,
++				 tsl2772_runtime_resume, NULL);
+ 
+ static struct i2c_driver tsl2772_driver = {
+ 	.driver = {
+ 		.name = "tsl2772",
+ 		.of_match_table = tsl2772_of_match,
+-		.pm = &tsl2772_pm_ops,
++		.pm = pm_ptr(&tsl2772_pm_ops),
+ 	},
+ 	.id_table = tsl2772_idtable,
+ 	.probe = tsl2772_probe,

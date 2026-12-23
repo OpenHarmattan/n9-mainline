@@ -1,7 +1,7 @@
-From 3960cabee88ecde0c458e7e8dda950410482f501 Mon Sep 17 00:00:00 2001
+From 704735dd311af9ddbd7c3f5ef71878cea7f6fd0b Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 23 Dec 2026 15:17:29 +0100
-Subject: [PATCH 71/71] LOCAL: Input: nokia-n9-vibra: Allow sending with the
+Subject: [PATCH 81/81] LOCAL: Input: nokia-n9-vibra: Allow sending with the
  amplifier off
 
 Not for upstream. Loading the module with amp_off=1 keeps the power GPIO

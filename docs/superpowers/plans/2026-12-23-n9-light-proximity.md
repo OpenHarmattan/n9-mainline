@@ -49,7 +49,7 @@
 - `bool board_lux` in `struct tsl2772_chip`, true when the property was used
 - DT property `amstaos,lux-coefficients`: uint32 matrix, 1 to 8 rows of `<ch0 ch1>`, times 1000
 
-- [ ] Write failing tests. With N9 rows {2143409, 4094339}, {458689, 824355}, scale 48960 x 8, trim 1000:
+- [x] Write failing tests. With N9 rows {2143409, 4094339}, {458689, 824355}, scale 48960 x 8, trim 1000:
 
 ```
 calc(1000, 300) == 2336      # Nokia's formula, row 1
@@ -59,10 +59,10 @@ calc(5000, 0) == 65535       # scale 48960 x 1: row 1 overflows, row 2 does not
 ```
 
   Also: with the mainline apds9900 table, 1000 random inputs that don't overflow 32 bits match the old formula exactly.
-- [ ] Run `python3 -I scripts/test_tsl2772.py`; expect failure because `tsl2772_calc_lux` is missing.
-- [ ] Commit separately in the kernel, tests passing after each: (a) `read_raw` returns errors from lux and proximity reads; (b) count 0 gives 0 lux; (c) `tsl2772_calc_lux` with `s64`/`div_s64`, dividing before applying the trim as now, an overflowing row giving 65535; (d) the binding; (e) parsing the property, rejecting an odd count, a zero ch0 or more than 8 rows with a probe error.
-- [ ] Test for (a) with a mock bus: a failed status read makes `read_raw` return that error for lux, intensity and proximity. Test for (b): a light reading followed by count 0 gives 0.
-- [ ] Run dt_binding_check for this schema with one valid example and one invalid (a 9-row table), checkpatch, and a W=1 build of the driver.
+- [x] Run `python3 -I scripts/test_tsl2772.py`; expect failure because `tsl2772_calc_lux` is missing.
+- [x] Commit separately in the kernel, tests passing after each: (a) `read_raw` returns errors from lux and proximity reads; (b) count 0 gives 0 lux; (c) `tsl2772_calc_lux` with `s64`/`div_s64`, dividing before applying the trim as now, an overflowing row giving 65535; (d) the binding; (e) parsing the property, rejecting an odd count, a zero ch0 or more than 8 rows with a probe error.
+- [x] Test for (a) with a mock bus: a failed status read makes `read_raw` return that error for lux, intensity and proximity. Test for (b): a light reading followed by count 0 gives 0.
+- [x] Run dt_binding_check for this schema with one valid example and one invalid (a 9-row table), checkpatch, and a W=1 build of the driver.
 
 ### Task 3: automatic gain
 
@@ -70,7 +70,7 @@ calc(5000, 0) == 65535       # scale 48960 x 1: row 1 overflows, row 2 does not
 
 **Interfaces:** Consumes `board_lux`. Produces `static bool tsl2772_next_gain(u16 ch0, u16 saturation, int *gain)`, updating the gain index 0..3 and returning false when the reading must be repeated; `bool auto_gain` in the chip structure.
 
-- [ ] Write failing tests, saturation 13824:
+- [x] Write failing tests, saturation 13824:
 
 ```
 (13824, 3) -> gain 1, repeat     (13824, 0) -> gain 0, valid
@@ -79,10 +79,10 @@ calc(5000, 0) == 65535       # scale 48960 x 1: row 1 overflows, row 2 does not
 (24, 3)    -> gain 3, valid
 ```
 
-- [ ] Implement. Step down above two thirds of saturation (9216). With `board_lux`: start at `als_time` 238 (18 steps, 48.96 ms), gain index 1, `auto_gain` true.
-- [ ] A lux read repeats at most 3 times. A gain change goes through chip off and on, then waits for a valid measurement, so no old value is used. The wait polls STATUS every 5 ms, up to integration time + 50 ms, then `-ETIMEDOUT`.
-- [ ] Writing the light calibscale clears `auto_gain`. While the light event is enabled the gain is not changed. Mock-bus tests for both, and for the timeout.
-- [ ] Run all host tests, checkpatch, W=1. Commit in the kernel.
+- [x] Implement. Step down above two thirds of saturation (9216). With `board_lux`: start at `als_time` 238 (18 steps, 48.96 ms), gain index 1, `auto_gain` true.
+- [x] A lux read repeats at most 3 times. A gain change goes through chip off and on, then waits for a valid measurement, so no old value is used. The wait polls STATUS every 5 ms, up to integration time + 50 ms, then `-ETIMEDOUT`.
+- [x] Writing the light calibscale clears `auto_gain`. While the light event is enabled the gain is not changed. Mock-bus tests for both, and for the timeout.
+- [x] Run all host tests, checkpatch, W=1. Commit in the kernel.
 
 ### Task 4: runtime power management
 
@@ -90,17 +90,17 @@ calc(5000, 0) == 65535       # scale 48960 x 1: row 1 overflows, row 2 does not
 
 **Interfaces:** Consumes the valid-measurement wait of Task 3. Produces runtime suspend and resume callbacks, autosuspend 2000 ms.
 
-- [ ] Suspend: disable the interrupt, chip off, supplies off. Resume: supplies on, existing 10–28 ms wait, chip on with all registers rewritten, interrupt on. The threaded handler makes no runtime PM calls, since suspend waits for it.
-- [ ] Reads, calibration and settings that need the chip hold a runtime PM reference; settings changed while suspended are only stored. Enabling an event takes one reference per event, disabling drops it, repeating the same value changes nothing. System sleep uses `pm_runtime_force_suspend/resume`.
-- [ ] Mock tests: a read after suspend returns the new count, not the old; enabling an event twice and disabling it once leaves zero references; a failed resume leaves the supplies balanced; probe failure after enabling does too.
-- [ ] Run all host tests, checkpatch, W=1. Commit in the kernel.
+- [x] Suspend: disable the interrupt, chip off, supplies off. Resume: supplies on, existing 10–28 ms wait, chip on with all registers rewritten, interrupt on. The threaded handler makes no runtime PM calls, since suspend waits for it.
+- [x] Reads, calibration and settings that need the chip hold a runtime PM reference; settings changed while suspended are only stored. Enabling an event takes one reference per event, disabling drops it, repeating the same value changes nothing. System sleep uses `pm_runtime_force_suspend/resume`.
+- [x] Mock tests: a read after suspend returns the new count, not the old; enabling an event twice and disabling it once leaves zero references; a failed resume leaves the supplies balanced; probe failure after enabling does too.
+- [x] Run all host tests, checkpatch, W=1. Commit in the kernel.
 
 ### Task 5: device tree, configuration, v44
 
 **Files:** Modify `arch/arm/boot/dts/ti/omap/omap3-n9.dts`, `kernel/n9.config` (`CONFIG_TSL2772=m`), `kernel/patches/`. If needed, `tsl2772_device_id_verif()`.
 
-- [ ] If Task 1's ID is outside 0x20–0x2f but one Nokia accepted (0x00, 0x04), add a patch accepting exactly that ID for `apds9900`. Any other ID: stop and ask.
-- [ ] Add to `&i2c2`, with a pad group `OMAP3_CORE1_IOPAD(0x20f6, PIN_INPUT_PULLUP | MUX_MODE4)`:
+- [x] If Task 1's ID is outside 0x20–0x2f but one Nokia accepted (0x00, 0x04), add a patch accepting exactly that ID for `apds9900`. Any other ID: stop and ask.
+- [x] Add to `&i2c2`, with a pad group `OMAP3_CORE1_IOPAD(0x20f6, PIN_INPUT_PULLUP | MUX_MODE4)`:
 
 ```
 light-sensor@39 {
@@ -115,8 +115,8 @@ light-sensor@39 {
 };
 ```
 
-- [ ] Put the LOCAL patches last, export, replay against v7.4 and compare trees. DT diagnostics: none new against v43.
-- [ ] Build both images and modules, save as `-v44` with hashes, install the modules with the phone off. Commit the project branch.
+- [x] Put the LOCAL patches last, export, replay against v7.4 and compare trees. DT diagnostics: none new against v43.
+- [x] Build both images and modules, save as `-v44` with hashes, install the modules with the phone off. Commit the project branch.
 
 ### Task 6: phone acceptance
 

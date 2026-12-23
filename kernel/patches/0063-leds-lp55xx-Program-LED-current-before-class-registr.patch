@@ -1,7 +1,7 @@
 From ca18aab437e1758c9f1a81d08ac9a890943f0046 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 22 Dec 2026 12:48:28 +0100
-Subject: [PATCH 63/71] leds: lp55xx: Program LED current before class
+Subject: [PATCH 63/81] leds: lp55xx: Program LED current before class
  registration
 
 A failed current write leaves the reset current in effect while sysfs

@@ -1,0 +1,185 @@
+From 80beee8ed4f85ece446a04c2f9351631d1c52d89 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 23 Dec 2026 16:50:29 +0100
+Subject: [PATCH 76/81] iio: light: tsl2772: Wait for a valid measurement
+
+Every change of a setting restarts the chip. A light reading shortly
+after that logs an error and returns the last value, measured with the
+old settings, and a proximity reading fails with -EINVAL.
+
+Wait for the first measurement instead, and fail with -ETIMEDOUT if it
+does not arrive in time.
+
+The datasheets do not say that starting the chip clears the valid bits,
+so wait for the first cycle to end before looking at them. Its length is
+from the APDS-9900/9901 datasheet, Broadcom AV02-2867EN.
+---
+ drivers/iio/light/tsl2772.c | 90 +++++++++++++++++++++++++------------
+ 1 file changed, 62 insertions(+), 28 deletions(-)
+
+diff --git a/drivers/iio/light/tsl2772.c b/drivers/iio/light/tsl2772.c
+index 48d1728a92d..569f6f1d5a8 100644
+--- a/drivers/iio/light/tsl2772.c
++++ b/drivers/iio/light/tsl2772.c
+@@ -14,6 +14,7 @@
+ #include <linux/interrupt.h>
+ #include <linux/kernel.h>
+ #include <linux/kstrtox.h>
++#include <linux/ktime.h>
+ #include <linux/math64.h>
+ #include <linux/module.h>
+ #include <linux/mutex.h>
+@@ -117,6 +118,10 @@
+ #define TSL2772_BOOT_MIN_SLEEP_TIME	10000
+ #define TSL2772_BOOT_MAX_SLEEP_TIME	28000
+ 
++/* Waiting for a measurement, beyond the first cycle */
++#define TSL2772_VALID_POLL_US		5000
++#define TSL2772_VALID_TIMEOUT_US	50000
++
+ /* Device family members */
+ enum {
+ 	tsl2571,
+@@ -179,6 +184,7 @@ struct tsl2772_chip {
+ 	struct tsl2772_platform_data *pdata;
+ 	int als_gain_time_scale;
+ 	int als_saturation;
++	ktime_t first_result; /* end of the first full cycle since the start */
+ 	int tsl2772_chip_status;
+ 	u8 tsl2772_config[TSL2772_MAX_CONFIG_REG];
+ 	const struct tsl2772_chip_info	*chip_info;
+@@ -346,6 +352,39 @@ static int tsl2772_read_status(struct tsl2772_chip *chip)
+ 	return ret;
+ }
+ 
++/*
++ * Wait until the chip has finished a measurement with its current settings.
++ * The datasheets do not say whether starting the chip clears the valid bits,
++ * so do not trust them before the first cycle has ended.
++ */
++static int tsl2772_wait_valid(struct tsl2772_chip *chip, u8 mask)
++{
++	s64 wait_us = ktime_us_delta(chip->first_result, ktime_get());
++	int ret, waited;
++
++	if (wait_us > 0)
++		fsleep(wait_us);
++
++	for (waited = 0; ; waited += TSL2772_VALID_POLL_US) {
++		ret = tsl2772_read_status(chip);
++		if (ret < 0)
++			return ret;
++
++		if ((ret & mask) == mask)
++			return 0;
++
++		if (waited >= TSL2772_VALID_TIMEOUT_US)
++			break;
++
++		fsleep(TSL2772_VALID_POLL_US);
++	}
++
++	dev_err(&chip->client->dev, "%s: no valid data, status %x\n", __func__,
++		ret);
++
++	return -ETIMEDOUT;
++}
++
+ static int tsl2772_write_control_reg(struct tsl2772_chip *chip, u8 data)
+ {
+ 	int ret;
+@@ -467,17 +506,10 @@ static int tsl2772_get_lux(struct iio_dev *indio_dev)
+ 		goto out_unlock;
+ 	}
+ 
+-	ret = tsl2772_read_status(chip);
++	ret = tsl2772_wait_valid(chip, TSL2772_STA_ADC_VALID);
+ 	if (ret < 0)
+ 		goto out_unlock;
+ 
+-	if (!(ret & TSL2772_STA_ADC_VALID)) {
+-		dev_err(&chip->client->dev,
+-			"%s: data not valid yet\n", __func__);
+-		ret = chip->als_cur_info.lux; /* return LAST VALUE */
+-		goto out_unlock;
+-	}
+-
+ 	ret = tsl2772_read_autoinc_regs(chip, TSL2772_ALS_CHAN0LO,
+ 					TSL2772_ALS_CHAN0HI);
+ 	if (ret < 0)
+@@ -526,39 +558,25 @@ static int tsl2772_get_lux(struct iio_dev *indio_dev)
+ static int tsl2772_get_prox(struct iio_dev *indio_dev)
+ {
+ 	struct tsl2772_chip *chip = iio_priv(indio_dev);
++	u8 valid = TSL2772_STA_PRX_VALID;
+ 	int ret;
+ 
+ 	mutex_lock(&chip->prox_mutex);
+ 
+-	ret = tsl2772_read_status(chip);
+-	if (ret < 0)
+-		goto prox_poll_err;
+-
+ 	switch (chip->id) {
+ 	case tsl2571:
+ 	case tsl2671:
+ 	case tmd2671:
+ 	case tsl2771:
+ 	case tmd2771:
+-		if (!(ret & TSL2772_STA_ADC_VALID)) {
+-			ret = -EINVAL;
+-			goto prox_poll_err;
+-		}
+-		break;
+-	case tsl2572:
+-	case tsl2672:
+-	case tmd2672:
+-	case tsl2772:
+-	case tmd2772:
+-	case apds9900:
+-	case apds9930:
+-		if (!(ret & TSL2772_STA_PRX_VALID)) {
+-			ret = -EINVAL;
+-			goto prox_poll_err;
+-		}
++		valid = TSL2772_STA_ADC_VALID;
+ 		break;
+ 	}
+ 
++	ret = tsl2772_wait_valid(chip, valid);
++	if (ret < 0)
++		goto prox_poll_err;
++
+ 	ret = tsl2772_read_autoinc_regs(chip, TSL2772_PRX_LO, TSL2772_PRX_HI);
+ 	if (ret < 0)
+ 		goto prox_poll_err;
+@@ -760,6 +778,20 @@ static void tsl2772_disable_regulators_action(void *_data)
+ 	regulator_bulk_disable(ARRAY_SIZE(chip->supplies), chip->supplies);
+ }
+ 
++/*
++ * The longest time from starting the chip to its first light result: a step of
++ * settling, the proximity pulses and conversion, a step of delay, and the light
++ * integration. The steps are up to 6.6 % longer than nominal.
++ */
++static int tsl2772_first_cycle_us(struct tsl2772_chip *chip)
++{
++	int steps = (256 - chip->settings.als_time) +
++		    (256 - chip->settings.prox_time) + 2;
++	int us = steps * tsl2772_int_time_avail[chip->id][3];
++
++	return us + us / 15 + chip->settings.prox_pulse_count * 17;
++}
++
+ static int tsl2772_chip_on(struct iio_dev *indio_dev)
+ {
+ 	struct tsl2772_chip *chip = iio_priv(indio_dev);
+@@ -867,6 +899,8 @@ static int tsl2772_chip_on(struct iio_dev *indio_dev)
+ 		return ret;
+ 	}
+ 
++	chip->first_result = ktime_add_us(ktime_get(),
++					  tsl2772_first_cycle_us(chip));
+ 	chip->tsl2772_chip_status = TSL2772_CHIP_WORKING;
+ 
+ 	return ret;

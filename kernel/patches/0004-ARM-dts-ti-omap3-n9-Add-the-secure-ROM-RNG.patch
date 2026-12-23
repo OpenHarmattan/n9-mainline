@@ -1,7 +1,7 @@
 From cb850d6ebcb48307dcba19b19e9f2af034969f4c Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 16 Dec 2026 21:04:55 +0100
-Subject: [PATCH 04/71] ARM: dts: ti: omap3-n9: Add the secure ROM RNG
+Subject: [PATCH 04/81] ARM: dts: ti: omap3-n9: Add the secure ROM RNG
 
 The N9 is a high-security OMAP3630, like the N900: the RNG is not
 directly accessible and the kernel must go through the secure ROM
