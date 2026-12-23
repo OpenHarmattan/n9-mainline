@@ -1,4 +1,4 @@
-From dd9936b1d000ef615a08d2453183fe3418bf43e6 Mon Sep 17 00:00:00 2001
+From a3d9953376d9262607b69328bd85e656aad80b6e Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Sun, 20 Dec 2026 00:05:04 +0100
 Subject: [PATCH 44/71] ARM: dts: ti: omap3-n9: Disable the unused UARTs and

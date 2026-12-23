@@ -1,4 +1,4 @@
-From 0edfea6ce26523d66b4154e9fc53134aeda6a3c6 Mon Sep 17 00:00:00 2001
+From 45f44eda714479083a7bc59f9735d8f52f537d87 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Sun, 20 Dec 2026 22:41:00 +0100
 Subject: [PATCH 48/71] ASoC: ti: omap-twl4030: Set the initial HiFi DAI format

@@ -1,4 +1,4 @@
-From 5400feeb25559977fcdfeaafe74a1ad4113d4df7 Mon Sep 17 00:00:00 2001
+From 56704bcdc62b3eb9d536e1b0bf0b1edcd680f847 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Mon, 21 Dec 2026 21:32:03 +0100
 Subject: [PATCH 51/71] ASoC: tpa6130a2: Shut the chip down at probe and at

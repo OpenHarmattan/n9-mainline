@@ -1,4 +1,4 @@
-From c3175ff0d5505c98bac98f562a82b93d942515cc Mon Sep 17 00:00:00 2001
+From ee4eb5d9d8cacfb3a8829021fe5825d4e4a2a7db Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Mon, 21 Dec 2026 18:52:58 +0100
 Subject: [PATCH 56/71] ASoC: ti: Add the Nokia N9 headphone card

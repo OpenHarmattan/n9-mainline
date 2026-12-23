@@ -1,4 +1,4 @@
-From 38532a57134a5bf853a78dff4b2603f1fc9d1b59 Mon Sep 17 00:00:00 2001
+From d07da0b1a874d404fefe476b3b31ad3a4c192503 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Fri, 18 Dec 2026 19:50:14 +0100
 Subject: [PATCH 31/71] Bluetooth: hci_nokia: Check a silent controller with a

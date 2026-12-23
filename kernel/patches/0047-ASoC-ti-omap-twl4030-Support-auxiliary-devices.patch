@@ -1,4 +1,4 @@
-From 18c2267b2a2552e53f151ffb179d85e93b058c2f Mon Sep 17 00:00:00 2001
+From 08fd4f0a8b3c9631cd85e39cf9c5223507667675 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Sun, 20 Dec 2026 22:28:53 +0100
 Subject: [PATCH 47/71] ASoC: ti: omap-twl4030: Support auxiliary devices

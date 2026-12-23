@@ -1,4 +1,4 @@
-From 10dea1c27435ccabb1fe6b3c6b861fa3ec0f5f60 Mon Sep 17 00:00:00 2001
+From d7773427787cafe9c14690b21c006a7c06f54932 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 22 Dec 2026 12:20:24 +0100
 Subject: [PATCH 58/71] dt-bindings: leds: lp55xx: Describe the external clock

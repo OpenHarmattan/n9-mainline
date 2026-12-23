@@ -1,4 +1,4 @@
-From e93c9fb7eec48bf428806bd6fb2f4ca86f75182f Mon Sep 17 00:00:00 2001
+From 91c44bea6cba4f1c72bbf137b0fe75b9ebdd0855 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 20:56:08 +0100
 Subject: [PATCH 21/71] power: supply: bq2415x: Re-assert the regulation

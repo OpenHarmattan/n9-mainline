@@ -1,4 +1,4 @@
-From afa7759c58d21bbc05d82be2891a0d055caabd29 Mon Sep 17 00:00:00 2001
+From 86d4fcb336cde20dbc33f10b782351d01390a34e Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Sun, 20 Dec 2026 11:24:33 +0100
 Subject: [PATCH 45/71] ARM: dts: ti: omap3-n9: Keep the modem off

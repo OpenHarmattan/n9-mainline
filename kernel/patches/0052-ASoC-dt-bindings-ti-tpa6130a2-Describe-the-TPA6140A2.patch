@@ -1,4 +1,4 @@
-From d874693280f80aaff6a87412fe8d1368086976df Mon Sep 17 00:00:00 2001
+From b6b88f2413ff166d254d503f60b1ac3d2a10eb5d Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Mon, 21 Dec 2026 18:51:07 +0100
 Subject: [PATCH 52/71] ASoC: dt-bindings: ti,tpa6130a2: Describe the TPA6140A2

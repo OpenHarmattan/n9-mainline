@@ -1,4 +1,4 @@
-From 54f01d68f65348615353bb5fe84f678b606b7583 Mon Sep 17 00:00:00 2001
+From 4532766a0b5adfa8b870dda9c93f04903cb8540a Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Mon, 21 Dec 2026 18:51:34 +0100
 Subject: [PATCH 54/71] ASoC: tlv320dac33: Add an OF match table

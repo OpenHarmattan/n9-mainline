@@ -1,4 +1,4 @@
-From 6fec4e436d709ab6472787162f03ee1fd1cac3a8 Mon Sep 17 00:00:00 2001
+From 5029dd1bf81699d4204a6362cc1fd4b65a98427f Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 18:02:55 +0100
 Subject: [PATCH 16/71] power: supply: Add a TWL5031 BCC driver

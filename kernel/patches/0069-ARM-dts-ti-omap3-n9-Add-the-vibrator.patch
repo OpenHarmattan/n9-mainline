@@ -1,4 +1,4 @@
-From 6178c0a7ecd45a28ef46ec6fe3348c0efaf384a1 Mon Sep 17 00:00:00 2001
+From e18d6be31298bc629b3c8e903ced3cf26b9a9f55 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 23 Dec 2026 11:56:43 +0100
 Subject: [PATCH 69/71] ARM: dts: ti: omap3-n9: Add the vibrator

@@ -1,4 +1,4 @@
-From 67cb86a33c2130d4d148bb7ceee8e0ad730d658b Mon Sep 17 00:00:00 2001
+From 24b9cc89c1407fcb8cb8798350d737bfbdc122fd Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Sat, 19 Dec 2026 12:28:17 +0100
 Subject: [PATCH 35/71] ARM: dts: ti: omap3-n9: Add the Wi-Fi

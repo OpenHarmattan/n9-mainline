@@ -1,4 +1,4 @@
-From 1c64f5de851cc425a965643575652c5b722f7126 Mon Sep 17 00:00:00 2001
+From a154747de5a88f0c464eebc925c5451e493c3ebe Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 23 Dec 2026 11:56:43 +0100
 Subject: [PATCH 67/71] dt-bindings: input: Add Nokia N9 vibrator

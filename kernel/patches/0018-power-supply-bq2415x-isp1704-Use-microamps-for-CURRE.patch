@@ -1,4 +1,4 @@
-From bb40d185eac9de59259ed1fa99ca7ede54a83204 Mon Sep 17 00:00:00 2001
+From 34a9af5a4936b26a7169834122db3d3347d2cff5 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 20:55:04 +0100
 Subject: [PATCH 18/71] power: supply: bq2415x, isp1704: Use microamps for

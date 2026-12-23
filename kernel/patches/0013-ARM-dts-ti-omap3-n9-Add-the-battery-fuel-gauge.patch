@@ -1,4 +1,4 @@
-From 24890c4a7c9ccba2eeb068300edd263981da76e0 Mon Sep 17 00:00:00 2001
+From b6cd4c3539f25ede7c22c8e0a539111965ef4def Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 17:28:11 +0100
 Subject: [PATCH 13/71] ARM: dts: ti: omap3-n9: Add the battery fuel gauge

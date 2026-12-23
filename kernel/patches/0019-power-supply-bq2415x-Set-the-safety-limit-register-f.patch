@@ -1,4 +1,4 @@
-From ff470724138c8c186b174388e72229c360ba2eb7 Mon Sep 17 00:00:00 2001
+From 763f7b7ba05d81ab013d8dd76b5d1e67e97fc863 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 20:55:43 +0100
 Subject: [PATCH 19/71] power: supply: bq2415x: Set the safety limit register

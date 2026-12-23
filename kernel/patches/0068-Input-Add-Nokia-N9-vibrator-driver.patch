@@ -1,4 +1,4 @@
-From 084e329a2024921adf91e00c42b51a5b614903db Mon Sep 17 00:00:00 2001
+From c03ff0d75014c88f2777f1ddc58ea8a463b94649 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 23 Dec 2026 11:56:43 +0100
 Subject: [PATCH 68/71] Input: Add Nokia N9 vibrator driver

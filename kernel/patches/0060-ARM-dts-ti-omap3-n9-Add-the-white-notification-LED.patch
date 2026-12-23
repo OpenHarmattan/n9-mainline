@@ -1,4 +1,4 @@
-From 515c3d148687a4bb343cd14228b99e77131fd641 Mon Sep 17 00:00:00 2001
+From 62692003b69f61e4bbe070792ea3ff6b3d3afed5 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 22 Dec 2026 12:20:24 +0100
 Subject: [PATCH 60/71] ARM: dts: ti: omap3-n9: Add the white notification LED
