@@ -5,11 +5,12 @@
 #   inject  simulated plugging, nothing plugged in, no hands needed (under a minute)
 #   rebind  remove and re-add the sound card three times, plug in or out (about 15 s)
 #   plug    owner: plug in, pull out, plug in while a quiet tone plays (under a minute)
+#   bt MAC  owner: the same with a paired Bluetooth speaker, which has to keep the sound
 # Logs to build/hw/jack-<time>-<mode>/.
 set -eu
 cd "$(dirname "$0")/.."
-case ${1:-} in state|inject|rebind|plug) [ $# = 1 ] ;; *) false ;; esac ||
-    { sed -n '3,8s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+case ${1:-} in state|inject|rebind|plug) [ $# = 1 ] ;; bt) [ $# = 2 ] ;; *) false ;; esac ||
+    { sed -n '3,9s/^# \{0,1\}//p' "$0" >&2; exit 2; }
 ph() {
     ssh -o UserKnownHostsFile=build/reference/known_hosts_debian -o HostKeyAlias=n9-debian \
         -o ConnectTimeout=5 root@192.168.2.15 "$@"
@@ -22,7 +23,7 @@ KO=$(find "build/modules/lib/modules/$(awk 'NR==1 {print $3}' "$OUT/uname.txt")"
     { echo "the loaded headphone driver is not the one in build/modules" >&2; exit 1; }
 ph 'mountpoint -q /sys/kernel/debug || mount -t debugfs none /sys/kernel/debug; dmesg' </dev/null >"$OUT/dmesg-before.txt"
 status=0
-{ ph "timeout -k 5 110 python3 -u - $1" <scripts/jack_test.py 2>&1 || echo "exit $?" >"$OUT/failed"; } |
+{ ph "timeout -k 5 110 python3 -u - $*" <scripts/jack_test.py 2>&1 || echo "exit $?" >"$OUT/failed"; } |
     tee "$OUT/log.txt"
 [ ! -e "$OUT/failed" ] || status=1
 if [ "$1" = plug ] && [ "$status" = 0 ]; then

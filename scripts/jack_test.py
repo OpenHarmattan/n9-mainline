@@ -188,12 +188,7 @@ def plug_mode(num):
             time.sleep(2)
             wait_right(False, stream=True)
             for plugged in (True, False, True):
-                print(">>> PLUG IN now" if plugged else ">>> PULL OUT now", flush=True)
-                deadline = time.monotonic() + 15
-                while jack(num) != plugged:
-                    if time.monotonic() > deadline:
-                        raise Failure("the jack did not change within 15 s")
-                    time.sleep(0.1)
+                ask_plug(num, plugged)
                 wait_right(plugged, stream=True)
                 time.sleep(3)
                 if player.poll() is not None:
@@ -204,13 +199,69 @@ def plug_mode(num):
             player.wait()
 
 
+def ask_plug(num, plugged):
+    print(">>> PLUG IN now" if plugged else ">>> PULL OUT now", flush=True)
+    deadline = time.monotonic() + 15
+    while jack(num) != plugged:
+        if time.monotonic() > deadline:
+            raise Failure("the jack did not change within 15 s")
+        time.sleep(0.1)
+
+
+def bt_mode(num):
+    mac = sys.argv[2]
+    sink = "bluez_output." + mac.replace(":", "_")
+
+    def stays_on_bt(seconds):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            state = snapshot()
+            if not (state["default"] or "").startswith(sink) or not (state["stream"] or "").startswith(sink):
+                raise Failure(f"the sound left the Bluetooth speaker: {state}")
+
+    if not jack(num):
+        ask_plug(num, True)
+    print("connecting", mac)
+    print(run(["timeout", "25", "bluetoothctl", "connect", mac]).strip().splitlines()[-1])
+    try:
+        deadline = time.monotonic() + 10
+        while not (snapshot()["default"] or "").startswith(sink):
+            if time.monotonic() > deadline:
+                raise Failure(f"the Bluetooth speaker is not the default: {snapshot()}")
+        run(AS_USER + ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "0.15"])
+        with tempfile.TemporaryDirectory(prefix="n9-jack.") as tmp:
+            os.chmod(tmp, 0o755)
+            tone = pathlib.Path(tmp, "tone.wav")
+            write_tone(tone, 60)
+            player = subprocess.Popen(AS_USER + ["pw-play", "--volume", "0.5", str(tone)])
+            try:
+                time.sleep(2)
+                print("headphones in, speaker connected")
+                stays_on_bt(3)
+                for plugged in (False, True):
+                    ask_plug(num, plugged)
+                    stays_on_bt(4)
+                    print("  still on the Bluetooth speaker")
+                print("disconnecting the speaker")
+                run(["timeout", "15", "bluetoothctl", "disconnect", mac])
+                wait_right(True, stream=True)
+                time.sleep(3)
+                if player.poll() is not None:
+                    raise Failure("playback stopped")
+            finally:
+                player.terminate()
+                player.wait()
+    finally:
+        run(["timeout", "15", "bluetoothctl", "disconnect", mac])
+
+
 def main():
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     signal.signal(signal.SIGHUP, lambda *_: sys.exit(129))
     try:
         num = card()
         {"state": show, "inject": inject_mode, "rebind": rebind_mode,
-         "plug": plug_mode}[sys.argv[1]](num)
+         "plug": plug_mode, "bt": bt_mode}[sys.argv[1]](num)
     except Failure as err:
         sys.exit(f"FAIL: {err}")
 

@@ -5,3 +5,4 @@ firmware/
 # Third-party sources and build output
 external/
 build/
+__pycache__/
