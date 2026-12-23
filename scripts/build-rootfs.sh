@@ -26,7 +26,7 @@ STEP=${1:-all}
 FWTAR=${FWTAR:-firmware/n9-20261216-200141/firmware-stock.tar.gz}
 NVS=build/wifi/wl127x-nvs.bin
 # Wi-Fi: firmware (wl127x-fw-5-sr.bin, non-free-firmware) and tools; also in the build's --include.
-PACKAGES="firmware-ti-connectivity iw wpasupplicant iperf3 alsa-utils alsa-ucm-conf"
+PACKAGES="firmware-ti-connectivity iw wpasupplicant iperf3 alsa-utils alsa-ucm-conf python3-evdev"
 PACKAGES_CSV=$(echo "$PACKAGES" | tr ' ' ,)
 
 # Extra docker args first (the install step mounts $NFSROOT; build must not, or docker would
