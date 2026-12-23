@@ -1,6 +1,6 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-23 (**Vibration works, the notification LED and vibration work is complete on v42a**, the new baseline: image `build/zImage-n9-v42`, modules `build/modules-v42a` = NFS root. LED and speaker regression passed. **Next: the owner decides on merging, then on the next feature, see Next steps.** Project branch `n9-feedback`, kernel branch `n9-v42`, neither merged. Phone powered off, no waiter. Close any VirtualBox VM with a Nokia USB filter before a NOLO boot.)
+Last updated: 2026-12-23 (**Vibration works, the notification LED and vibration work is complete on v42a**, the new baseline: image `build/zImage-n9-v42`, modules `build/modules-v42a` = NFS root. LED and speaker regression passed. **Next: the owner picks the next feature, see Next steps.** Project branch `n9-feedback` is merged into `main` (local, not pushed), kernel branch `n9-v42`. Phone powered off, no waiter. Close any VirtualBox VM with a Nokia USB filter before a NOLO boot.)
 Earlier, 2026-12-23 (**v41e passed its phone retest and is the retained baseline.** Kernel `n9-v41e`, LOCAL 0066, use it for v42. The slow flash is accepted, cause unknown, do not chase it. Vibration Task 3 continues as below. Phone powered off, no waiter. Before any NOLO boot check that no VirtualBox VM has a Nokia USB filter, see "NOLO transfer failures".)
 Earlier, 2026-12-22 (**Vibration Task 3 in progress.** [Transport evidence and capture format](research/2026-12-22-n9-vibra.md). Remain on v41c until waveform and timing are established. Stock Harmattan confirmed the vibrator device but refused debugger attachment. No captured waveform. No v42 build or test boot. Owner confirmed the phone is powered off.)
 Earlier, 2026-12-22 (**v41c is the retained baseline.** The fast heartbeat is off at boot, the charging light is preserved by owner request, and the separate slow flash remains unresolved. v41d was a diagnostic only. Phone powered off, no waiter. For v42 use kernel `n9-v41c`, LOCAL 0066. See Next steps.)
@@ -1249,7 +1249,7 @@ fix the vblank wait, and blank + poweroff.
 
 ### Next steps
 
-**Resume here: feedback work done (2026-12-23).** [Research notes](research/2026-12-22-n9-vibra.md), [plan](superpowers/plans/2026-12-22-n9-feedback.md). All tasks are done. Merging `n9-feedback` and `n9-v42` is the owner's decision. `scripts/vibra-test.sh MODE [--keep]` repeats the vibration tests, modes in its header; everything from `pulse` on drives the motor, so only with the owner holding the phone.
+**Resume here: feedback work done (2026-12-23).** [Research notes](research/2026-12-22-n9-vibra.md), [plan](superpowers/plans/2026-12-22-n9-feedback.md). All tasks are done and `n9-feedback` is merged into `main`. `scripts/vibra-test.sh MODE [--keep]` repeats the vibration tests, modes in its header; everything from `pulse` on drives the motor, so only with the owner holding the phone.
 
 Behaviour to expect: a request during the rest is dropped, not queued. After a cut, refused or failed pulse the effect has to end before the next one counts. **Back to v41e:** `mv build/modules build/modules-v42-old; cp -a build/modules-v41e build/modules; scripts/build-rootfs.sh modules`, then boot `build/zImage-n9-v41e`.
 
