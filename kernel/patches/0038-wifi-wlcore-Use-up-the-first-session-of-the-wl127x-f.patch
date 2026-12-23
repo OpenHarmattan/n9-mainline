@@ -1,7 +1,7 @@
 From f139d9d3760b6479af6a4d8bd0c61f3f5ec1b9e3 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Sat, 19 Dec 2026 16:31:31 +0100
-Subject: [PATCH 38/70] wifi: wlcore: Use up the first session of the wl127x
+Subject: [PATCH 38/71] wifi: wlcore: Use up the first session of the wl127x
  firmware
 
 On the Nokia N9 (WL1271 PG 3.1, firmware 6.3.10.0.142) the first

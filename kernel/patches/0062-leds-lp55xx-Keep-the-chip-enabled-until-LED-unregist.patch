@@ -1,7 +1,7 @@
 From feec04cb02fdec4b7983e913778bd4b96081d1a6 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 22 Dec 2026 12:36:50 +0100
-Subject: [PATCH 62/70] leds: lp55xx: Keep the chip enabled until LED
+Subject: [PATCH 62/71] leds: lp55xx: Keep the chip enabled until LED
  unregister
 
 LED class teardown switches the output off and flushes pending brightness

@@ -1,7 +1,7 @@
 From 113e38184ac089aaa6deeab67684a17ce7ca0786 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 22 Dec 2026 12:48:56 +0100
-Subject: [PATCH 64/70] leds: lp55xx: Report engine stop and load failures to
+Subject: [PATCH 64/71] leds: lp55xx: Report engine stop and load failures to
  userspace
 
 A failed OP MODE read or write can leave an engine running while

@@ -1,7 +1,7 @@
 From 54f01d68f65348615353bb5fe84f678b606b7583 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Mon, 21 Dec 2026 18:51:34 +0100
-Subject: [PATCH 54/70] ASoC: tlv320dac33: Add an OF match table
+Subject: [PATCH 54/71] ASoC: tlv320dac33: Add an OF match table
 
 Allow DT-described DAC33 devices to match and autoload the codec
 driver via their ti,tlv320dac33 compatible.
