@@ -1,7 +1,7 @@
 From d4d1cd1ab3ae1588a5f73b19989823f53deaf9dc Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 23 Dec 2026 16:47:47 +0100
-Subject: [PATCH 73/81] dt-bindings: iio: light: tsl2772: Add lux coefficients
+Subject: [PATCH 73/85] dt-bindings: iio: light: tsl2772: Add lux coefficients
  of the board
 
 The lux equations of these sensors depend on the cover glass. A dark

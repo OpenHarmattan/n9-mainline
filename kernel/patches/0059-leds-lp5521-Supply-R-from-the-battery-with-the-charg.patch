@@ -1,7 +1,7 @@
 From bc38c5c8cb235090a00ec39221e3f36212b78bd8 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 22 Dec 2026 12:20:24 +0100
-Subject: [PATCH 59/81] leds: lp5521: Supply R from the battery with the charge
+Subject: [PATCH 59/85] leds: lp5521: Supply R from the battery with the charge
  pump off
 
 The R channel can choose the battery or charge pump as its supply. With

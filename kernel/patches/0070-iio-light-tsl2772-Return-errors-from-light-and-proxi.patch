@@ -1,7 +1,7 @@
 From e85481f5058f03f012a040d1de3b5748d91c5e28 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 23 Dec 2026 16:47:26 +0100
-Subject: [PATCH 70/81] iio: light: tsl2772: Return errors from light and
+Subject: [PATCH 70/85] iio: light: tsl2772: Return errors from light and
  proximity reads
 
 tsl2772_read_raw() ignores what tsl2772_get_lux() and tsl2772_get_prox()

@@ -1,0 +1,55 @@
+From 239a4f2cac86f855d6552f76af2385e3844c2877 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 23 Dec 2026 18:49:34 +0100
+Subject: [PATCH 83/85] ARM: dts: ti: omap3-n9: Keep the AV socket in audio
+ mode
+
+GPIO 40 switches the AV socket between audio and composite video. Hold
+it low, as there is no support for the video output yet.
+---
+ arch/arm/boot/dts/ti/omap/omap3-n9.dts | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+
+diff --git a/arch/arm/boot/dts/ti/omap/omap3-n9.dts b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+index 99df09d06e1..288f00ac83d 100644
+--- a/arch/arm/boot/dts/ti/omap/omap3-n9.dts
++++ b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+@@ -94,6 +94,8 @@ sound-dac33 {
+ 		nokia,audio-codec = <&dac33>;
+ 		nokia,headphone-amplifier = <&tpa6140a2>;
+ 		hp-det-gpios = <&twl_gpio 0 GPIO_ACTIVE_HIGH>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&tvout_en_pins>;
+ 	};
+ };
+ 
+@@ -141,6 +143,12 @@ OMAP3_CORE1_IOPAD(0x2142, PIN_OUTPUT | MUX_MODE0) /* mcbsp2_dx */
+ 		>;
+ 	};
+ 
++	tvout_en_pins: tvout-en-pins {
++		pinctrl-single,pins = <
++			OMAP3_CORE1_IOPAD(0x2086, PIN_OUTPUT | MUX_MODE4) /* gpio 40 */
++		>;
++	};
++
+ 	mcbsp3_pins: mcbsp3-pins {
+ 		pinctrl-single,pins = <
+ 			OMAP3_CORE1_IOPAD(0x216c, PIN_OUTPUT | MUX_MODE0) /* mcbsp3_dx */
+@@ -364,6 +372,16 @@ cmt-en-hog {
+ 	};
+ };
+ 
++&gpio2 {
++	/* The AV socket carries audio while this is low, else video. */
++	tvout-en-hog {
++		gpio-hog;
++		gpios = <8 GPIO_ACTIVE_HIGH>;
++		output-low;
++		line-name = "tvout_en";
++	};
++};
++
+ &lis302 {
+ 	st,axis-x = <1>;    /* LIS3_DEV_X */
+ 	st,axis-y = <(-2)>; /* LIS3_INV_DEV_Y */

@@ -1,0 +1,40 @@
+From ac67aca92005ec1489fe6dcbb1f99169b96e677f Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 23 Dec 2026 18:49:34 +0100
+Subject: [PATCH 80/85] ASoC: dt-bindings: nokia,n9-headphones: Add plug
+ detection
+
+The headphone socket has a detection line that tells whether a plug is
+inserted. Describe it as an optional GPIO.
+---
+ .../devicetree/bindings/sound/nokia,n9-headphones.yaml     | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/sound/nokia,n9-headphones.yaml b/Documentation/devicetree/bindings/sound/nokia,n9-headphones.yaml
+index c2a5ab221cb..fbf0d26ea0d 100644
+--- a/Documentation/devicetree/bindings/sound/nokia,n9-headphones.yaml
++++ b/Documentation/devicetree/bindings/sound/nokia,n9-headphones.yaml
+@@ -29,6 +29,10 @@ properties:
+     $ref: /schemas/types.yaml#/definitions/phandle
+     description: TPA6140A2 analog headphone amplifier
+ 
++  hp-det-gpios:
++    maxItems: 1
++    description: Plug detection line, active while a plug is inserted
++
+ required:
+   - compatible
+   - nokia,cpu-dai
+@@ -39,9 +43,12 @@ additionalProperties: false
+ 
+ examples:
+   - |
++    #include <dt-bindings/gpio/gpio.h>
++
+     sound {
+         compatible = "nokia,n9-headphones";
+         nokia,cpu-dai = <&mcbsp2>;
+         nokia,audio-codec = <&dac33>;
+         nokia,headphone-amplifier = <&tpa6140a2>;
++        hp-det-gpios = <&twl_gpio 0 GPIO_ACTIVE_HIGH>;
+     };

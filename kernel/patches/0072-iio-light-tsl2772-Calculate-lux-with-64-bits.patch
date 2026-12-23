@@ -1,7 +1,7 @@
 From 3f8f4f0c8a0b958f2f5c54c72557770b72b3c26e Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 23 Dec 2026 16:47:27 +0100
-Subject: [PATCH 72/81] iio: light: tsl2772: Calculate lux with 64 bits
+Subject: [PATCH 72/85] iio: light: tsl2772: Calculate lux with 64 bits
 
 The products of the counts and the lux coefficients are 32 bits wide and
 unsigned. A long integration time or coefficients for a dark cover glass
