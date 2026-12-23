@@ -1,0 +1,201 @@
+"""Phone side of scripts/jack-test.sh, run as root through SSH. Modes in that file."""
+import array
+import json
+import math
+import os
+import pathlib
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import wave
+
+HEADPHONES, SPEAKER = "n9-dac33", "n9-twl5031"
+LIMIT = 3.0  # seconds for PipeWire to follow the jack
+AS_USER = ["runuser", "-u", "n9", "--", "env", "XDG_RUNTIME_DIR=/run/user/1000"]
+
+
+class Failure(Exception):
+    pass
+
+
+def parse(objects):
+    """What pw-dump says: sinks by ALSA card name (else node name), defaults, the stream's sink."""
+    sinks, streams, links, meta = {}, [], [], {}
+    for obj in objects:
+        info = obj.get("info") or {}
+        props = info.get("props") or {}
+        kind = obj["type"].rpartition(":")[2]
+        if kind == "Node" and props.get("media.class") == "Audio/Sink":
+            name = props.get("node.name")
+            sinks[obj["id"]] = (name, props.get("alsa.card_name", name))
+        elif kind == "Node" and props.get("media.class") == "Stream/Output/Audio":
+            streams.append(obj["id"])
+        elif kind == "Link":
+            links.append((info.get("output-node-id"), info.get("input-node-id")))
+        elif kind == "Metadata" and (obj.get("props") or {}).get("metadata.name") == "default":
+            for entry in obj.get("metadata") or []:
+                meta[entry["key"]] = (entry.get("value") or {}).get("name")
+    cards = dict(sinks.values())
+    default = meta.get("default.audio.sink")
+    return {
+        "cards": [card for _, card in sinks.values()],
+        "default": cards.get(default, default),
+        "configured": meta.get("default.configured.audio.sink"),
+        "stream": next((sinks[i][1] for o, i in links if o in streams and i in sinks), None),
+    }
+
+
+def right(state, plugged, stream=False):
+    want = HEADPHONES if plugged else SPEAKER
+    return ((HEADPHONES in state["cards"]) == plugged and state["default"] == want
+            and (not stream or state["stream"] == want))
+
+
+def card_number(text):
+    match = re.search(rf"^\s*(\d+) .* - {HEADPHONES}\s*$", text, re.M)
+    if not match:
+        raise Failure(f"no ALSA card {HEADPHONES}")
+    return int(match[1])
+
+
+def jack_value(text):
+    match = re.search(r": values=(on|off)", text)
+    if not match:
+        raise Failure(f"no 'Headphone Jack' control: {text.strip()}")
+    return match[1] == "on"
+
+
+class Injection:
+    """Simulated plug through debugfs; always hands the jack back to the real line."""
+
+    def __init__(self, path):
+        self.path = path
+        if not (path / "sw_inject_enable").exists():
+            raise Failure(f"no jack injection in {path}")
+
+    def __enter__(self):
+        (self.path / "sw_inject_enable").write_text("1")
+        return lambda plugged: (self.path / "jackin_inject").write_text(str(int(plugged)))
+
+    def __exit__(self, *exc):
+        (self.path / "sw_inject_enable").write_text("0")
+
+
+def run(cmd):
+    done = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
+    return done.stdout
+
+
+def card():
+    return card_number(pathlib.Path("/proc/asound/cards").read_text())
+
+
+def jack(num):
+    return jack_value(run(["amixer", "-c", str(num), "cget", "iface=CARD,name=Headphone Jack"]))
+
+
+def snapshot():
+    done = subprocess.run(AS_USER + ["pw-dump"], stdout=subprocess.PIPE, check=True)
+    return parse(json.loads(done.stdout))
+
+
+def show(num):
+    state = snapshot()
+    print(f"jack {'in' if jack(num) else 'out'}  default={state['default']}  sinks={state['cards']}  "
+          f"stream={state['stream']}  saved choice={state['configured']}")
+    for line in pathlib.Path("/sys/kernel/debug/gpio").read_text().splitlines():
+        if "|hp-det" in line or "tvout_en" in line:
+            print("  ", line.strip())
+    return state
+
+
+def wait_right(plugged, stream=False):
+    start = time.monotonic()
+    while True:
+        state = snapshot()
+        took = time.monotonic() - start
+        if right(state, plugged, stream):
+            print(f"  {'headphones' if plugged else 'speaker'} after at most {took:.1f} s")
+            return
+        if took > LIMIT:
+            raise Failure(f"still wrong after {took:.1f} s: {state}")
+
+
+def inject_mode(num):
+    if jack(num):
+        raise Failure("pull the headphones out first")
+    if show(num)["configured"]:
+        raise Failure("a saved default sink overrides the priorities")
+    print("out")
+    wait_right(False)
+    with Injection(pathlib.Path(f"/sys/kernel/debug/sound/card{num}/Headphone_Jack")) as inject:
+        for plugged in (True, False):
+            print("in" if plugged else "out")
+            inject(plugged)
+            wait_right(plugged)
+        for last in (True, False):
+            print("10 fast changes, ending", "in" if last else "out")
+            for i in range(10):
+                inject((i % 2 == 1) == last)
+                time.sleep(0.05)
+            wait_right(last)
+            time.sleep(1)  # and it stays that way
+            wait_right(last)
+    if jack(num):
+        raise Failure("the jack did not return to the real state")
+
+
+def write_tone(path, seconds):
+    frames = array.array("h")
+    for i in range(480):  # ten periods of 1 kHz
+        frames.extend([int(3277 * math.sin(2 * math.pi * i / 48))] * 2)
+    with wave.open(str(path), "wb") as out:
+        out.setparams((2, 2, 48000, 0, "NONE", ""))
+        out.writeframes(frames.tobytes() * (100 * seconds))
+
+
+def plug_mode(num):
+    if jack(num):
+        raise Failure("pull the headphones out first")
+    if show(num)["configured"]:
+        raise Failure("a saved default sink overrides the priorities")
+    with tempfile.TemporaryDirectory(prefix="n9-jack.") as tmp:
+        os.chmod(tmp, 0o755)
+        tone = pathlib.Path(tmp, "tone.wav")
+        write_tone(tone, 60)
+        player = subprocess.Popen(AS_USER + ["pw-play", "--volume", "0.3", str(tone)])
+        try:
+            time.sleep(2)
+            wait_right(False, stream=True)
+            for plugged in (True, False, True):
+                print(">>> PLUG IN now" if plugged else ">>> PULL OUT now", flush=True)
+                deadline = time.monotonic() + 15
+                while jack(num) != plugged:
+                    if time.monotonic() > deadline:
+                        raise Failure("the jack did not change within 15 s")
+                    time.sleep(0.1)
+                wait_right(plugged, stream=True)
+                time.sleep(3)
+                if player.poll() is not None:
+                    raise Failure("playback stopped")
+                wait_right(plugged, stream=True)
+        finally:
+            player.terminate()
+            player.wait()
+
+
+def main():
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    signal.signal(signal.SIGHUP, lambda *_: sys.exit(129))
+    try:
+        num = card()
+        {"state": show, "inject": inject_mode, "plug": plug_mode}[sys.argv[1]](num)
+    except Failure as err:
+        sys.exit(f"FAIL: {err}")
+
+
+if __name__ == "__main__":
+    main()
