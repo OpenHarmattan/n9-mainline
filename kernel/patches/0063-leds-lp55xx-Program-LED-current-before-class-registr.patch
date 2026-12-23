@@ -1,7 +1,7 @@
 From 98aecece7ab2d52e41ced9de99ea1af9989bf994 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 22 Dec 2026 12:48:28 +0100
-Subject: [PATCH 63/66] leds: lp55xx: Program LED current before class
+Subject: [PATCH 63/70] leds: lp55xx: Program LED current before class
  registration
 
 A failed current write leaves the reset current in effect while sysfs
@@ -183,6 +183,3 @@ index 13013a57d5d..fb987865717 100644
  extern void lp55xx_turn_off_channels(struct lp55xx_chip *chip);
  extern void lp55xx_stop_engine(struct lp55xx_chip *chip);
  extern void lp55xx_disable_engine(struct lp55xx_chip *chip);
--- 
-2.98.0
-

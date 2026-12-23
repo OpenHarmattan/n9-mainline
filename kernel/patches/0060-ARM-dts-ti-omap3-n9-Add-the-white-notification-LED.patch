@@ -1,7 +1,7 @@
 From 515c3d148687a4bb343cd14228b99e77131fd641 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 22 Dec 2026 12:20:24 +0100
-Subject: [PATCH 60/62] ARM: dts: ti: omap3-n9: Add the white notification LED
+Subject: [PATCH 60/70] ARM: dts: ti: omap3-n9: Add the white notification LED
 
 The LP5521 is on I2C2 at address 0x32. GPIO 41 enables the chip, with an
 external 32 kHz clock and the R output supplied by the battery. Only
@@ -52,6 +52,3 @@ index 92924cdbc04..45f17ed038a 100644
  	touchscreen@4b {
  		compatible = "atmel,maxtouch";
  		reg = <0x4b>;
--- 
-2.56.1
-

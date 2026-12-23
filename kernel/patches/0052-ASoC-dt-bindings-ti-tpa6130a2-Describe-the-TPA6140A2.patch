@@ -1,7 +1,7 @@
-From 75458207d6112c1c728d7c4cc0c79f9ae941dd71 Mon Sep 17 00:00:00 2001
+From d874693280f80aaff6a87412fe8d1368086976df Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Mon, 21 Dec 2026 18:51:07 +0100
-Subject: [PATCH 52/58] ASoC: dt-bindings: ti,tpa6130a2: Describe the TPA6140A2
+Subject: [PATCH 52/70] ASoC: dt-bindings: ti,tpa6130a2: Describe the TPA6140A2
  supply
 
 The TPA6140A2 uses AVdd while the TPA6130A2 uses Vdd. Require the

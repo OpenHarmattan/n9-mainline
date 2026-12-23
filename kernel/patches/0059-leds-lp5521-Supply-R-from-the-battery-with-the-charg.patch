@@ -1,7 +1,7 @@
 From eaa8b1281b42f4b5995864123f66e0ef5c90d067 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 22 Dec 2026 12:20:24 +0100
-Subject: [PATCH 59/62] leds: lp5521: Supply R from the battery with the charge
+Subject: [PATCH 59/70] leds: lp5521: Supply R from the battery with the charge
  pump off
 
 The R channel can choose the battery or charge pump as its supply. With
@@ -36,6 +36,3 @@ index 4937fc96801..f758b391593 100644
  	ret = lp55xx_write(chip, LP5521_REG_CONFIG, val);
  	if (ret)
  		return ret;
--- 
-2.56.1
-

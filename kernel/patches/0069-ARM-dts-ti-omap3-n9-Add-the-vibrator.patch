@@ -1,0 +1,56 @@
+From 6178c0a7ecd45a28ef46ec6fe3348c0efaf384a1 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 23 Dec 2026 11:56:43 +0100
+Subject: [PATCH 69/70] ARM: dts: ti: omap3-n9: Add the vibrator
+
+It is on the data line of McSPI2, powered by GPIO 182. The clock and chip
+select pads are GPIOs with other users, so only claim the data pad.
+---
+ arch/arm/boot/dts/ti/omap/omap3-n9.dts | 27 ++++++++++++++++++++++++++
+ 1 file changed, 27 insertions(+)
+
+diff --git a/arch/arm/boot/dts/ti/omap/omap3-n9.dts b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+index 0dddd4309a7..2384d2a248d 100644
+--- a/arch/arm/boot/dts/ti/omap/omap3-n9.dts
++++ b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+@@ -148,6 +148,19 @@ OMAP3_CORE1_IOPAD(0x2170, PIN_INPUT | MUX_MODE0) /* mcbsp3_clkx */
+ 			OMAP3_CORE1_IOPAD(0x2172, PIN_INPUT | MUX_MODE0) /* mcbsp3_fsx */
+ 		>;
+ 	};
++
++	/* Only the data line goes to the vibrator, the other pads are GPIOs */
++	mcspi2_pins: mcspi2-pins {
++		pinctrl-single,pins = <
++			OMAP3_CORE1_IOPAD(0x21d8, PIN_OUTPUT_PULLDOWN | MUX_MODE0) /* mcspi2_simo */
++		>;
++	};
++
++	vibra_pins: vibra-pins {
++		pinctrl-single,pins = <
++			OMAP3_CORE1_IOPAD(0x21de, PIN_OUTPUT_PULLDOWN | MUX_MODE4) /* gpio 182 */
++		>;
++	};
+ };
+ 
+ &i2c2 {
+@@ -271,6 +284,20 @@ &mcbsp3 {
+ 	pinctrl-0 = <&mcbsp3_pins>;
+ };
+ 
++&mcspi2 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&mcspi2_pins>;
++
++	vibrator@0 {
++		compatible = "nokia,n9-vibra";
++		reg = <0>;
++		spi-max-frequency = <750000>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&vibra_pins>;
++		power-gpios = <&gpio6 22 GPIO_ACTIVE_HIGH>; /* gpio 182 */
++	};
++};
++
+ &i2c3 {
+ 	ak8975@f {
+ 		compatible = "asahi-kasei,ak8975";
