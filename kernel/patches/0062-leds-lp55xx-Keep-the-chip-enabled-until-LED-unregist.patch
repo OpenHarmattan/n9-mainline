@@ -1,7 +1,7 @@
-From 69f14dabb7535affeeef01095cc18d6dccdd8c7f Mon Sep 17 00:00:00 2001
+From feec04cb02fdec4b7983e913778bd4b96081d1a6 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 22 Dec 2026 12:36:50 +0100
-Subject: [PATCH 62/63] leds: lp55xx: Keep the chip enabled until LED
+Subject: [PATCH 62/66] leds: lp55xx: Keep the chip enabled until LED
  unregister
 
 LED class teardown switches the output off and flushes pending brightness
@@ -15,10 +15,10 @@ Also power down on a failed chip detection.
  1 file changed, 14 insertions(+), 15 deletions(-)
 
 diff --git a/drivers/leds/leds-lp55xx-common.c b/drivers/leds/leds-lp55xx-common.c
-index 86f4d046eb7..eb6bb46c9be 100644
+index af6c61f0532..e1e8231449c 100644
 --- a/drivers/leds/leds-lp55xx-common.c
 +++ b/drivers/leds/leds-lp55xx-common.c
-@@ -985,12 +985,13 @@ bool lp55xx_is_extclk_used(struct lp55xx_chip *chip)
+@@ -1014,12 +1014,13 @@ bool lp55xx_is_extclk_used(struct lp55xx_chip *chip)
  }
  EXPORT_SYMBOL_GPL(lp55xx_is_extclk_used);
  
@@ -34,7 +34,7 @@ index 86f4d046eb7..eb6bb46c9be 100644
  }
  
  static int lp55xx_init_device(struct lp55xx_chip *chip)
-@@ -1036,14 +1037,13 @@ static int lp55xx_init_device(struct lp55xx_chip *chip)
+@@ -1065,14 +1066,13 @@ static int lp55xx_init_device(struct lp55xx_chip *chip)
  	ret = lp55xx_post_init_device(chip);
  	if (ret) {
  		dev_err(dev, "post init device err: %d\n", ret);
@@ -51,7 +51,7 @@ index 86f4d046eb7..eb6bb46c9be 100644
  	return ret;
  }
  
-@@ -1310,26 +1310,26 @@ int lp55xx_probe(struct i2c_client *client)
+@@ -1339,26 +1339,26 @@ int lp55xx_probe(struct i2c_client *client)
  
  	ret = lp55xx_init_device(chip);
  	if (ret)
@@ -86,7 +86,7 @@ index 86f4d046eb7..eb6bb46c9be 100644
  }
  EXPORT_SYMBOL_GPL(lp55xx_probe);
  
-@@ -1338,9 +1338,8 @@ void lp55xx_remove(struct i2c_client *client)
+@@ -1367,9 +1367,8 @@ void lp55xx_remove(struct i2c_client *client)
  	struct lp55xx_led *led = i2c_get_clientdata(client);
  	struct lp55xx_chip *chip = led->chip;
  
@@ -98,5 +98,5 @@ index 86f4d046eb7..eb6bb46c9be 100644
  EXPORT_SYMBOL_GPL(lp55xx_remove);
  
 -- 
-2.56.1
+2.98.0
 
