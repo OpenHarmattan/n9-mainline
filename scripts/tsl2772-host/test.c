@@ -149,20 +149,24 @@ static u16 count(double per_ms, double ms, int full)
 }
 static void sim_run(void)
 {
-	int cycles = 256 - sim.regs[0x01];
+	int cycles = 256 - sim.regs[0x01], prox_cycles = 256 - sim.regs[0x02];
 	double ms = cycles * 2.72;
 	int full = min(cycles * 1024 - 1, 65535);
 	u16 v;
 
 	if (!sim.powered || (sim.regs[0] & 7) != 7 || sim.stuck)
 		return;
-	/* A proximity cycle (about 3 ms) comes before the light one. */
-	if (now_us - sim.started_us >= 3000) {
+	/*
+	 * Datasheet AV02-2867EN: 2.72 ms after power-on, proximity pulses and
+	 * conversion, 2.72 ms more, then light. A step takes up to 2.90 ms.
+	 */
+	if (now_us - sim.started_us >= 2900 + sim.regs[0x0e] * 17 + prox_cycles * 2900) {
 		sim.prx_valid = true;
 		sim.regs[0x18] = sim.prox;
 		sim.regs[0x19] = sim.prox >> 8;
 	}
-	if (now_us - sim.started_us >= 3000 + ms * 1000) {
+	if (now_us - sim.started_us >=
+	    sim.regs[0x0e] * 17 + (2 + prox_cycles + cycles) * 2900) {
 		sim.adc_valid = true;
 		v = count(sim.ch0, ms, full);
 		sim.regs[0x14] = v;
@@ -211,7 +215,7 @@ int i2c_smbus_write_byte_data(struct i2c_client *c, u8 cmd, u8 val)
 	assert(cmd & 0x80);
 	if (ret)
 		return ret;
-	if (reg == 0 && (val & 7) != 7)
+	if (reg == 0 && (val & 7) != 7 && !sim.sticky_valid)
 		sim.adc_valid = sim.prx_valid = false; /* old counts stay readable */
 	if (reg == 0 && (val & 7) == 7 && (sim.regs[0] & 7) != 7) {
 		sim.started_us = now_us;
@@ -399,6 +403,180 @@ static void test_coef(void)
 }
 #endif
 
+static struct tsl2772_chip *chip(void) { return iio_priv(iio); }
+static int within(int got, double want, double tolerance)
+{
+	return got >= want * (1 - tolerance) - 1 && got <= want * (1 + tolerance) + 1;
+}
+static void test_wait(void)
+{
+	s64 t;
+
+	for (int sticky = 0; sticky < 2; sticky++) {
+		sim_reset();
+		sim.sticky_valid = sticky;
+		EQ(probe(), 0);
+		assert(within(lux(), 1757, 0.01));	/* straight after the start */
+		EQ(prox(), 300);
+		EQ(errors_logged, 0);
+
+		/* Other light, then a restart: never the old count */
+		sim.ch0 = 200;
+		sim.ch1 = 60;
+		sim.prox = 77;
+		EQ(iio->info->write_raw(iio, chan(IIO_INTENSITY, 0), 0, 48960,
+					IIO_CHAN_INFO_INT_TIME), 0);
+		assert(within(lux(), 3460, 0.01));
+		EQ(iio->info->write_raw(iio, chan(IIO_INTENSITY, 0), 1000, 0,
+					IIO_CHAN_INFO_CALIBBIAS), 0);
+		sim.prox = 88;
+		EQ(prox(), 88);
+
+		sim.sticky_valid = false;
+		sim.stuck = true;
+		EQ(iio->info->write_raw(iio, chan(IIO_INTENSITY, 0), 1000, 0,
+					IIO_CHAN_INFO_CALIBBIAS), 0);
+		t = now_us;
+		EQ(lux(), -ETIMEDOUT);
+		assert(now_us - t >= 48960 && now_us - t <= 48960 + 70000);
+		EQ(prox(), -ETIMEDOUT);
+		sim.stuck = false;
+		stop();
+	}
+}
+#ifdef TEST_GAIN
+static void next(int ch0, int gain, int want, bool valid)
+{
+	int got = gain;
+	bool ok = tsl2772_next_gain(ch0, 13824, &got);
+
+	if (got == want && ok == valid)
+		return;
+	fprintf(stderr, "next_gain(%d, %d): %d %d, want %d %d\n", ch0, gain, got, ok, want, valid);
+	exit(1);
+}
+static void test_gain(void)
+{
+	next(13824, 3, 1, false);
+	next(13824, 2, 0, false);
+	next(13824, 1, 0, false);
+	next(13824, 0, 0, true);
+	next(9300, 2, 1, true);
+	next(9300, 0, 0, true);
+	next(5000, 2, 2, true);
+	next(99, 1, 2, true);
+	next(24, 0, 2, false);
+	next(24, 1, 3, false);
+	next(24, 2, 3, false);
+	next(24, 3, 3, true);
+	next(0, 3, 3, true);
+}
+/* Light in lux behind the N9's glass, with a third as much infrared. */
+static double light(double lx)
+{
+	sim.ch0 = lx / (2143.409 - 0.3 * 4094.339);
+	sim.ch1 = 0.3 * sim.ch0;
+	return lx;
+}
+static int set_gain(int gain)
+{
+	return iio->info->write_raw(iio, chan(IIO_INTENSITY, 0), gain, 0,
+				    IIO_CHAN_INFO_CALIBSCALE);
+}
+static int event(enum iio_chan_type type, bool on)
+{
+	return iio->info->write_event_config(iio, chan(type, 0), IIO_EV_TYPE_THRESH,
+					     IIO_EV_DIR_EITHER, on);
+}
+static void test_auto(void)
+{
+	static const double levels[] = { 5, 60000, 1, 300, 20000, 0, 50, 3000, 10, 40000, 40000 };
+	s64 t;
+	int starts;
+
+	for (int sticky = 0; sticky < 2; sticky++) {
+		sim_reset();
+		sim.sticky_valid = sticky;
+		n9();
+		light(300);
+		EQ(probe(), 0);
+		EQ(chip()->settings.als_time, 238);
+		EQ(rd(IIO_INTENSITY, 0, IIO_CHAN_INFO_CALIBSCALE), 8);
+		for (unsigned int i = 0; i < ARRAY_SIZE(levels); i++) {
+			double want = light(levels[i]);
+			int got;
+
+			msleep(100);	/* a measurement at the old gain */
+			t = now_us;
+			got = lux();
+			if (!within(got, want, 0.05)) {
+				fprintf(stderr, "auto: %d lux, want %.0f\n", got, want);
+				exit(1);
+			}
+			assert(now_us - t < 500000);
+			assert(within(lux(), want, 0.05));
+		}
+		starts = sim.chip_starts;
+		for (int i = 0; i < 20; i++)
+			assert(within(lux(), 40000, 0.05));
+		EQ(sim.chip_starts, starts);	/* steady light, steady gain */
+		EQ(errors_logged, 0);
+
+		/* A gain set by hand stays */
+		EQ(set_gain(120), 0);
+		EQ(lux(), 65535);
+		EQ(rd(IIO_INTENSITY, 0, IIO_CHAN_INFO_CALIBSCALE), 120);
+		stop();
+	}
+
+	/* No gain change under an armed light event */
+	sim_reset();
+	n9();
+	light(5);
+	start();
+	EQ(event(IIO_INTENSITY, true), 0);
+	starts = sim.chip_starts;
+	light(60000);
+	msleep(100);
+	EQ(lux(), 65535);
+	EQ(rd(IIO_INTENSITY, 0, IIO_CHAN_INFO_CALIBSCALE), 8);
+	EQ(sim.chip_starts, starts);
+	EQ(event(IIO_INTENSITY, false), 0);
+	assert(within(lux(), 60000, 0.05));
+
+	/* A failed restart is an error, not a value */
+	light(1);
+	msleep(100);
+	sim.fail_reg = 0x0f;
+	EQ(lux(), -EREMOTEIO);
+	sim.fail_reg = -1;
+	stop();
+
+	/* A chip that stops measuring */
+	sim_reset();
+	n9();
+	light(0);
+	start();
+	sim.stuck = true;
+	light(60000);
+	EQ(set_gain(8), 0);
+	EQ(lux(), -ETIMEDOUT);
+	stop();
+
+	/* Boards without coefficients keep a fixed gain and 2.72 ms */
+	sim_reset();
+	start();
+	EQ(chip()->settings.als_time, 255);
+	starts = sim.chip_starts;
+	sim.ch0 = 1;
+	msleep(100);
+	lux();
+	EQ(rd(IIO_INTENSITY, 0, IIO_CHAN_INFO_CALIBSCALE), 1);
+	EQ(sim.chip_starts, starts);
+	stop();
+}
+#endif
+
 int main(int argc, char **argv)
 {
 	static const struct { const char *name; void (*fn)(void); } tests[] = {
@@ -409,6 +587,11 @@ int main(int argc, char **argv)
 #endif
 #ifdef TEST_COEF
 		{ "coef", test_coef },
+#endif
+		{ "wait", test_wait },
+#ifdef TEST_GAIN
+		{ "gain", test_gain },
+		{ "auto", test_auto },
 #endif
 	};
 

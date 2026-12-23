@@ -15,7 +15,7 @@ root = Path(__file__).resolve().parents[1]
 host = root / "scripts/tsl2772-host"
 linux = root / "external/linux"
 driver = linux / "drivers/iio/light/tsl2772.c"
-TESTS = ["errors", "dark", "calc", "coef"]
+TESTS = ["errors", "dark", "calc", "coef", "wait", "gain", "auto"]
 
 tests = sys.argv[1:] or TESTS
 with tempfile.TemporaryDirectory() as tmp:

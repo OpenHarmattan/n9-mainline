@@ -38,6 +38,11 @@ extern s64 now_us;
 void usleep_range(unsigned long lo, unsigned long hi);
 void msleep(unsigned int ms);
 void fsleep(unsigned long us);
+typedef s64 ktime_t;
+static inline ktime_t ktime_get(void) { return now_us * 1000; }
+static inline ktime_t ktime_add_us(ktime_t t, u64 us) { return t + us * 1000; }
+static inline s64 ktime_us_delta(ktime_t a, ktime_t b) { return (a - b) / 1000; }
+#define U16_MAX 65535
 
 /* Locks: no recursion, no unlock without a lock. */
 struct mutex { int held; };
@@ -162,6 +167,7 @@ extern struct sim {
 	u8 regs[32];
 	int powered;		/* supply enable count */
 	bool adc_valid, prx_valid;
+	bool sticky_valid;	/* valid bits survive a restart */
 	bool stuck;		/* never finishes a measurement */
 	s64 started_us;
 	int fail_reg;		/* reads and writes of this register fail, -1 none */
