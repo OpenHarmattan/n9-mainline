@@ -1,6 +1,6 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-23 ~21:00 CET (**The modem answers: oFono switches it on, identifies it and switches it off on kernel v46a.** No SIM tried yet. Branch `n9-modem` (project), `n9-v46a` (kernel, 90 patches), not merged. Image `build/zImage-n9-v46a`, modules `build/modules-v46a`, NFS root has v46's modules, which are the same sources. v45a stays the baseline until the modem work is finished. **Next: the unplugged current test, then the SIM, see Next steps.**)
+Last updated: 2026-12-23 ~21:00 CET (**The modem answers: oFono switches it on, identifies it and switches it off on kernel v46a.** No SIM tried yet. Branch `n9-modem` (project), `n9-v46a` (kernel, 90 patches), not merged. Image `build/zImage-n9-v46a`, modules `build/modules-v46a`, NFS root has v46's modules, which are the same sources. v45a stays the baseline until the modem work is finished. Phone powered off, no waiter. **Next session: unplugged current test, then the SIM; exact steps under Next steps, "Where it stopped".**)
 Earlier, 2026-12-23 ~20:00 CET (**Headphone plug detection works on v45a**, the new baseline: image `build/zImage-n9-v45`, modules `build/modules-v45a` = NFS root, hashes in `build/feedback-v45{,a}/`. Kernel branch `n9-v45`, 85 patches. Project branch `n9-jack` is merged into `main` (local, not pushed). Phone powered off, no waiter. **Next: the owner picks the next feature, see Next steps.**)
 Earlier, 2026-12-23 ~17:10 CET (**The light and proximity sensor works on v44**, the new baseline: image `build/zImage-n9-v44`, modules `build/modules-v44` = NFS root, hashes in `build/feedback-v44/`. Kernel branch `n9-v44`, 81 patches. All tasks of the sensor plan are done. Project branch `n9-v43` is merged into `main` (local, not pushed). Phone powered off, no waiter. **Next: the owner picks the next feature, see Next steps.**)
 Earlier, 2026-12-23 (**v43 (mainline v7.4) passed its phone regression and is the new baseline**: image `build/zImage-n9-v43`, modules `build/modules-v43` = NFS root, hashes in `build/feedback-v43/`. **The light sensor's ID is 0x29, revision 0x01**, which mainline accepts. Task 1 of the sensor plan is done; Tasks 2-5 (host only) are next. Branch `n9-v43`, not merged or pushed. Phone powered off, no waiter.)
@@ -128,6 +128,7 @@ hands back. **Bluetooth Stage 2 is done** (summary below); its upstream series w
 
 | Works on hardware | Since |
 |---|---|
+| Modem on, identified and off through oFono, no SIM; off costs no extra current (branch `n9-modem`, not the baseline yet) | v46a, 2026-12-23 (`build/hw/v46a`, `modem-20261223-*`) |
 | Headphone plug detection: sound follows the plug both ways, also mid-song and if plugged in at boot; Bluetooth keeps priority | v45a, 2026-12-23 (`build/hw/v45a`, `jack-20261223-*`) |
 | White notification LED `white:status`: brightness, timer trigger, LP5521 engine breathing, clean stop, module reload | v41, final v41e 2026-12-23 (`build/hw/led-v41e`) |
 | R&D sleep indicators (GPIO 92) off at boot, `debug::sleep` still usable by hand | v41c, 2026-12-22 (`build/hw/led-v41c`) |
@@ -1261,6 +1262,14 @@ fix the vblank wait, and blank + poweroff.
 - **User space.** Debian's oFono 2.16 with its `n900` driver works unchanged. It is disabled at boot, as are `dundee` and `ofono-fcc-unlock`. `scripts/modem-test.sh MODE` (modes in its header) starts it and stops it; host tests `python3 -I scripts/test_modem_test.py`.
 - **Phone, no SIM, passed:** probe (Nokia, V 92_11w51_3), 10 of 10 power cycles at about 7 s each, three driver unbinds and binds. One `SSI error: 0x01` at the first power-up after a boot, and "Watchdog triggered" about 2 s after each switch-off, are normal.
 - **PIN rule changed:** oFono cannot read the attempts left on this modem. The tool asks whether the last PIN entered was correct, tries once, and refuses after a failure until `/var/lib/n9-modem/pin-tried` is removed.
+- **Where it stopped, 2026-12-23 ~21:10 CET.** Plan Tasks 1 and 2 are done, Task 3 except the two items below. Phone powered off, no waiter, no SIM in it. Everything is committed on `n9-modem`; nothing merged or pushed. The kernel tree is on `n9-v46a`.
+- **Next session, in this order:**
+  1. *Left from Task 3, needs the owner about 3 min:* `scripts/modem-unplugged.sh` with the phone off, then plug it in. It boots v46a-rescue, says when to unplug, wants the cable back after 90 s, prints the modem's draw off, on, off, and powers down. Expected from v36: about 36 mA off, 51 on. New script and new `power-log.sh modem` phases, not run yet. The rescue image itself has not been booted on v46a either.
+  2. *Also left:* boot `build/reference/wait-nolo.sh build/zImage-n9-v46a` (Debian) and check in the previous boot's journal (`journalctl -b -1 -u ofono`) that oFono shut the modem down when the phone was powered off with the modem on. The phone went down fine; the modem's part was not verified.
+  3. *Task 4, with the SIM.* Phone off, the owner inserts the SIM, boot v46a. Needed: PIN, the operator's APN, a second phone, battery at 50 % or more. The last PIN entered for that SIM must have been correct; if unsure, unlock it in another phone first. The owner runs these in their own terminal, as they ask for the PIN and numbers: `scripts/modem-test.sh sim`, then `network`, `sms`, `sms-late`, `data`, `call`. With `--keep` the modem stays on between modes and the PIN is asked only once; finish with `scripts/modem-test.sh off`. `idle-net` measures the draw while registered, but only over USB, so its figure is not reliable.
+  4. *Task 5:* quick audio, Wi-Fi and Bluetooth checks with the modem registered. oFono registers a hands-free profile with BlueZ ("UUID already registered" in its log), so watch the Bluetooth speaker. Then update this file; fast-forward `main` only after the owner's OK.
+- **Not tested on a phone:** everything in the SIM modes of the tool. They pass only against a fake oFono, so expect to fix details. Area has 2G, no 3G; the tool sets 2G only.
+- **Decisions made along the way:** modem drivers built in instead of modules (a late module would cut a modem that is already booting); the PIN rule above; the modem driver owns `cmt_en`.
 - **Back to v45a:** `mv build/modules build/modules-v46-old; cp -a build/modules-v45a build/modules; scripts/build-rootfs.sh modules`, then boot `build/zImage-n9-v45`. oFono can stay installed.
 
 **Headphone plug detection done (2026-12-23).** [Design](superpowers/specs/2026-12-23-n9-headphone-detection-design.md), [plan](superpowers/plans/2026-12-23-n9-headphone-detection.md).
@@ -2298,7 +2307,7 @@ Times below for 2026-12-22 and 23 come from the log files.
      setup), so the SCO path is the chip's default. The CC256x guide gives HCI as the default; on
      the WL1273 that's unchecked. Next check: an SCO link with btmon, to see whether SCO data
      shows up on HCI;
-   - modem (nokia-modem/HSI + oFono);
+   - modem (nokia-modem/HSI + oFono): in progress, answers on v46a, SIM next;
    - ~~LP5521 LED~~ (done, v41e); SPI vibration (done, v42a);
    - ~~APDS-990x light/proximity~~ (done, v44, mainline `tsl2772`);
    - suspend/off mode (port the reference port's HS-3630 fixes);
