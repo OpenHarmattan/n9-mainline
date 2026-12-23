@@ -1,6 +1,6 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-23 (**Vibration Task 3 done on the host, waveform known.** The stock daemon runs under emulation: 153.2 Hz sine as 1-bit pulse density. [Research notes](research/2026-12-22-n9-vibra.md). Task 4 done: core and 20 KUnit tests on kernel branch `n9-v42`, from v41e without its LOCAL patch. Task 5 done: **v42 is built and its modules are installed in the NFS root, not booted yet.** Next: Task 6 on the phone with the owner. Phone not touched, powered off, no waiter.)
+Last updated: 2026-12-23 (**v42 with vibration support is built and installed in the NFS root, never booted.** LED finished on v41e, the last kernel that ran on the phone. Vibration Tasks 3–5 done on the host: waveform known, driver written, 20 KUnit tests pass. **Next: Task 6, first the test script (host only), then the phone with the owner. Start at "Resume here" under Next steps.** Project branch `n9-feedback`, kernel branch `n9-v42`, neither merged. Phone powered off, no waiter. Close any VirtualBox VM with a Nokia USB filter before a NOLO boot.)
 Earlier, 2026-12-23 (**v41e passed its phone retest and is the retained baseline.** Kernel `n9-v41e`, LOCAL 0066, use it for v42. The slow flash is accepted, cause unknown, do not chase it. Vibration Task 3 continues as below. Phone powered off, no waiter. Before any NOLO boot check that no VirtualBox VM has a Nokia USB filter, see "NOLO transfer failures".)
 Earlier, 2026-12-22 (**Vibration Task 3 in progress.** [Transport evidence and capture format](research/2026-12-22-n9-vibra.md). Remain on v41c until waveform and timing are established. Stock Harmattan confirmed the vibrator device but refused debugger attachment. No captured waveform. No v42 build or test boot. Owner confirmed the phone is powered off.)
 Earlier, 2026-12-22 (**v41c is the retained baseline.** The fast heartbeat is off at boot, the charging light is preserved by owner request, and the separate slow flash remains unresolved. v41d was a diagnostic only. Phone powered off, no waiter. For v42 use kernel `n9-v41c`, LOCAL 0066. See Next steps.)
@@ -101,13 +101,20 @@ Nokia N9 (RM-696, TI OMAP3630 HS, 1 GB RAM, stock MeeGo Harmattan PR1.3 on 2.6.3
 | 2026-12-21 | **Audio gains fixed in UCM/DT**: SPK_FINE=63 (0 dB), MIC_GAIN=6 (-4 dB), HP_VOL=21 (TPA6140A2 cap, -6 dB); no hardware volume elements, PipeWire adjusts volume in software. Headphones use a small N9 machine driver, not simple-audio-card, because DAC33 needs the 32 kHz sleep clock (clock ID 1) and its driver has no Kconfig prompt. UCM profiles `n9-twl5031` and `n9-dac33`; WirePlumber priority Speaker 900, Headphones 800. | Claude, approved by owner on hardware |
 | 2026-12-21 | **Default-sink workaround**: Debian trixie's WirePlumber 0.5.8 `wpctl set-default` is broken on armhf (`Node '<id>' not found`, upstream #773, fixed in 0.5.9). Use `pw-metadata -n default 0 default.configured.audio.sink '{"name":"<node.name>"}'` to switch defaults until a newer package is acceptable. The choice is saved and overrides the priorities; clear it with `pw-metadata -n default -d 0 default.configured.audio.sink`. | Claude, found on hardware |
 | 2026-12-21 | **Headphone amplifier fixed in the driver before Task 7** (0051), so the idle-current and regression checks run on the final kernel. No `Fixes:` tag: the shallow kernel clone does not show the commit that introduced it. | Claude, approved by user |
+| 2026-12-22 | **LED and vibration**: LP5521 through the LED class at 5 mA or less, vibration as standard `FF_RUMBLE` from our own driver (no Harmattan ABI, no Nokia buffers). No notification daemon in this work. | user |
+| 2026-12-22 | **Keep the steady white charging light** (bq24153 STAT). | user |
+| 2026-12-23 | **Slow front flash (~2 s) accepted, cause unknown.** Do not chase it. | user |
+| 2026-12-23 | **Vibration limits**: generated 153.2 Hz sine at 76 %, no overdrive or braking, at most 1 s on, then a rest at least as long. One strength for every request at first. First live test is one short pulse with the owner present. No thermal rating is known; this stays inside what the stock effects do. | Claude, approved by user |
 | 2026-12-16 | MUSB gadget-only (`USB_MUSB_GADGET`) for now, like the reference. Dual-role was never tested with a bare `-b` boot, so it is not known to be broken; revisit when USB host mode matters. | Claude |
 
 The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Phase 1a (the mainline kernel and rescue initramfs) passed its hardware exit checks on 2026-12-16. MyDocs (eMMC p1) was omitted from the backup at the owner's direction.
 
 ## Current state
 
-**At a glance (2026-12-21).** **Audio is done on kernel v40** (`build/zImage-n9-v40{,-rescue}`, branch
+**At a glance (2026-12-23).** Last kernel run on the phone: **v41e** (white notification LED, all checks
+passed). Built and waiting: **v42** = v41e + the vibrator (`build/zImage-n9-v42{,-rescue}`, mainline v7.4-rc7 +
+70 patches, kernel branch `n9-v42`, modules already in the NFS root). `main` is still at v40; `n9-feedback` holds the LED and
+vibration work and is merged by the owner's decision after Task 6. **Audio is done on kernel v40** (`build/zImage-n9-v40{,-rescue}`, branch
 `n9-audio`, merged into `main`; kernel branch `n9-v40`; mainline v7.4-rc7 + 58 patches): speaker, microphones and
 wired headphones (chosen by hand) work through ALSA and PipeWire/UCM, a Bluetooth speaker takes over and
 hands back, and touch, Wi-Fi, battery and idle current show no regression. **Bluetooth Stage 2 is done** (summary below); its upstream series waits in
@@ -117,6 +124,8 @@ hands back, and touch, Wi-Fi, battery and idle current show no regression. **Blu
 
 | Works on hardware | Since |
 |---|---|
+| White notification LED `white:status`: brightness, timer trigger, LP5521 engine breathing, clean stop, module reload | v41, final v41e 2026-12-23 (`build/hw/led-v41e`) |
+| R&D sleep indicators (GPIO 92) off at boot, `debug::sleep` still usable by hand | v41c, 2026-12-22 (`build/hw/led-v41c`) |
 | Audio regressions: touch, Wi-Fi (24/25 Mbit/s), battery charging, idle current unchanged by the audio modules | v40, 2026-12-21 |
 | PipeWire hands playback to a Bluetooth speaker when it connects and back when it goes | v40, 2026-12-21 (`build/hw/audio-v40-handoff`) |
 | Raw ALSA wired headphone playback through capped gain 21; HP_VOL=21 approved at full scale, left/right correct, no loud pop | v38, 2026-12-21 (`build/hw/audio-20261221-201824`) |
@@ -143,7 +152,7 @@ hands back, and touch, Wi-Fi, battery and idle current show no regression. **Blu
 | Touchscreen (maXTouch, factory NVM settings): taps within ~23 px, swipes, quiet idle IRQ | v29 (`build/hw/touch-20261219-121020`) |
 | Keys: volume up/down (autorepeat, both together), power (powers Debian off) | v32 (`build/hw/keys-20261219-225541`) |
 
-Not yet: A2DP to headphones (MOMENTUM 4 refused pairing), a Bluetooth mouse, SCO voice audio (later phase); headphone
+Not yet: vibration (v42 built, not booted), A2DP to headphones (MOMENTUM 4 refused pairing), a Bluetooth mouse, SCO voice audio (later phase); headphone
 plug detection (wanted, later); the chip wedge's own trigger (unknown; recovered automatically since v22), the
 OBEX-push crash (open, see above), touchscreen edge accuracy (Nokia's settings, later),
 modem, sensors, suspend. Accelerometer: broken on this unit (deferred).
@@ -945,8 +954,8 @@ The local draft `scripts/backup-phone.sh` was not used for the verified backup. 
 
 | Step | Status |
 |---|---|
-| Kernel tree | **Done.** `external/linux` = mainline **v7.4-rc7** (`kernel/BASE`; rebase onto v7.4 when it ships) + `kernel/patches/` on branch `n9`. `scripts/kernel-prepare.sh` recreates it from scratch. After changing the tree, re-export: `rm kernel/patches/*.patch; git -C external/linux format-patch --no-signature -o ../../kernel/patches $(cat kernel/BASE)`. Keep the LOCAL patch last (OneNAND, 0023 as of v17; the DSI debug switch was dropped for v12). |
-| DT patches | **Done.** 0001 disables the TWL BCI `&charger` (N950/N9 dtsi: both are TWL5031). 0002 marks OneNAND `bootloader` + `config` read-only. 0003 adds ramoops @0x8f000000 to the N9 dts. 0004 adds the secure ROM RNG (`nokia,n900-rom-rng`, same node as the N900) to the N9 dts; without it the kernel has no entropy source and dropbear blocks in `getrandom()`. **LOCAL** (not upstream, last in the stack: 0023 as of v17): the whole-chip `omap2-onenand` partition read-only too, since it spans NOLO and CAL. `dtbs_check W=1`: no new warnings vs v7.4-rc7 (0004 rechecked on the N9). checkpatch: clean except for the missing `Signed-off-by` (the user must add it before sending; an AI may not) and the casing of the AI-attribution trailer. |
+| Kernel tree | **Done.** `external/linux` = mainline **v7.4-rc7** (`kernel/BASE`; rebase onto v7.4 when it ships) + `kernel/patches/` on branch `n9` (now `n9-v42`; each version has its own branch). `scripts/kernel-prepare.sh` recreates it from scratch. After changing the tree, re-export: `rm kernel/patches/*.patch; git -C external/linux format-patch --no-signature -o ../../kernel/patches $(cat kernel/BASE)`. Keep the LOCAL patch last (OneNAND, 0070 as of v42; the DSI debug switch was dropped for v12). |
+| DT patches | **Done.** 0001 disables the TWL BCI `&charger` (N950/N9 dtsi: both are TWL5031). 0002 marks OneNAND `bootloader` + `config` read-only. 0003 adds ramoops @0x8f000000 to the N9 dts. 0004 adds the secure ROM RNG (`nokia,n900-rom-rng`, same node as the N900) to the N9 dts; without it the kernel has no entropy source and dropbear blocks in `getrandom()`. **LOCAL** (not upstream, last in the stack: 0070 as of v42): the whole-chip `omap2-onenand` partition read-only too, since it spans NOLO and CAL. `dtbs_check W=1`: no new warnings vs v7.4-rc7 (0004 rechecked on the N9). checkpatch: clean except for the missing `Signed-off-by` (the user must add it before sending; an AI may not) and the casing of the AI-attribution trailer. |
 | Config | **Done.** `kernel/n9.config` on `omap2plus_defconfig`. `ARCH_OMAP2PLUS_TYPICAL` off (it selects HIGHMEM), its other selects set by hand. Forced built-in cmdline `console=tty0 loglevel=7 printk.devkmsg=on panic=10`; `MTD_CMDLINE_PARTS` off; MUSB gadget-only; `HW_RANDOM` + `HW_RANDOM_OMAP3_ROM` built in. `scripts/check-config.sh` fails the build if any fragment line is lost. Still a broad multi-platform build (ARMv6, OMAP4/5, AM33xx, PCI, SATA come from omap2plus_defconfig); trimming is optional. |
 | Initramfs | **Verified on 7.4.** `initramfs/` + `scripts/build-initramfs.sh`: static busybox, Debian's dropbear + libs, ~4.3 MB. rcS: watchdog feeders on `/dev/watchdog0` (OMAP) and `watchdog1` (TWL), then `mdev -d` + `etc/mdev.conf` run `/sbin/n9-setro` for every `mmcblk*` device as it appears, heartbeat LED, ECM gadget (`1d6b:0104`, host MAC `02:4e:39:00:00:02`) at `192.168.2.15/24`, key-only dropbear, telnet fallback (`telnetd`, no password) on the USB IP. Host key persists in `build/keys/`. |
 | Image | **Built and booted.** `scripts/dev.sh scripts/build-kernel.sh` → `build/zImage-n9` (zImage + omap3-n9.dtb, ~7.9 MB). `build/zImage-n9-v2` is the image that passed the checks. `build/zImage-n9-v3` = v2 + the mdev hook in rcS: **built, not yet booted** (the hook itself was tested live on v2). |
@@ -1240,7 +1249,20 @@ fix the vblank wait, and blank + poweroff.
 
 ### Next steps
 
-**Active work — notification LED and vibration (2026-12-22).** [Approved design](superpowers/specs/2026-12-22-n9-feedback-design.md) and [implementation plan](superpowers/plans/2026-12-22-n9-feedback.md). Project branch `n9-feedback`.
+**Resume here: vibration Task 6 (2026-12-23).** [Research notes](research/2026-12-22-n9-vibra.md), [plan](superpowers/plans/2026-12-22-n9-feedback.md). Tasks 1–5 are done.
+
+1. **Host, not started:** `scripts/vibra-test.sh probe|pulse|stop|close [--keep]`, `scripts/vibra_test.py` (python-evdev, runs on the phone) and `scripts/test_vibra_test.py`, tests first. Add `python3-evdev` to the package list in `scripts/build-rootfs.sh` and run its `packages` step: evdev is not in the NFS root yet. Find the device by name, "Nokia N9 vibrator".
+2. **Before booting:** backup manifest check, no VirtualBox VM with a Nokia USB filter, then RAM-boot `build/zImage-n9-v42`. 0xFFFF exits 0 after a failed transfer, so look for "failed" in its output.
+3. **Amplifier off:** module loaded by itself, GPIO 182 low, pads 0x21d8 = 0x0008 and 0x21de = 0x000c, 0x21da and 0x21dc still 0x0114 (accelerometer interrupts), dmesg clean, eMMC read-only.
+4. **Timing:** measure transfer length and gaps with the `spi` trace events (event tracing is in the kernel). Expect 612 bytes in about 6.528 ms. **Open problem:** the driver always powers the amplifier when it plays, so this needs a way to send with GPIO 182 low. Decide that while writing step 1. Do not use the trace option "stacktrace" (it oopsed before).
+5. **Live, owner holding the phone:** one short pulse, then check that GPIO 182 is low. Only if that is fine: stop, close, interrupted client and repeat after the rest time. Stop on unexpected sound, sustained drive or errors.
+6. **Regression:** LED patterns, then `scripts/audio-test.sh speaker` with the owner. Record results here, power off, confirm no waiter. Merging is the owner's decision.
+
+Behaviour to expect: a request during the rest is dropped, not queued. After a cut, refused or failed pulse the effect has to end before the next one counts. **Back to v41e:** `mv build/modules build/modules-v42-old; cp -a build/modules-v41e build/modules; scripts/build-rootfs.sh modules`, then boot `build/zImage-n9-v41e`.
+
+After vibration, not decided: APDS-990x light/proximity driver (self-contained, suggested), modem, suspend/off mode, headphone plug detection, upstream submissions (deferred until the whole N9 works).
+
+**History — notification LED and vibration (from 2026-12-22).** [Approved design](superpowers/specs/2026-12-22-n9-feedback-design.md) and [implementation plan](superpowers/plans/2026-12-22-n9-feedback.md). Project branch `n9-feedback`.
 - **LED Tasks 1–2.** v41 patch stack 0058–0061 (clock binding, charge-pump off routes R to battery, N9 DT, selected-engine direct-mode fix), LOCAL last. White LED `white:status`, I2C2 (`1-0032` in Linux), GPIO 41, clock 32768 Hz, current and maximum 50 (5 mA). DT and schema checks pass with identical v40/v41 board diagnostics, checkpatch clean except deferred sign-off, full patch replay tree matches. Both images and module set built and installed; backup checks passed. `build/feedback-v41/` has validation logs, hashes and source commit.
 - **Hardware v41:** owner confirmed steady full brightness followed by baseline, timer blink and breathing. Register CONFIG 0x64 matches reference; current 0x32, clock self-test OK. Direct PWM 0xff then 0, timer alternates 0x00/0x80, breathing mode 0x2f, mode 0x3f and PWM 0x80 after stop. Finite breathing END sets ENABLE 0xca (R_EXEC hold). Repeated after reload; interrupt left brightness 0, trigger none, engine disabled. Slow blink about every 2 s persists through 25 s with LP5521 module unloaded. The existing GPIO 92 debug heartbeat also produces a visible fast blink; temporarily disabled during observations, restored afterward. The slow baseline blink is independent of LP5521. See reference NOTES.md under “Lights” and the earlier idle investigation. Logs `build/hw/led-20261222-122753/`.
 - **Teardown:** v41 logged a final LED brightness write error (-121) on each unload because the chip was disabled before the LED class devres release. Patch 0062 moves disable into a managed cleanup before LED registration (released after LEDs), also covers chip detection failure. LOCAL is 0063. v41a is a module-only change, so the Debian/rescue v41a images are byte-identical to v41 and have matching newly rebuilt modules. `build/feedback-v41a/` logs and hashes; old modules saved as `build/modules-v40` and `build/modules-v41`. Fake-sysfs tests, register mock for both stop paths, ShellCheck all pass. v41a final hardware retest passed: unload during active timer blink, reload, idle unload, reload, both clock self-tests OK, no new LP5521 or I2C errors. Interrupted blink again returned trigger none, mode disabled, brightness and PWM 0, CONFIG 0x64 and OP_MODE 0x3f. Logs `build/hw/led-v41a-20261222-124307/`. Source `e145dd387d0`; final modules in `build/modules`, saved as `build/modules-v41a`, installed in `/srv/n9-rootfs`. Phone powered off, no waiter. Keep v41a for rollback. The v41b review below supersedes the earlier v42 base choice.
@@ -1255,12 +1277,10 @@ fix the vblank wait, and blank + poweroff.
 - **v41e hardware pass, 2026-12-23.** Debian #50, eMMC read-only, both loaded LED module source versions matched the build. An I²C trace of stopping a running pattern shows ENABLE 0xca, OP_MODE 0x0f, then 0x3f, through both `engine1_mode` and `run_engine`. Load while running ends in 0x1f instead. Stop with no engine selected, 20 rapid start/stop cycles, active and idle module reload and interrupted blink passed. CONFIG 0x64, current 0x32, no new LED or I²C errors. The owner watched the full sequence once and thought it looked good. Slow flash still present. Load mode failure is covered by the host test only. `st_accel` failed to probe on this boot with -121 reading WhoAmI, unlike the known 0x3b mismatch, not investigated. Logs `build/hw/led-v41e/`.
 - **NOLO transfer failures, 2026-12-23.** Three v41e loads stopped at 0–5 % with "Sending image failed". A Windows VM in VirtualBox had a USB filter for vendor 0421 and captured the phone in every mode, resetting it about 0.4 s after NOLO appeared. VBox.log times match. With the VM off and the filter removed the first try worked. 0xFFFF exits 0 after a failed transfer, so `scripts/boot.sh` still prints "Booted". Check the log for "failed". The VM also held the phone in Harmattan storage mode (0518) several times, no writes known.
 - **Slow flash, closed 2026-12-23: accepted by the owner, cause unknown.** On v41e rescue the owner saw it with no modules loaded, and it stayed unchanged through a staged load of Debian's drivers (LP5521, TWL, sensors and touch, audio, mailbox and SSI, cpufreq and crypto, Wi-Fi, Bluetooth) with STAT off, both LED class controls at zero and GPIO 92 low. So neither Debian nor these modules are needed. The earlier "no blinking on rescue" report was misleading, perhaps because the steady charging light hid it. A trace of I²C, GPIO, regulator, clock and cpufreq events shows nothing with a 2 s period, which points to hardware running on its own, not proven. Not tried: unplugging USB in rescue, and comparing with stock. In this run `st_accel` (-121) and `ak8975` (-110) also failed to probe, not investigated. Logs, trace and script in `build/hw/blink-rescue/`.
-- **Task 3, host research.** Nokia’s earlier board source, the reference driver and saved pad dumps agree on McSPI2 SIMO and GPIO 182. CLK is the stock FM reset on this revision. Preserve both accelerometer interrupts. The parser in `scripts/vibra_trace.py` passes synthetic tests. It reports nominal transfer duration and event intervals separately. No verified waveform, idle level, transfer gaps, pulse limit or rest interval yet. See [research notes](research/2026-12-22-n9-vibra.md).
-- **Stock check, Task 3 paused.** At 192.168.1.190 the owner confirmed spi2.0 and event6 via the stock check. The temporary observer reported “attach refused”. Both event files in `build/hw/vibra-stock/` are empty. No cause established. Do not retry the attach. Seek documented waveform evidence or an independently authorized measurement before Task 4.
-- **Task 3 done, 2026-12-23, supersedes the two items above.** `scripts/vibra-host/` runs the owner's stock immvibed on the host with a recording shim. 32 fixed 612-byte buffers, one 153.2 Hz sine cycle each, silence 0xaa, little-endian 32-bit words MSB first, sustained full strength 0.764 amplitude. Proposed envelope: generated sine, at most 0.76 amplitude and 1.0 s on, rest at least as long. Open: real transfer gaps and SIMO idle level (measure on v42 with the amplifier off), rated rest time.
-- **Task 4 done, 2026-12-23** (kernel `aca69dffc2c`, branch `n9-v42`, started at n9-v41e~1, so LOCAL must be put back on top before export). `drivers/input/misc/nokia-n9-vibra.h` has the waveform and drive limits: 76 %, at most 1 s, rest as long as the drive, one strength for every nonzero request, stop cuts power in atomic context. Run `scripts/dev.sh scripts/kunit-n9.sh` (20 tests, UML), then `scripts/dev.sh scripts/kunit-n9-mutations.sh` (18 broken cores, all must fail). Not built for ARM yet. Note that `fixp_sin32_rad()` is only accurate if twopi is a multiple of 360.
-- **Task 5 done, v42 built 2026-12-23** (kernel `36f84b70ba1`, branch `n9-v42`). Patches 0066 core and tests, 0067 binding, 0068 driver, 0069 N9 DT, LOCAL now 0070. `nokia-n9-vibra` (module, autoloads) makes the input device "Nokia N9 vibrator" with FF_RUMBLE. Probe keeps GPIO 182 low. Pads 0x21d8 = 0x0008 and 0x21de = 0x000c, as on stock; clock and chip select stay GPIOs. Full replay matches, W=1 clean, the schema rejects a missing GPIO and more than 750 kHz, board diagnostics unchanged, KUnit 20/20 and 18/18 mutations again. The new module is the only module file that differs from v41e. Images `build/zImage-n9-v42` and `-v42-rescue`, modules `build/modules-v42` (= NFS root), logs and hashes `build/feedback-v42/`. **Back to v41e:** `mv build/modules build/modules-v42-old; cp -a build/modules-v41e build/modules; scripts/build-rootfs.sh modules`, then boot `build/zImage-n9-v41e`.
-- Task 6 is next. Start with the amplifier off: check GPIO 182, pads and dmesg, then measure transfer length and gaps with the spi trace events. Owner chose standard FF_RUMBLE for Debian. The reference driver takes custom samples over McSPI2, GPIO 182 powers the amplifier. Establish waveform and timing from local evidence or a stock session before driving it. No guessed waveform or proprietary buffers. Without verified rest timing limit testing to one isolated pulse per probe and defer general use.
+- **Task 3, first round (2026-12-22).** Nokia's earlier board source, the reference driver and saved pad dumps agree on McSPI2 SIMO and GPIO 182. CLK is the stock FM reset on this revision, and both accelerometer interrupts share the port, so only the data pad may be claimed. On stock (192.168.1.190) spi2.0 and event6 were confirmed, but attaching to immvibed was refused, cause unknown; both event files in `build/hw/vibra-stock/` are empty. Do not retry the attach, it is no longer needed. `scripts/vibra_trace.py` was written for such a capture and is unused.
+- **Task 3 done, 2026-12-23.** `scripts/vibra-host/` runs the owner's stock immvibed on the host with a recording shim. 32 fixed 612-byte buffers, one 153.2 Hz sine cycle each, silence 0xaa, little-endian 32-bit words MSB first, sustained full strength 0.764 amplitude. Proposed envelope: generated sine, at most 0.76 amplitude and 1.0 s on, rest at least as long. Table identical in 66 sessions. Setup: `scripts/vibra-host/setup.sh`, then `run.sh`; output in `build/feedback-v42/host-emu*` (Nokia files, never commit). Open: real transfer gaps, SIMO idle level, rated rest time.
+- **Task 4 done, 2026-12-23** (kernel `aca69dffc2c`, branch `n9-v42`, started at n9-v41e~1). `drivers/input/misc/nokia-n9-vibra.h` has the waveform and drive limits: 76 %, at most 1 s, rest as long as the drive, one strength for every nonzero request, stop cuts power in atomic context. Run `scripts/dev.sh scripts/kunit-n9.sh` (20 tests, UML), then `scripts/dev.sh scripts/kunit-n9-mutations.sh` (18 broken cores, all must fail). UML in the container needs `TMPDIR=/tmp` (its /dev/shm is noexec; the script sets it). Note that `fixp_sin32_rad()` is only accurate if twopi is a multiple of 360.
+- **Task 5 done, v42 built 2026-12-23** (kernel `36f84b70ba1`, branch `n9-v42`). Patches 0066 core and tests, 0067 binding, 0068 driver, 0069 N9 DT, LOCAL now 0070. `nokia-n9-vibra` (module, autoloads) makes the input device "Nokia N9 vibrator" with FF_RUMBLE. Probe keeps GPIO 182 low. Pads 0x21d8 = 0x0008 and 0x21de = 0x000c, as on stock; clock and chip select stay GPIOs. Full replay matches, W=1 clean, the schema rejects a missing GPIO and more than 750 kHz, board diagnostics unchanged, KUnit 20/20 and 18/18 mutations again. The new module is the only module file that differs from v41e. Images `build/zImage-n9-v42` and `-v42-rescue`, modules `build/modules-v42` (= NFS root), logs and hashes `build/feedback-v42/`. The SPI controller driver never reports the rate it used, so probe only insists on 750 kHz being requested.
 - Audio is complete. Idle investigation and upstream submissions remain deferred.
 
 
@@ -2029,10 +2049,18 @@ fix the vblank wait, and blank + poweroff.
 
 ### Host
 
-Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
+Arch Linux, kernel 7.3.9, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 ### Phone
 
+Times below for 2026-12-22 and 23 come from the log files.
+
+- 2026-12-23, after 11:08: no phone session. v42 built on the host. **State: powered off, no waiter.**
+- 2026-12-23 ~10:56–11:08: v41e rescue, slow flash with no modules and through a staged driver load (`build/hw/blink-rescue/`).
+- 2026-12-23 ~10:22–10:48: v41e Debian (#50), LED retest passed (`build/hw/led-v41e/`), after three transfers broken by the VirtualBox USB filter.
+- 2026-12-22 ~18:11: stock Harmattan, vibrator check and refused attach (`build/hw/vibra-stock/`). The owner confirmed the shutdown.
+- 2026-12-22 ~16:59–17:48: v41c Debian (#48) and rescue, then the v41d diagnostic (#49), blink tests (`build/hw/led-v41{c,d}/`). Powered off.
+- 2026-12-22 ~12:27–13:03: v41, v41a and v41b LED sessions (`build/hw/led-20261222-*`, `led-v41a-*`, `led-v41b-*`). Powered off.
 - 2026-12-21 ~21:53–22:05 (host time): v40 Debian RAM-booted over NOLO; touch, Wi-Fi and Bluetooth speaker
   handoff passed. `/run/n9-wifi.conf` removed, powered off with `systemctl poweroff`; the waiter was stopped first.
 - 2026-12-21 ~21:36–21:50 (host time): v40 Debian RAM-booted, quiet tones on both outputs; four reboots, all caught by NOLO (forced reboot, sysrq `b` and `reboot` into v40-rescue, then `reboot` back into v40 Debian). Amplifier test, rescue loader and idle current passed. Touch and Wi-Fi were prepared but not started. Powered off with `systemctl poweroff`; no waiter.
@@ -2220,7 +2248,7 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
    - ~~magnetometer~~ (done, v33, Next steps 0b); cpufreq (done, v34), cpuidle (C3 since v34, CORE/PER retention since v35; OFF mode open, Next steps 0);
    - start sending patches upstream.
 2. **Phase 3:**
-   - audio (twl4030 codec, tlv320dac33, tpa6130a2; sound card in DT);
+   - ~~audio (twl4030 codec, tlv320dac33, tpa6130a2; sound card in DT)~~ (done, v40; plug detection later);
    - Bluetooth SCO voice: **yes, it can go over HCI**. TI's vendor command
      `HCI_VS_Write_SCO_Configuration` (0xFE10) picks the SCO/eSCO path for later links: connection
      type 0 = codec (PCM pins), 1 = host (HCI). Its other fields set the TX packet length and the
@@ -2232,7 +2260,7 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
      the WL1273 that's unchecked. Next check: an SCO link with btmon, to see whether SCO data
      shows up on HCI;
    - modem (nokia-modem/HSI + oFono);
-   - LP5521 LED and SPI vibration (active, see Next steps);
+   - ~~LP5521 LED~~ (done, v41e); SPI vibration (v42 built, Task 6 open, see Next steps);
    - APDS-990x as a new IIO driver (the old one was removed from mainline on 2026-04-27);
    - suspend/off mode (port the reference port's HS-3630 fixes);
    - pick a UI.
@@ -2268,7 +2296,10 @@ Arch Linux, kernel 7.3.8, 32 cores, 62 GB RAM, ~350 GB free on /home.
   Nokia's old wl1271 driver. The CAL NVS itself is valid (912 bytes, CRCs pass; Next steps 1a);
   open: the chip's PG version (fuse MAC) and the idle current.
 - flash-kernel's exact db fields for writing an MTD kernel partition with the DTB appended.
-- The vibra part number, and the FM chip's driver status in mainline.
+- The vibra and its amplifier: part numbers, a rated drive and rest time, real SPI rate and gaps, and the data line's level between transfers (v42, Task 6).
+- The FM chip's driver status in mainline.
+- `st_accel` failed with -121 on two v41e boots and `ak8975` with -110 on one of them (rescue, staged load); both not investigated.
+- How SPI vibration behaves next to audio and Bluetooth (SDMA channels, CPU load): the reference port ran out of SDMA channels with all four McSPI enabled, as they are here.
 - Whether NOLO R&D mode has side effects on the N9.
 - ~~The L2 cache state after an unsigned RAM boot~~: on under 7.4 (latency measurement, 2026-12-16).
 - Why `0xFFFF -b "<cmdline>"` breaks booting on NOLO 2.3.6, and why a reboot from 7.4 skips NOLO's USB stage.
