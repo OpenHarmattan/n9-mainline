@@ -55,7 +55,7 @@
 calc(1000, 300) == 2336      # Nokia's formula, row 1
 calc(0, 0) == 0
 calc(100, 200) == 0          # both rows negative
-calc(13823, 0) == 65535      # scale 48960 x 1: row 1 overflows, row 2 does not
+calc(5000, 0) == 65535       # scale 48960 x 1: row 1 overflows, row 2 does not
 ```
 
   Also: with the mainline apds9900 table, 1000 random inputs that don't overflow 32 bits match the old formula exactly.

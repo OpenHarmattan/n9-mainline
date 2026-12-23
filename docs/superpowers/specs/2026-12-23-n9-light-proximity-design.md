@@ -22,7 +22,7 @@ From Nokia's driver and N9 data in `external/linux_mainline_rm696/drivers/misc/a
 - IDs Nokia accepted: 0x00, 0x04 ("QPDS-T900"), 0x29. `tsl2772` accepts 0x2x for these chips. This phone's ID is unknown.
 - N9 glass: GA 41.2194, DF 52, CF1 1, IRF1 1.9102, CF2 0.2140, IRF2 0.3846. The mainline table is for
   GA 1 and other ratios (IRF1 2.23, CF2 0.70, IRF2 1.42), so the glass changes the colour balance as well.
-- As `tsl2772` table rows (GA x DF x coefficient x 1000): {2143409, 4094340} and {458689, 824355}. The products
+- As `tsl2772` table rows (GA x DF x coefficient x 1000): {2143409, 4094339} and {458689, 824355}. The products
   overflow 32 bits, and the gain trim stops at 4x.
 - Default integration is 2.72 ms at gain 1: about 790 lux per count behind this glass.
 - Nokia: 50 ms integration, automatic gain (1, 8, 16, 120), IR LED 25 mA, 5 pulses, IR diode, proximity
