@@ -3,7 +3,7 @@
 # Usage: scripts/power-log.sh start [SECONDS]   (default 120 per phase; then unplug the cable)
 #        scripts/power-log.sh panel [SECONDS]   (default 25: panel dark, lit, dark, all states allowed)
 #        scripts/power-log.sh ret [SECONDS]     (default 20: ret and noret only, twice each)
-#        scripts/power-log.sh modem [SECONDS]   (default 20: as booted, then cmt_en, gpio 23, held low)
+#        scripts/power-log.sh modem [SECONDS]   (default 20: modem off, on, off; before v46 as booted, then cmt_en held low)
 #        scripts/power-log.sh chips [SECONDS]   (default 20: as booted, then one more chip held off per phase)
 #        scripts/power-log.sh rest [SECONDS]    (default 20: unused power domains, eMMC, then the lights)
 #        scripts/power-log.sh supply [SECONDS]  (default 20: VAUX1 and VMMC2 on as stock has them, touch and camera in reset)
@@ -206,6 +206,16 @@ fi
 if [ $MODE = ret ]; then
     for k in 1 2; do phase ret$k 7 $SECS :; phase noret$k 3 $SECS :; done
     allow 7; echo "DONE at $(now): plug the cable in"; exit
+fi
+L=/sys/bus/hsi/devices/n9-modem    # v46+: the modem driver holds the lines, off from boot
+if [ $MODE = modem ] && [ -e $L/cmt_en/value ]; then
+    modem() { echo "$1" >$L/cmt_en/value; echo "$1" >$L/cmt_rst_rq/value; echo "CMT_EN $(cat $L/cmt_en/value) link $(cat /sys/class/net/phonet0/operstate)"; }
+    trap 'modem 0' EXIT    # also when the cable comes back early
+    ip link set phonet0 up
+    phase off1 7 $SECS :
+    modem 1; phase on 7 $SECS :
+    modem 0; phase off2 7 $SECS :
+    echo "DONE at $(now): plug the cable in"; exit
 fi
 if [ $MODE = modem ]; then
     phase asis 7 $SECS :
