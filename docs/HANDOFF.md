@@ -1,6 +1,7 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-23 (**Vibration works, the notification LED and vibration work is complete on v42a**, the new baseline: image `build/zImage-n9-v42`, modules `build/modules-v42a` = NFS root. LED and speaker regression passed. **Next: the owner picks the next feature, see Next steps.** Project branch `n9-feedback` is merged into `main` (local, not pushed), kernel branch `n9-v42`. Phone powered off, no waiter. Close any VirtualBox VM with a Nokia USB filter before a NOLO boot.)
+Last updated: 2026-12-23 (**Kernel rebased onto v7.4 (v43, not booted yet); light/proximity sensor designed and planned.** Branch `n9-v43` (project and kernel), not merged or pushed; all 71 patches apply unchanged. No new sensor driver is needed: mainline `tsl2772` covers the APDS-990x and gets extended. **v42a remains the tested baseline** (`build/zImage-n9-v42`, `build/modules-v42a`). The v43 build overwrites `build/zImage-n9{,-rescue}` and `build/modules`; the NFS root still has v42a's modules. Phone powered off, no waiter. **Next: the owner reviews the plan and picks how to run it, then Task 1, see Next steps.**)
+Earlier, 2026-12-23 (**Vibration works, the notification LED and vibration work is complete on v42a**, the new baseline: image `build/zImage-n9-v42`, modules `build/modules-v42a` = NFS root. LED and speaker regression passed. **Next: the owner picks the next feature, see Next steps.** Project branch `n9-feedback` is merged into `main` (local, not pushed), kernel branch `n9-v42`. Phone powered off, no waiter. Close any VirtualBox VM with a Nokia USB filter before a NOLO boot.)
 Earlier, 2026-12-23 (**v41e passed its phone retest and is the retained baseline.** Kernel `n9-v41e`, LOCAL 0066, use it for v42. The slow flash is accepted, cause unknown, do not chase it. Vibration Task 3 continues as below. Phone powered off, no waiter. Before any NOLO boot check that no VirtualBox VM has a Nokia USB filter, see "NOLO transfer failures".)
 Earlier, 2026-12-22 (**Vibration Task 3 in progress.** [Transport evidence and capture format](research/2026-12-22-n9-vibra.md). Remain on v41c until waveform and timing are established. Stock Harmattan confirmed the vibrator device but refused debugger attachment. No captured waveform. No v42 build or test boot. Owner confirmed the phone is powered off.)
 Earlier, 2026-12-22 (**v41c is the retained baseline.** The fast heartbeat is off at boot, the charging light is preserved by owner request, and the separate slow flash remains unresolved. v41d was a diagnostic only. Phone powered off, no waiter. For v42 use kernel `n9-v41c`, LOCAL 0066. See Next steps.)
@@ -83,7 +84,7 @@ Nokia N9 (RM-696, TI OMAP3630 HS, 1 GB RAM, stock MeeGo Harmattan PR1.3 on 2.6.3
 | approved | Latest mainline (7.4 is due within days; stable is 7.3.9; 6.18 LTS stays as a fallback). Config = `omap2plus_defconfig` + a small `n9.config` fragment. | Claude, user approved 2026-12-16 |
 | approved | omapdrm + DRM panel-dsi-cm for the display, not omapfb. Mainline drivers only. Every patch written to go upstream. | Claude, user approved 2026-12-16 |
 | approved | Build in a Debian 13 Docker container on the host. Rootfs via `mmdebstrap --arch=armhf`. | Claude, user approved 2026-12-16 |
-| 2026-12-16 | Kernel base **v7.4-rc7** (7.4 final not released yet); rebase onto v7.4 when it ships. | Claude, following the approved "latest mainline" |
+| 2026-12-16 | Kernel base **v7.4-rc7** (7.4 final not released yet); rebase onto v7.4 when it ships (done 2026-12-23). | Claude, following the approved "latest mainline" |
 | 2026-12-16 | `ARCH_OMAP2PLUS_TYPICAL` off (it selects HIGHMEM); ECM only in the initramfs (RNDIS built, unused); whole-chip OneNAND partition read-only via a LOCAL DT patch. | Claude, Phase 1a |
 | approved | Early Debian root over NFS via USB networking, so nothing is written to the phone. The eMMC location is decided later. | Claude, user approved 2026-12-16 |
 | 2026-12-16 | **Boot with a bare `0xFFFF -b`; the kernel forces its built-in cmdline** (`CMDLINE_FORCE`). `0xFFFF -b "<cmdline>"` never reached userspace on NOLO 2.3.6. NOLO's default cmdline (init=, root=, mtdparts=) is ignored, and `MTD_CMDLINE_PARTS` is off so only the read-only DT partitions apply. Phase 1b's NFS root parameters go into `CONFIG_CMDLINE`. | Claude, from hardware results |
@@ -105,6 +106,7 @@ Nokia N9 (RM-696, TI OMAP3630 HS, 1 GB RAM, stock MeeGo Harmattan PR1.3 on 2.6.3
 | 2026-12-22 | **Keep the steady white charging light** (bq24153 STAT). | user |
 | 2026-12-23 | **Slow front flash (~2 s) accepted, cause unknown.** Do not chase it. | user |
 | 2026-12-23 | **Vibration limits**: generated 153.2 Hz sine at 76 %, no overdrive or braking, at most 1 s on, then a rest at least as long. One strength for every request at first. First live test is one short pulse with the owner present. No thermal rating is known; this stays inside what the stock effects do. | Claude, approved by user |
+| 2026-12-23 | **Light/proximity: extend mainline `tsl2772`**, no new driver. | Claude, approved by user |
 | 2026-12-16 | MUSB gadget-only (`USB_MUSB_GADGET`) for now, like the reference. Dual-role was never tested with a bare `-b` boot, so it is not known to be broken; revisit when USB host mode matters. | Claude |
 
 The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Phase 1a (the mainline kernel and rescue initramfs) passed its hardware exit checks on 2026-12-16. MyDocs (eMMC p1) was omitted from the backup at the owner's direction.
@@ -954,7 +956,7 @@ The local draft `scripts/backup-phone.sh` was not used for the verified backup. 
 
 | Step | Status |
 |---|---|
-| Kernel tree | **Done.** `external/linux` = mainline **v7.4-rc7** (`kernel/BASE`; rebase onto v7.4 when it ships) + `kernel/patches/` on branch `n9` (now `n9-v42`; each version has its own branch). `scripts/kernel-prepare.sh` recreates it from scratch. After changing the tree, re-export: `rm kernel/patches/*.patch; git -C external/linux format-patch --no-signature -o ../../kernel/patches $(cat kernel/BASE)`. Keep the LOCAL patch last (OneNAND, 0070 as of v42; the DSI debug switch was dropped for v12). |
+| Kernel tree | **Done.** `external/linux` = mainline **v7.4** (`kernel/BASE`) + `kernel/patches/` on branch `n9` (now `n9-v43`; each version has its own branch). `scripts/kernel-prepare.sh` recreates it from scratch. After changing the tree, re-export: `rm kernel/patches/*.patch; git -C external/linux format-patch --no-signature -o ../../kernel/patches $(cat kernel/BASE)`. Keep the LOCAL patch last (OneNAND, 0070 as of v42; the DSI debug switch was dropped for v12). |
 | DT patches | **Done.** 0001 disables the TWL BCI `&charger` (N950/N9 dtsi: both are TWL5031). 0002 marks OneNAND `bootloader` + `config` read-only. 0003 adds ramoops @0x8f000000 to the N9 dts. 0004 adds the secure ROM RNG (`nokia,n900-rom-rng`, same node as the N900) to the N9 dts; without it the kernel has no entropy source and dropbear blocks in `getrandom()`. **LOCAL** (not upstream, last in the stack: 0070 as of v42): the whole-chip `omap2-onenand` partition read-only too, since it spans NOLO and CAL. `dtbs_check W=1`: no new warnings vs v7.4-rc7 (0004 rechecked on the N9). checkpatch: clean except for the missing `Signed-off-by` (the user must add it before sending; an AI may not) and the casing of the AI-attribution trailer. |
 | Config | **Done.** `kernel/n9.config` on `omap2plus_defconfig`. `ARCH_OMAP2PLUS_TYPICAL` off (it selects HIGHMEM), its other selects set by hand. Forced built-in cmdline `console=tty0 loglevel=7 printk.devkmsg=on panic=10`; `MTD_CMDLINE_PARTS` off; MUSB gadget-only; `HW_RANDOM` + `HW_RANDOM_OMAP3_ROM` built in. `scripts/check-config.sh` fails the build if any fragment line is lost. Still a broad multi-platform build (ARMv6, OMAP4/5, AM33xx, PCI, SATA come from omap2plus_defconfig); trimming is optional. |
 | Initramfs | **Verified on 7.4.** `initramfs/` + `scripts/build-initramfs.sh`: static busybox, Debian's dropbear + libs, ~4.3 MB. rcS: watchdog feeders on `/dev/watchdog0` (OMAP) and `watchdog1` (TWL), then `mdev -d` + `etc/mdev.conf` run `/sbin/n9-setro` for every `mmcblk*` device as it appears, heartbeat LED, ECM gadget (`1d6b:0104`, host MAC `02:4e:39:00:00:02`) at `192.168.2.15/24`, key-only dropbear, telnet fallback (`telnetd`, no password) on the USB IP. Host key persists in `build/keys/`. |
@@ -1249,11 +1251,16 @@ fix the vblank wait, and blank + poweroff.
 
 ### Next steps
 
-**Resume here: feedback work done (2026-12-23).** [Research notes](research/2026-12-22-n9-vibra.md), [plan](superpowers/plans/2026-12-22-n9-feedback.md). All tasks are done and `n9-feedback` is merged into `main`. `scripts/vibra-test.sh MODE [--keep]` repeats the vibration tests, modes in its header; everything from `pulse` on drives the motor, so only with the owner holding the phone.
+**Resume here: light and proximity sensor (2026-12-23).** [Design](superpowers/specs/2026-12-23-n9-light-proximity-design.md), approved; [plan](superpowers/plans/2026-12-23-n9-light-proximity.md), waiting for the owner's review. Nothing of it is implemented.
+- Task 1 first: check `build/feedback-v43/build.log`, save the v43 images and modules, boot v43 for the regression check and read the sensor's chip ID (mainline accepts 0x2x, Nokia also 0x00 and 0x04). Needs the owner.
+- Then the `tsl2772` patches (Tasks 2-4, host only), device tree and v44 (Task 5), phone acceptance with the owner (Task 6).
+- `scripts/upstream-series.sh` still uses v7.4-rc7 for the deferred upstream branches.
+
+**Feedback work done (2026-12-23).** [Research notes](research/2026-12-22-n9-vibra.md), [plan](superpowers/plans/2026-12-22-n9-feedback.md). All tasks are done and `n9-feedback` is merged into `main`. `scripts/vibra-test.sh MODE [--keep]` repeats the vibration tests, modes in its header; everything from `pulse` on drives the motor, so only with the owner holding the phone.
 
 Behaviour to expect: a request during the rest is dropped, not queued. After a cut, refused or failed pulse the effect has to end before the next one counts. **Back to v41e:** `mv build/modules build/modules-v42-old; cp -a build/modules-v41e build/modules; scripts/build-rootfs.sh modules`, then boot `build/zImage-n9-v41e`.
 
-After vibration, not decided: APDS-990x light/proximity driver (self-contained, suggested), modem, suspend/off mode, headphone plug detection, upstream submissions (deferred until the whole N9 works).
+After the light sensor, not decided: modem, suspend/off mode, headphone plug detection, upstream submissions (deferred until the whole N9 works).
 
 **History — notification LED and vibration (from 2026-12-22).** [Approved design](superpowers/specs/2026-12-22-n9-feedback-design.md) and [implementation plan](superpowers/plans/2026-12-22-n9-feedback.md). Project branch `n9-feedback`.
 - **LED Tasks 1–2.** v41 patch stack 0058–0061 (clock binding, charge-pump off routes R to battery, N9 DT, selected-engine direct-mode fix), LOCAL last. White LED `white:status`, I2C2 (`1-0032` in Linux), GPIO 41, clock 32768 Hz, current and maximum 50 (5 mA). DT and schema checks pass with identical v40/v41 board diagnostics, checkpatch clean except deferred sign-off, full patch replay tree matches. Both images and module set built and installed; backup checks passed. `build/feedback-v41/` has validation logs, hashes and source commit.
@@ -2038,7 +2045,7 @@ After vibration, not decided: APDS-990x light/proximity driver (self-contained, 
    then send 0005-0011 upstream. `scripts/display-test.sh` still runs the full display checks.
 4. The deferred 1 h Debian uptime test: **only when the owner asks**.
 5. Optional: why reboot from 7.4 bypasses NOLO's USB mode.
-6. Rebase onto v7.4 when it is released.
+6. ~~Rebase onto v7.4~~ (done 2026-12-23 as v43, not booted yet).
 7. (Deferred with the Bluetooth series, see item 1.) Prepare 0001-0004 for upstream: the owner adds `Signed-off-by`, checks the N950 for
    0001/0002 (and whether it is HS and also wants the ROM RNG).
 
@@ -2256,7 +2263,7 @@ Times below for 2026-12-22 and 23 come from the log files.
      shows up on HCI;
    - modem (nokia-modem/HSI + oFono);
    - ~~LP5521 LED~~ (done, v41e); SPI vibration (v42 built, Task 6 open, see Next steps);
-   - APDS-990x as a new IIO driver (the old one was removed from mainline on 2026-04-27);
+   - APDS-990x light/proximity through mainline `tsl2772` (planned, see Next steps);
    - suspend/off mode (port the reference port's HS-3630 fixes);
    - pick a UI.
 3. **Phase 4:**

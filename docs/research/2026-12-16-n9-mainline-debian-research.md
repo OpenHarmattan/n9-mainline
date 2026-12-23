@@ -120,7 +120,7 @@ Debian 13 "trixie" is stable. Its own kernel is 6.12 LTS.
 | Audio | TWL5031 codec (McBSP3); TLV320DAC33 (McBSP2) → TPA6140A2 amp; WL1273 (McBSP4) for BT SCO/FM | twl4030 codec, tlv320dac33, tpa6130a2 (has a TPA6140A2 compatible) | no | Sound card in DT (audio-graph/simple card) or a clean port of Nokia's dfl61 machine driver. Jack/ECI later. | 3 |
 | Accelerometer | i2c3 @0x1d | lis3lv02d (`st,lis3lv02d`) | yes | none | 2 |
 | Magnetometer | AK8975, i2c3 @0x0f | ak8975 (IIO) | yes | none | 2 |
-| ALS / proximity | APDS-990x, @0x39, irq gpio83 | **removed from mainline 2026-04-27** ("misc: Remove old APDS990x driver"), never had DT | no | New IIO driver. The 2017 "add DT" + "convert to IIO" patches are a starting point. | 3 |
+| ALS / proximity | APDS-990x, @0x39, irq gpio83 | **removed from mainline 2026-04-27** ("misc: Remove old APDS990x driver"), never had DT | no | **Corrected 2026-12-23: mainline `tsl2772` supports it, no new driver.** The 2017 "add DT" + "convert to IIO" patches are a starting point. | 3 |
 | Notification LED | LP5521 | leds-lp5521 | no | DT | 3 |
 | Vibra | ? (Nokia driver in the reference port) | ? | no | Identify the part. | 3 |
 | Camera | OMAP3 ISP. Main: SMIA (imx125 or Toshiba jt8ew9). Front: tcm8500md. Lens AD58xx, flash AS3645A @0x30. | omap3isp, ccs, as3645a | partial (`nokia,smia` @0x10, as3645a) | Large job. Last. | 4 |
