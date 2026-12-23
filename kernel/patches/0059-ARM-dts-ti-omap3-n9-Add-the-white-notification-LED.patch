@@ -1,0 +1,54 @@
+From 51469f9a0b8edb55fa0faae89d8cbce3b6b3149e Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Tue, 22 Dec 2026 12:20:24 +0100
+Subject: [PATCH 59/87] ARM: dts: ti: omap3-n9: Add the white notification LED
+
+The LP5521 is on I2C2 at address 0x32. GPIO 41 enables the chip, with an
+external 32 kHz clock and the R output supplied by the battery. Only
+channel 0 is connected. Use the stock nominal 5 mA as the maximum current
+too. Board wiring is documented in the Harmattan reference port.
+---
+ arch/arm/boot/dts/ti/omap/omap3-n9.dts | 23 +++++++++++++++++++++++
+ 1 file changed, 23 insertions(+)
+
+diff --git a/arch/arm/boot/dts/ti/omap/omap3-n9.dts b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+index 608a0a78e06..0e7b1216ac5 100644
+--- a/arch/arm/boot/dts/ti/omap/omap3-n9.dts
++++ b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+@@ -9,6 +9,8 @@
+ 
+ #include "omap3-n950-n9.dtsi"
+ #include <dt-bindings/input/input.h>
++#include <dt-bindings/leds/common.h>
++#include <dt-bindings/leds/leds-lp55xx.h>
+ 
+ / {
+ 	model = "Nokia N9";
+@@ -176,6 +178,27 @@ dac33: codec@19 {
+ 		#sound-dai-cells = <0>;
+ 	};
+ 
++	led-controller@32 {
++		compatible = "national,lp5521";
++		reg = <0x32>;
++		clocks = <&omap_32k_fck>;
++		clock-names = "32k_clk";
++		clock-mode = /bits/ 8 <2>;
++		ti,charge-pump-mode = <LP55XX_CP_OFF>;
++		enable-gpios = <&gpio2 9 GPIO_ACTIVE_HIGH>; /* gpio 41 */
++		#address-cells = <1>;
++		#size-cells = <0>;
++
++		led@0 {
++			reg = <0>;
++			chan-name = "white:status";
++			color = <LED_COLOR_ID_WHITE>;
++			function = LED_FUNCTION_STATUS;
++			led-cur = /bits/ 8 <50>;
++			max-cur = /bits/ 8 <50>;
++		};
++	};
++
+ 	touchscreen@4b {
+ 		compatible = "atmel,maxtouch";
+ 		reg = <0x4b>;

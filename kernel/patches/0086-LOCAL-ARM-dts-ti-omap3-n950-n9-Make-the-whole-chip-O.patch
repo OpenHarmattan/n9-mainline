@@ -1,0 +1,28 @@
+From c14f090b41901c06b62344e3f404f417a7454d77 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 16 Dec 2026 08:57:46 +0100
+Subject: [PATCH 86/87] LOCAL: ARM: dts: ti: omap3-n950-n9: Make the whole-chip
+ OneNAND partition read-only
+
+Not for upstream. "omap2-onenand" spans the whole chip, NOLO and CAL
+included, so it would bypass the read-only bootloader and config
+partitions. Keep all of OneNAND read-only on n9-refresh test kernels
+until writing the kernel partition is deliberately started.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ arch/arm/boot/dts/ti/omap/omap3-n950-n9.dtsi | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/arch/arm/boot/dts/ti/omap/omap3-n950-n9.dtsi b/arch/arm/boot/dts/ti/omap/omap3-n950-n9.dtsi
+index 3553f12d2ba..59bfc79d093 100644
+--- a/arch/arm/boot/dts/ti/omap/omap3-n950-n9.dtsi
++++ b/arch/arm/boot/dts/ti/omap/omap3-n950-n9.dtsi
+@@ -449,6 +449,7 @@ partition@5 {
+ 		partition@6 {
+ 			label = "omap2-onenand";
+ 			reg = <0x00000000 0x20000000>;
++			read-only;
+ 		};
+ 	};
+ };

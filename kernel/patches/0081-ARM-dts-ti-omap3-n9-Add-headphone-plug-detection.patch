@@ -1,0 +1,23 @@
+From dc7c1eb3678cc80989d145f755f697a93640a00d Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 23 Dec 2026 18:49:34 +0100
+Subject: [PATCH 81/87] ARM: dts: ti: omap3-n9: Add headphone plug detection
+
+GPIO 0 of the TWL5031 is high while a plug is in the AV socket. Its
+pull-up is already enabled for the N950 and N9.
+---
+ arch/arm/boot/dts/ti/omap/omap3-n9.dts | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/arch/arm/boot/dts/ti/omap/omap3-n9.dts b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+index 684a5d50a97..8c72198151e 100644
+--- a/arch/arm/boot/dts/ti/omap/omap3-n9.dts
++++ b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+@@ -93,6 +93,7 @@ sound-dac33 {
+ 		nokia,cpu-dai = <&mcbsp2>;
+ 		nokia,audio-codec = <&dac33>;
+ 		nokia,headphone-amplifier = <&tpa6140a2>;
++		hp-det-gpios = <&twl_gpio 0 GPIO_ACTIVE_HIGH>;
+ 	};
+ };
+ 

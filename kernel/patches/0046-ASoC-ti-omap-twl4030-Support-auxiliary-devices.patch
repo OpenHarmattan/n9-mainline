@@ -1,0 +1,31 @@
+From 86df524da27303b01b47ce49ba8710eb05649c28 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Sun, 20 Dec 2026 22:28:53 +0100
+Subject: [PATCH 46/87] ASoC: ti: omap-twl4030: Support auxiliary devices
+
+Parse optional auxiliary components so DAPM can manage external
+analog amplifiers as part of the sound card. The Nokia N9 uses such
+an amplifier for its loudspeaker.
+
+Tested on Nokia N9 RM-696 with the initial HiFi format fix: the card
+registers playback and capture, and the amplifier GPIO changes low to
+high during playback and returns low after the stream closes.
+---
+ sound/soc/ti/omap-twl4030.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/sound/soc/ti/omap-twl4030.c b/sound/soc/ti/omap-twl4030.c
+index b52466dacbc..87c3f4a1599 100644
+--- a/sound/soc/ti/omap-twl4030.c
++++ b/sound/soc/ti/omap-twl4030.c
+@@ -247,6 +247,10 @@ static int omap_twl4030_probe(struct platform_device *pdev)
+ 		omap_twl4030_dai_links[1].platforms->of_node = dai_node;
+ 	}
+ 
++	ret = snd_soc_of_parse_aux_devs(card, "aux-devs");
++	if (ret)
++		return ret;
++
+ 	/* Optional: audio routing can be provided */
+ 	prop = of_find_property(node, "ti,audio-routing", NULL);
+ 	if (prop) {

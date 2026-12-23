@@ -1,0 +1,61 @@
+From b29d22d02464a4ec58ae0b2b13e6bed26776abcd Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 23 Dec 2026 16:47:26 +0100
+Subject: [PATCH 69/87] iio: light: tsl2772: Return errors from light and
+ proximity reads
+
+tsl2772_read_raw() ignores what tsl2772_get_lux() and tsl2772_get_prox()
+return and reports the value stored by the last successful read. User
+space cannot tell a failed I2C transfer from a steady reading.
+
+Return the error instead.
+---
+ drivers/iio/light/tsl2772.c | 17 ++++++++++++-----
+ 1 file changed, 12 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/iio/light/tsl2772.c b/drivers/iio/light/tsl2772.c
+index c8a7afc65c1..ac7b4503982 100644
+--- a/drivers/iio/light/tsl2772.c
++++ b/drivers/iio/light/tsl2772.c
+@@ -1253,13 +1253,16 @@ static int tsl2772_read_raw(struct iio_dev *indio_dev,
+ 			    long mask)
+ {
+ 	struct tsl2772_chip *chip = iio_priv(indio_dev);
++	int ret;
+ 
+ 	switch (mask) {
+ 	case IIO_CHAN_INFO_PROCESSED:
+ 		switch (chan->type) {
+ 		case IIO_LIGHT:
+-			tsl2772_get_lux(indio_dev);
+-			*val = chip->als_cur_info.lux;
++			ret = tsl2772_get_lux(indio_dev);
++			if (ret < 0)
++				return ret;
++			*val = ret;
+ 			return IIO_VAL_INT;
+ 		default:
+ 			return -EINVAL;
+@@ -1267,15 +1270,19 @@ static int tsl2772_read_raw(struct iio_dev *indio_dev,
+ 	case IIO_CHAN_INFO_RAW:
+ 		switch (chan->type) {
+ 		case IIO_INTENSITY:
+-			tsl2772_get_lux(indio_dev);
++			ret = tsl2772_get_lux(indio_dev);
++			if (ret < 0)
++				return ret;
+ 			if (chan->channel == 0)
+ 				*val = chip->als_cur_info.als_ch0;
+ 			else
+ 				*val = chip->als_cur_info.als_ch1;
+ 			return IIO_VAL_INT;
+ 		case IIO_PROXIMITY:
+-			tsl2772_get_prox(indio_dev);
+-			*val = chip->prox_data;
++			ret = tsl2772_get_prox(indio_dev);
++			if (ret < 0)
++				return ret;
++			*val = ret;
+ 			return IIO_VAL_INT;
+ 		default:
+ 			return -EINVAL;

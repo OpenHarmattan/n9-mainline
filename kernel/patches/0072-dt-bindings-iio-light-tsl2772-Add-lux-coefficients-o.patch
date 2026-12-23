@@ -1,0 +1,71 @@
+From 679d9b934f69d42977b36db0a8f0a2eade0df95b Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 23 Dec 2026 16:47:47 +0100
+Subject: [PATCH 72/87] dt-bindings: iio: light: tsl2772: Add lux coefficients
+ of the board
+
+The lux equations of these sensors depend on the cover glass. A dark
+glass scales the light down, and usually passes infrared light better
+than visible light, so the ratio of the two channels changes as well.
+One attenuation factor cannot describe that.
+
+Add a property for the equations of a board.
+---
+ .../bindings/iio/light/tsl2772.yaml           | 39 +++++++++++++++++++
+ 1 file changed, 39 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/iio/light/tsl2772.yaml b/Documentation/devicetree/bindings/iio/light/tsl2772.yaml
+index 38a3c82cb87..3190ca08262 100644
+--- a/Documentation/devicetree/bindings/iio/light/tsl2772.yaml
++++ b/Documentation/devicetree/bindings/iio/light/tsl2772.yaml
+@@ -33,6 +33,26 @@ properties:
+   reg:
+     maxItems: 1
+ 
++  amstaos,lux-coefficients:
++    description: |
++      Coefficients of the lux equations for this board, for sensors behind a
++      cover glass that changes the amount or the colour balance of the light.
++      Each entry is one equation, with the factors for channel 0 (visible and
++      infrared light) and channel 1 (infrared light), multiplied by 1000:
++
++        lux = (ch0 * CH0 - ch1 * CH1) / (integration time in us * gain)
++
++      where CH0 and CH1 are the counts. The highest result is used. Without
++      this property, the equations for the bare sensor apply.
++    $ref: /schemas/types.yaml#/definitions/uint32-matrix
++    minItems: 1
++    maxItems: 5
++    items:
++      items:
++        - description: Factor for channel 0, times 1000
++          minimum: 1
++        - description: Factor for channel 1, times 1000
++
+   amstaos,proximity-diodes:
+     description: Proximity diodes to enable
+     $ref: /schemas/types.yaml#/definitions/uint32-array
+@@ -83,4 +103,23 @@ examples:
+             led-max-microamp = <100000>;
+         };
+     };
++
++  - |
++    #include <dt-bindings/interrupt-controller/irq.h>
++
++    i2c {
++        #address-cells = <1>;
++        #size-cells = <0>;
++
++        light-sensor@39 {
++            compatible = "avago,apds9900";
++            reg = <0x39>;
++            interrupts-extended = <&gpio3 19 IRQ_TYPE_EDGE_FALLING>;
++            vdd-supply = <&vaux1>;
++            vddio-supply = <&vio>;
++            amstaos,lux-coefficients = <2143409 4094339>, <458689 824355>;
++            amstaos,proximity-diodes = <1>;
++            led-max-microamp = <25000>;
++        };
++    };
+ ...

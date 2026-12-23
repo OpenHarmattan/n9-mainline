@@ -1,0 +1,68 @@
+From b3ba566cdfd0ccc9269d1e20a644d26bcc010e89 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 23 Dec 2026 16:50:28 +0100
+Subject: [PATCH 74/87] iio: light: tsl2772: Change the chip state only under
+ the locks
+
+tsl2772_invoke_change() looks at the chip state before it takes the
+locks. Of two concurrent changes, the second can then try to start a
+running chip, which fails with -EINVAL.
+
+Storing a lux table stops the chip without any lock, so a concurrent
+read fails with -EBUSY. The chip does not know about the table: replace
+it under the lock that the lux calculation holds, and leave the chip
+running.
+---
+ drivers/iio/light/tsl2772.c | 15 ++++-----------
+ 1 file changed, 4 insertions(+), 11 deletions(-)
+
+diff --git a/drivers/iio/light/tsl2772.c b/drivers/iio/light/tsl2772.c
+index 6b973db4f1b..48d1728a92d 100644
+--- a/drivers/iio/light/tsl2772.c
++++ b/drivers/iio/light/tsl2772.c
+@@ -900,13 +900,12 @@ static void tsl2772_chip_off_action(void *data)
+ static int tsl2772_invoke_change(struct iio_dev *indio_dev)
+ {
+ 	struct tsl2772_chip *chip = iio_priv(indio_dev);
+-	int device_status = chip->tsl2772_chip_status;
+ 	int ret;
+ 
+ 	mutex_lock(&chip->als_mutex);
+ 	mutex_lock(&chip->prox_mutex);
+ 
+-	if (device_status == TSL2772_CHIP_WORKING) {
++	if (chip->tsl2772_chip_status == TSL2772_CHIP_WORKING) {
+ 		ret = tsl2772_chip_off(indio_dev);
+ 		if (ret < 0)
+ 			goto unlock;
+@@ -1070,7 +1069,7 @@ static ssize_t in_illuminance0_lux_table_store(struct device *dev,
+ 	struct iio_dev *indio_dev = dev_to_iio_dev(dev);
+ 	struct tsl2772_chip *chip = iio_priv(indio_dev);
+ 	int value[ARRAY_SIZE(chip->tsl2772_device_lux) * 2 + 1];
+-	int n, ret;
++	int n;
+ 
+ 	get_options(buf, ARRAY_SIZE(value), value);
+ 
+@@ -1088,19 +1087,13 @@ static ssize_t in_illuminance0_lux_table_store(struct device *dev,
+ 	if ((value[(n - 1)] | value[n]) != 0)
+ 		return -EINVAL;
+ 
+-	if (chip->tsl2772_chip_status == TSL2772_CHIP_WORKING) {
+-		ret = tsl2772_chip_off(indio_dev);
+-		if (ret < 0)
+-			return ret;
+-	}
++	mutex_lock(&chip->als_mutex);
+ 
+ 	/* Zero out the table */
+ 	memset(chip->tsl2772_device_lux, 0, sizeof(chip->tsl2772_device_lux));
+ 	memcpy(chip->tsl2772_device_lux, &value[1], (value[0] * 4));
+ 
+-	ret = tsl2772_invoke_change(indio_dev);
+-	if (ret < 0)
+-		return ret;
++	mutex_unlock(&chip->als_mutex);
+ 
+ 	return len;
+ }

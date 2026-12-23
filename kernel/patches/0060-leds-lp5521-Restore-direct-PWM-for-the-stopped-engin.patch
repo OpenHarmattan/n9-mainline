@@ -1,0 +1,181 @@
+From 12874ea6b2bb75e9c1584c470efca0b7e9a60425 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Tue, 22 Dec 2026 12:21:31 +0100
+Subject: [PATCH 60/87] leds: lp5521: Restore direct PWM for the stopped engine
+
+The engine mode attribute currently disables the selected output instead
+of restoring direct PWM, so subsequent brightness writes have no visible
+effect. The run_engine stop path writes direct mode to all channels,
+disturbing other running engines.
+
+Add a common helper that stops the selected engine and then selects a
+chip-specific mode for it, and use direct mode on LP5521. The datasheet
+(SNVS441I, 7.5.2.3) does not allow entering direct or load mode straight
+from RUN: put program execution on hold and disable the engine first.
+Loading a program leaves the engine disabled before entering load mode.
+
+Serialize run_engine stop with other engine operations.
+---
+ drivers/leds/leds-lp5521.c        | 17 +++++++------
+ drivers/leds/leds-lp55xx-common.c | 40 +++++++++++++++++++++++++++----
+ drivers/leds/leds-lp55xx-common.h |  6 +++++
+ 3 files changed, 50 insertions(+), 13 deletions(-)
+
+diff --git a/drivers/leds/leds-lp5521.c b/drivers/leds/leds-lp5521.c
+index f758b391593..471e23922ab 100644
+--- a/drivers/leds/leds-lp5521.c
++++ b/drivers/leds/leds-lp5521.c
+@@ -26,6 +26,7 @@
+ 
+ #define LP5521_MAX_LEDS			3
+ #define LP5521_CMD_DIRECT		0x3F
++#define LP5521_MODE_DIRECT		0x03
+ 
+ /* Registers */
+ #define LP5521_REG_ENABLE		0x00
+@@ -75,12 +76,6 @@
+ /* Reset register value */
+ #define LP5521_RESET			0xFF
+ 
+-static inline void lp5521_wait_opmode_done(void)
+-{
+-	/* operation mode change needs to be longer than 153 us */
+-	usleep_range(200, 300);
+-}
+-
+ static inline void lp5521_wait_enable_done(void)
+ {
+ 	/* it takes more 488 us to update ENABLE register */
+@@ -93,9 +88,10 @@ static void lp5521_run_engine(struct lp55xx_chip *chip, bool start)
+ 
+ 	/* stop engine */
+ 	if (!start) {
+-		lp55xx_stop_engine(chip);
+-		lp55xx_write(chip, LP5521_REG_OP_MODE, LP5521_CMD_DIRECT);
+-		lp5521_wait_opmode_done();
++		lp55xx_disable_engine(chip);
++		if (chip->engine_idx >= LP55XX_ENGINE_1 &&
++		    chip->engine_idx <= LP55XX_ENGINE_3)
++			chip->engines[chip->engine_idx - 1].mode = LP55XX_ENGINE_DISABLED;
+ 		return;
+ 	}
+ 
+@@ -228,6 +224,9 @@ static struct lp55xx_device_config lp5521_cfg = {
+ 	.reg_op_mode = {
+ 		.addr = LP5521_REG_OP_MODE,
+ 	},
++	.engine_stop_mode = LP5521_MODE_DIRECT,
++	/* ENABLE register updates take more than 488 us */
++	.engine_hold_us = 500,
+ 	.reg_exec = {
+ 		.addr = LP5521_REG_ENABLE,
+ 	},
+diff --git a/drivers/leds/leds-lp55xx-common.c b/drivers/leds/leds-lp55xx-common.c
+index 8fbd7a846cb..af6c61f0532 100644
+--- a/drivers/leds/leds-lp55xx-common.c
++++ b/drivers/leds/leds-lp55xx-common.c
+@@ -330,6 +330,16 @@ void lp55xx_stop_engine(struct lp55xx_chip *chip)
+ 	const struct lp55xx_device_config *cfg = chip->cfg;
+ 	u8 mask;
+ 
++	if (idx < LP55XX_ENGINE_1 || idx > LP55XX_ENGINE_3)
++		return;
++
++	/* Some chips need program execution on hold before leaving RUN mode */
++	if (cfg->engine_hold_us) {
++		mask = LP55xx_EXEC_ENGn_MASK(idx, cfg->reg_exec.shift);
++		lp55xx_update_bits(chip, cfg->reg_exec.addr, mask, 0);
++		usleep_range(cfg->engine_hold_us, cfg->engine_hold_us + 100);
++	}
++
+ 	mask = LP55xx_MODE_ENGn_MASK(idx, cfg->reg_op_mode.shift);
+ 	lp55xx_update_bits(chip, cfg->reg_op_mode.addr, mask, 0);
+ 
+@@ -337,6 +347,29 @@ void lp55xx_stop_engine(struct lp55xx_chip *chip)
+ }
+ EXPORT_SYMBOL_GPL(lp55xx_stop_engine);
+ 
++/* Stop the selected engine and hand its output back to PWM control */
++void lp55xx_disable_engine(struct lp55xx_chip *chip)
++{
++	enum lp55xx_engine_index idx = chip->engine_idx;
++	const struct lp55xx_device_config *cfg = chip->cfg;
++	u8 mask, val;
++
++	if (idx < LP55XX_ENGINE_1 || idx > LP55XX_ENGINE_3)
++		return;
++
++	lp55xx_stop_engine(chip);
++
++	if (!cfg->engine_stop_mode)
++		return;
++
++	mask = LP55xx_MODE_ENGn_MASK(idx, cfg->reg_op_mode.shift);
++	val = cfg->engine_stop_mode << LP55xx_MODE_ENGn_SHIFT(idx, cfg->reg_op_mode.shift);
++	lp55xx_update_bits(chip, cfg->reg_op_mode.addr, mask, val);
++
++	lp55xx_wait_opmode_done(chip);
++}
++EXPORT_SYMBOL_GPL(lp55xx_disable_engine);
++
+ static void lp55xx_reset_device(struct lp55xx_chip *chip)
+ {
+ 	const struct lp55xx_device_config *cfg = chip->cfg;
+@@ -626,15 +659,14 @@ static ssize_t run_engine_store(struct device *dev,
+ 	if (kstrtoul(buf, 0, &val))
+ 		return -EINVAL;
+ 
+-	/* run or stop the selected engine */
++	guard(mutex)(&chip->lock);
+ 
++	/* run or stop the selected engine */
+ 	if (val <= 0) {
+ 		lp55xx_run_engine(chip, false);
+ 		return len;
+ 	}
+ 
+-	guard(mutex)(&chip->lock);
+-
+ 	lp55xx_run_engine(chip, true);
+ 
+ 	return len;
+@@ -684,7 +716,7 @@ ssize_t lp55xx_store_engine_mode(struct device *dev,
+ 		lp55xx_load_engine(chip);
+ 		engine->mode = LP55XX_ENGINE_LOAD;
+ 	} else if (!strncmp(buf, "disabled", 8)) {
+-		lp55xx_stop_engine(chip);
++		lp55xx_disable_engine(chip);
+ 		engine->mode = LP55XX_ENGINE_DISABLED;
+ 	}
+ 
+diff --git a/drivers/leds/leds-lp55xx-common.h b/drivers/leds/leds-lp55xx-common.h
+index 8fd64ec4091..13013a57d5d 100644
+--- a/drivers/leds/leds-lp55xx-common.h
++++ b/drivers/leds/leds-lp55xx-common.h
+@@ -114,6 +114,9 @@ struct lp55xx_reg {
+ /*
+  * struct lp55xx_device_config
+  * @reg_op_mode        : Chip specific OP MODE reg addr
++ * @engine_stop_mode   : OP MODE value to set once an engine is disabled
++ * @engine_hold_us     : Time for EXEC hold to take effect before an engine
++ *			 is disabled (0 if hold is not needed)
+  * @engine_busy        : Chip specific engine busy
+  *			 (if not supported 153 us sleep)
+  * @reset              : Chip specific reset command
+@@ -137,6 +140,8 @@ struct lp55xx_reg {
+ struct lp55xx_device_config {
+ 	const struct lp55xx_reg reg_op_mode; /* addr, shift */
+ 	const struct lp55xx_reg reg_exec; /* addr, shift */
++	const u8 engine_stop_mode;
++	const u16 engine_hold_us;
+ 	const struct lp55xx_reg engine_busy; /* addr, mask */
+ 	const struct lp55xx_reg reset;
+ 	const struct lp55xx_reg enable;
+@@ -244,6 +249,7 @@ extern int lp55xx_multicolor_brightness(struct lp55xx_led *led);
+ extern void lp55xx_set_led_current(struct lp55xx_led *led, u8 led_current);
+ extern void lp55xx_turn_off_channels(struct lp55xx_chip *chip);
+ extern void lp55xx_stop_engine(struct lp55xx_chip *chip);
++extern void lp55xx_disable_engine(struct lp55xx_chip *chip);
+ 
+ /* common probe/remove function */
+ extern int lp55xx_probe(struct i2c_client *client);

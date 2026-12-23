@@ -1,0 +1,201 @@
+From 126b9fd3a8a48a8b4885c5d723ccc23d1cdc400c Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 23 Dec 2026 16:54:22 +0100
+Subject: [PATCH 76/87] iio: light: tsl2772: Adapt the gain to the light behind
+ a dark glass
+
+No fixed gain covers both a dim room and sunlight. Behind a dark glass
+the difference matters even more: with the default integration time of
+2.72 ms and a gain of 1, the Nokia N9 resolves about 800 lux.
+
+If the board brings its own lux coefficients, start with 49 ms and a
+gain of 8, and choose the gain after each light reading. Repeat the
+measurement if it was saturated or had next to no counts. The limits
+follow Nokia's driver for the APDS-990x.
+
+Writing a gain through sysfs turns this off. The gain also stays while
+the light event is enabled, because its thresholds are raw counts.
+Boards without coefficients are not affected.
+---
+ drivers/iio/light/tsl2772.c | 110 ++++++++++++++++++++++++++++++------
+ 1 file changed, 94 insertions(+), 16 deletions(-)
+
+diff --git a/drivers/iio/light/tsl2772.c b/drivers/iio/light/tsl2772.c
+index 569f6f1d5a8..fbc322e0ce2 100644
+--- a/drivers/iio/light/tsl2772.c
++++ b/drivers/iio/light/tsl2772.c
+@@ -122,6 +122,13 @@
+ #define TSL2772_VALID_POLL_US		5000
+ #define TSL2772_VALID_TIMEOUT_US	50000
+ 
++/* Automatic gain */
++#define TSL2772_AUTO_GAIN_LOW		100	/* raise the gain below this */
++#define TSL2772_AUTO_GAIN_TOO_LOW	25	/* and measure again */
++#define TSL2772_AUTO_GAIN_REPEATS	3
++#define TSL2772_BOARD_ALS_TIME		238	/* 48.96 ms */
++#define TSL2772_BOARD_ALS_GAIN		1	/* 8x */
++
+ /* Device family members */
+ enum {
+ 	tsl2571,
+@@ -191,6 +198,7 @@ struct tsl2772_chip {
+ 	const struct iio_info *info;
+ 	s64 event_timestamp;
+ 	bool board_lux; /* the lux table is made for this board */
++	bool auto_gain; /* until user space sets a gain */
+ 	/*
+ 	 * This structure is intentionally large to accommodate
+ 	 * updates via sysfs.
+@@ -481,6 +489,52 @@ static int tsl2772_calc_lux(const struct tsl2772_lux *table, u16 ch0, u16 ch1,
+ 	return min(max_lux, TSL2772_LUX_CALC_OVER_FLOW);
+ }
+ 
++/**
++ * tsl2772_next_gain() - Choose the light gain for the next measurement.
++ * @ch0:	channel 0 count
++ * @saturation:	count from which the measurement is saturated
++ * @gain:	index of the gain of this measurement, updated for the next
++ *
++ * Returns false if the measurement is not usable and must be repeated with
++ * the new gain.
++ */
++static bool tsl2772_next_gain(u16 ch0, u16 saturation, int *gain)
++{
++	int max_gain = ARRAY_SIZE(tsl2772_als_gain) - 1;
++	int old = *gain;
++
++	if (ch0 >= saturation)
++		*gain = max(old - 2, 0);
++	else if (ch0 > saturation * 2 / 3)
++		*gain = max(old - 1, 0);
++	else if (ch0 < TSL2772_AUTO_GAIN_TOO_LOW)
++		*gain = min(old + 2, max_gain);
++	else if (ch0 < TSL2772_AUTO_GAIN_LOW)
++		*gain = min(old + 1, max_gain);
++
++	return *gain == old ||
++	       (ch0 < saturation && ch0 >= TSL2772_AUTO_GAIN_TOO_LOW);
++}
++
++static int tsl2772_chip_on(struct iio_dev *indio_dev);
++static int tsl2772_chip_off(struct iio_dev *indio_dev);
++
++/* Restart the chip with another light gain. The caller holds als_mutex. */
++static int tsl2772_change_als_gain(struct iio_dev *indio_dev, int gain)
++{
++	struct tsl2772_chip *chip = iio_priv(indio_dev);
++	int ret;
++
++	mutex_lock(&chip->prox_mutex);
++	chip->settings.als_gain = gain;
++	ret = tsl2772_chip_off(indio_dev);
++	if (ret >= 0)
++		ret = tsl2772_chip_on(indio_dev);
++	mutex_unlock(&chip->prox_mutex);
++
++	return ret;
++}
++
+ /**
+  * tsl2772_get_lux() - Reads and calculates current lux value.
+  * @indio_dev:	pointer to IIO device
+@@ -491,11 +545,16 @@ static int tsl2772_calc_lux(const struct tsl2772_lux *table, u16 ch0, u16 ch1,
+  * device gain. The code supports multiple lux equations through the lux table
+  * coefficients. A lux gain trim is applied to each lux equation, and then the
+  * maximum lux within the interval 0..65535 is selected.
++ *
++ * With automatic gain, a measurement that is too dark or too bright for the
++ * gain is repeated. The gain stays while the light event is enabled, because
++ * its thresholds are raw counts.
+  */
+ static int tsl2772_get_lux(struct iio_dev *indio_dev)
+ {
+ 	struct tsl2772_chip *chip = iio_priv(indio_dev);
+-	int max_lux, ret;
++	int gain, max_lux, repeats = 0, ret;
++	bool usable;
+ 
+ 	mutex_lock(&chip->als_mutex);
+ 
+@@ -506,6 +565,7 @@ static int tsl2772_get_lux(struct iio_dev *indio_dev)
+ 		goto out_unlock;
+ 	}
+ 
++repeat:
+ 	ret = tsl2772_wait_valid(chip, TSL2772_STA_ADC_VALID);
+ 	if (ret < 0)
+ 		goto out_unlock;
+@@ -541,6 +601,21 @@ static int tsl2772_get_lux(struct iio_dev *indio_dev)
+ 
+ update_struct_with_max_lux:
+ 	chip->als_cur_info.lux = max_lux;
++
++	if (chip->auto_gain && !chip->settings.als_interrupt_en) {
++		gain = chip->settings.als_gain;
++		usable = tsl2772_next_gain(chip->als_cur_info.als_ch0,
++					   min(chip->als_saturation, U16_MAX),
++					   &gain);
++		if (gain != chip->settings.als_gain) {
++			ret = tsl2772_change_als_gain(indio_dev, gain);
++			if (ret < 0)
++				goto out_unlock;
++		}
++		if (!usable && repeats++ < TSL2772_AUTO_GAIN_REPEATS)
++			goto repeat;
++	}
++
+ 	ret = max_lux;
+ 
+ out_unlock:
+@@ -678,6 +753,14 @@ static int tsl2772_read_lux_coefficients(struct tsl2772_chip *chip)
+ 	}
+ 	chip->board_lux = true;
+ 
++	/*
++	 * Behind a dark glass, the default 2.72 ms at a gain of 1 count next to
++	 * nothing. Start with a useful setting and adapt the gain to the light.
++	 */
++	chip->settings.als_time = TSL2772_BOARD_ALS_TIME;
++	chip->settings.als_gain = TSL2772_BOARD_ALS_GAIN;
++	chip->auto_gain = true;
++
+ 	return 0;
+ }
+ 
+@@ -1388,26 +1471,21 @@ static int tsl2772_write_raw(struct iio_dev *indio_dev,
+ 			     long mask)
+ {
+ 	struct tsl2772_chip *chip = iio_priv(indio_dev);
++	int i;
+ 
+ 	switch (mask) {
+ 	case IIO_CHAN_INFO_CALIBSCALE:
+ 		if (chan->type == IIO_INTENSITY) {
+-			switch (val) {
+-			case 1:
+-				chip->settings.als_gain = 0;
+-				break;
+-			case 8:
+-				chip->settings.als_gain = 1;
+-				break;
+-			case 16:
+-				chip->settings.als_gain = 2;
+-				break;
+-			case 120:
+-				chip->settings.als_gain = 3;
+-				break;
+-			default:
++			for (i = 0; i < ARRAY_SIZE(tsl2772_als_gain); i++)
++				if (val == tsl2772_als_gain[i])
++					break;
++			if (i == ARRAY_SIZE(tsl2772_als_gain))
+ 				return -EINVAL;
+-			}
++
++			mutex_lock(&chip->als_mutex);
++			chip->settings.als_gain = i;
++			chip->auto_gain = false;
++			mutex_unlock(&chip->als_mutex);
+ 		} else {
+ 			switch (val) {
+ 			case 1:

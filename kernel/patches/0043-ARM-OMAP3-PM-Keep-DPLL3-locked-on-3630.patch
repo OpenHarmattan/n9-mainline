@@ -1,7 +1,7 @@
 From 780a59b76cbbee902f2cba9cb7d0d611a550565f Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Sun, 20 Dec 2026 00:04:25 +0100
-Subject: [PATCH 43/85] ARM: OMAP3: PM: Keep DPLL3 locked on 3630
+Subject: [PATCH 43/87] ARM: OMAP3: PM: Keep DPLL3 locked on 3630
 
 DM3730 advisory 1.85 ("PRCM DPLL Control FSM Removes SDRC_IDLEREQ Before
 DPLL3 Locks", SPRZ319): with DPLL3 in automatic mode, a wakeup while it

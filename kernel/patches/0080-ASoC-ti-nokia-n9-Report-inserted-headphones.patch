@@ -1,0 +1,138 @@
+From 240bee8b6fe2e5b4d701ec53adaf0ed7482d6d13 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 23 Dec 2026 18:49:34 +0100
+Subject: [PATCH 80/87] ASoC: ti: nokia-n9: Report inserted headphones
+
+Report the state of the optional plug detection GPIO as a headphone
+jack, so that user space can offer the headphone output only while
+something is plugged in. The line does not tell what was plugged in;
+every plug is reported as headphones.
+---
+ sound/soc/ti/nokia-n9.c | 66 +++++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 63 insertions(+), 3 deletions(-)
+
+diff --git a/sound/soc/ti/nokia-n9.c b/sound/soc/ti/nokia-n9.c
+index 26f75a80867..d5806dccac9 100644
+--- a/sound/soc/ti/nokia-n9.c
++++ b/sound/soc/ti/nokia-n9.c
+@@ -4,6 +4,8 @@
+ #include <linux/module.h>
+ #include <linux/of.h>
+ #include <linux/platform_device.h>
++#include <linux/property.h>
++#include <sound/jack.h>
+ #include <sound/soc.h>
+ 
+ #include "../codecs/tlv320dac33.h"
+@@ -15,6 +17,8 @@ struct n9_headphones {
+ 	struct snd_soc_dai_link_component codec;
+ 	struct snd_soc_dai_link_component platform;
+ 	struct snd_soc_aux_dev amp;
++	struct snd_soc_jack jack;
++	struct snd_soc_jack_gpio jack_gpio;
+ };
+ 
+ static const struct snd_soc_dapm_widget n9_widgets[] = {
+@@ -28,6 +32,34 @@ static const struct snd_soc_dapm_route n9_routes[] = {
+ 	{ "Headphone", NULL, "TPA6140A2 HPRIGHT" },
+ };
+ 
++static int n9_jack_init(struct snd_soc_card *card)
++{
++	struct n9_headphones *priv = snd_soc_card_get_drvdata(card);
++	int ret;
++
++	if (!device_property_present(card->dev, "hp-det-gpios"))
++		return 0;
++
++	/*
++	 * The jack has no DAPM pins on purpose. The DAC33 provides the bit
++	 * clock, so powering its path down when the plug is pulled out would
++	 * stall a running stream before user space can move it elsewhere.
++	 */
++	ret = snd_soc_card_jack_new(card, "Headphone Jack", SND_JACK_HEADPHONE,
++				    &priv->jack);
++	if (ret)
++		return ret;
++
++	priv->jack_gpio = (struct snd_soc_jack_gpio) {
++		.gpiod_dev = card->dev,
++		.name = "hp-det",
++		.report = SND_JACK_HEADPHONE,
++		.debounce_time = 200,
++	};
++
++	return snd_soc_jack_add_gpios(&priv->jack, 1, &priv->jack_gpio);
++}
++
+ static int n9_dac33_init(struct snd_soc_pcm_runtime *rtd)
+ {
+ 	int ret;
+@@ -39,8 +71,21 @@ static int n9_dac33_init(struct snd_soc_pcm_runtime *rtd)
+ 	if (ret)
+ 		return ret;
+ 
+-	return snd_soc_limit_volume(rtd->card,
+-				    "TPA6140A2 Headphone Playback Volume", 21);
++	ret = snd_soc_limit_volume(rtd->card,
++				   "TPA6140A2 Headphone Playback Volume", 21);
++	if (ret)
++		return ret;
++
++	return n9_jack_init(rtd->card);
++}
++
++static void n9_dac33_exit(struct snd_soc_pcm_runtime *rtd)
++{
++	struct n9_headphones *priv = snd_soc_card_get_drvdata(rtd->card);
++
++	/* Stop the interrupt before the card frees the jack. */
++	if (priv->jack_gpio.jack)
++		snd_soc_jack_free_gpios(&priv->jack, 1, &priv->jack_gpio);
+ }
+ 
+ static void n9_put_nodes(void *data)
+@@ -89,6 +134,7 @@ static int n9_headphones_probe(struct platform_device *pdev)
+ 			   SND_SOC_DAIFMT_CBP_CFP,
+ 		.playback_only = 1,
+ 		.init = n9_dac33_init,
++		.exit = n9_dac33_exit,
+ 	};
+ 
+ 	priv->card = (struct snd_soc_card) {
+@@ -106,13 +152,26 @@ static int n9_headphones_probe(struct platform_device *pdev)
+ 		.num_dapm_routes = ARRAY_SIZE(n9_routes),
+ 	};
+ 
+-	ret = devm_snd_soc_register_card(dev, &priv->card);
++	snd_soc_card_set_drvdata(&priv->card, priv);
++
++	/*
++	 * Not devm: the jack's GPIO cannot be taken off the devres list any
++	 * more once the driver core has started to release that list.
++	 */
++	ret = snd_soc_register_card(&priv->card);
+ 	if (ret)
+ 		return dev_err_probe(dev, ret, "Failed to register headphone card\n");
+ 
+ 	return 0;
+ }
+ 
++static void n9_headphones_remove(struct platform_device *pdev)
++{
++	struct snd_soc_card *card = platform_get_drvdata(pdev);
++
++	snd_soc_unregister_card(card);
++}
++
+ static const struct of_device_id n9_headphones_of_match[] = {
+ 	{ .compatible = "nokia,n9-headphones" },
+ 	{ }
+@@ -126,6 +185,7 @@ static struct platform_driver n9_headphones_driver = {
+ 		.of_match_table = n9_headphones_of_match,
+ 	},
+ 	.probe = n9_headphones_probe,
++	.remove = n9_headphones_remove,
+ };
+ module_platform_driver(n9_headphones_driver);
+ 

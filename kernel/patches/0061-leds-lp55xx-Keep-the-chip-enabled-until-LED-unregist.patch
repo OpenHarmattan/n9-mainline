@@ -1,0 +1,99 @@
+From e736893376abc4b0cce5ab51ddb2e11d2dd610c0 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Tue, 22 Dec 2026 12:36:50 +0100
+Subject: [PATCH 61/87] leds: lp55xx: Keep the chip enabled until LED
+ unregister
+
+LED class teardown switches the output off and flushes pending brightness
+work. With managed LED registrations this happens after the I2C remove
+callback. Powering the LP55xx off in remove causes a final brightness
+write to fail with -EREMOTEIO. Use a managed disable action registered
+before the LED devices, so they are released while the chip is powered.
+Also power down on a failed chip detection.
+---
+ drivers/leds/leds-lp55xx-common.c | 29 ++++++++++++++---------------
+ 1 file changed, 14 insertions(+), 15 deletions(-)
+
+diff --git a/drivers/leds/leds-lp55xx-common.c b/drivers/leds/leds-lp55xx-common.c
+index af6c61f0532..e1e8231449c 100644
+--- a/drivers/leds/leds-lp55xx-common.c
++++ b/drivers/leds/leds-lp55xx-common.c
+@@ -1014,12 +1014,13 @@ bool lp55xx_is_extclk_used(struct lp55xx_chip *chip)
+ }
+ EXPORT_SYMBOL_GPL(lp55xx_is_extclk_used);
+ 
+-static void lp55xx_deinit_device(struct lp55xx_chip *chip)
++static void lp55xx_deinit_device(void *data)
+ {
++	struct lp55xx_chip *chip = data;
+ 	struct lp55xx_platform_data *pdata = chip->pdata;
+ 
+ 	if (pdata->enable_gpiod)
+-		gpiod_set_value(pdata->enable_gpiod, 0);
++		gpiod_set_value_cansleep(pdata->enable_gpiod, 0);
+ }
+ 
+ static int lp55xx_init_device(struct lp55xx_chip *chip)
+@@ -1065,14 +1066,13 @@ static int lp55xx_init_device(struct lp55xx_chip *chip)
+ 	ret = lp55xx_post_init_device(chip);
+ 	if (ret) {
+ 		dev_err(dev, "post init device err: %d\n", ret);
+-		goto err_post_init;
++		goto err;
+ 	}
+ 
+ 	return 0;
+ 
+-err_post_init:
+-	lp55xx_deinit_device(chip);
+ err:
++	lp55xx_deinit_device(chip);
+ 	return ret;
+ }
+ 
+@@ -1339,26 +1339,26 @@ int lp55xx_probe(struct i2c_client *client)
+ 
+ 	ret = lp55xx_init_device(chip);
+ 	if (ret)
+-		goto err_init;
++		return ret;
++
++	/* Keep the chip enabled until managed LED devices are unregistered. */
++	ret = devm_add_action_or_reset(&client->dev, lp55xx_deinit_device, chip);
++	if (ret)
++		return ret;
+ 
+ 	dev_info(&client->dev, "%s Programmable led chip found\n", id->name);
+ 
+ 	ret = lp55xx_register_leds(led, chip);
+ 	if (ret)
+-		goto err_out;
++		return ret;
+ 
+ 	ret = lp55xx_register_sysfs(chip);
+ 	if (ret) {
+ 		dev_err(&client->dev, "registering sysfs failed\n");
+-		goto err_out;
++		return ret;
+ 	}
+ 
+ 	return 0;
+-
+-err_out:
+-	lp55xx_deinit_device(chip);
+-err_init:
+-	return ret;
+ }
+ EXPORT_SYMBOL_GPL(lp55xx_probe);
+ 
+@@ -1367,9 +1367,8 @@ void lp55xx_remove(struct i2c_client *client)
+ 	struct lp55xx_led *led = i2c_get_clientdata(client);
+ 	struct lp55xx_chip *chip = led->chip;
+ 
+-	lp55xx_stop_all_engine(chip);
+ 	lp55xx_unregister_sysfs(chip);
+-	lp55xx_deinit_device(chip);
++	lp55xx_stop_all_engine(chip);
+ }
+ EXPORT_SYMBOL_GPL(lp55xx_remove);
+ 

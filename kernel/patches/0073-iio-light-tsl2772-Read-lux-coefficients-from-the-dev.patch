@@ -1,0 +1,108 @@
+From f69fbb87e850869dd95cd38c4624d501336ae81a Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 23 Dec 2026 16:47:47 +0100
+Subject: [PATCH 73/87] iio: light: tsl2772: Read lux coefficients from the
+ device tree
+
+Boards with a dark cover glass need their own lux equations. They can
+be set through the lux table in sysfs, but the kernel should know them
+from the start.
+
+Read them from amstaos,lux-coefficients, and refuse to probe with an
+invalid table instead of reporting wrong light levels.
+---
+ drivers/iio/light/tsl2772.c | 50 ++++++++++++++++++++++++++++++++++---
+ 1 file changed, 46 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/iio/light/tsl2772.c b/drivers/iio/light/tsl2772.c
+index 3819996f6b7..6b973db4f1b 100644
+--- a/drivers/iio/light/tsl2772.c
++++ b/drivers/iio/light/tsl2772.c
+@@ -184,6 +184,7 @@ struct tsl2772_chip {
+ 	const struct tsl2772_chip_info	*chip_info;
+ 	const struct iio_info *info;
+ 	s64 event_timestamp;
++	bool board_lux; /* the lux table is made for this board */
+ 	/*
+ 	 * This structure is intentionally large to accommodate
+ 	 * updates via sysfs.
+@@ -626,10 +627,48 @@ static int tsl2772_read_prox_diodes(struct tsl2772_chip *chip)
+ 	return 0;
+ }
+ 
+-static void tsl2772_parse_dt(struct tsl2772_chip *chip)
++static int tsl2772_read_lux_coefficients(struct tsl2772_chip *chip)
++{
++	static const char prop[] = "amstaos,lux-coefficients";
++	u32 val[(TSL2772_MAX_LUX_TABLE_SIZE - 1) * 2];
++	struct device *dev = &chip->client->dev;
++	int i, n, ret;
++
++	if (!device_property_present(dev, prop))
++		return 0;
++
++	n = device_property_count_u32(dev, prop);
++	if (n < 0)
++		return dev_err_probe(dev, n, "Invalid %s\n", prop);
++	if (n == 0 || n % 2 || n > ARRAY_SIZE(val))
++		return dev_err_probe(dev, -EINVAL, "Invalid length %d of %s\n",
++				     n, prop);
++
++	ret = device_property_read_u32_array(dev, prop, val, n);
++	if (ret)
++		return dev_err_probe(dev, ret, "Failed to read %s\n", prop);
++
++	memset(chip->tsl2772_device_lux, 0, sizeof(chip->tsl2772_device_lux));
++	for (i = 0; i < n / 2; i++) {
++		/* A zero would end the table */
++		if (!val[2 * i])
++			return dev_err_probe(dev, -EINVAL,
++					     "Zero channel 0 factor in %s\n",
++					     prop);
++		chip->tsl2772_device_lux[i].ch0 = val[2 * i];
++		chip->tsl2772_device_lux[i].ch1 = val[2 * i + 1];
++	}
++	chip->board_lux = true;
++
++	return 0;
++}
++
++static int tsl2772_parse_dt(struct tsl2772_chip *chip)
+ {
+ 	tsl2772_read_prox_led_current(chip);
+ 	tsl2772_read_prox_diodes(chip);
++
++	return tsl2772_read_lux_coefficients(chip);
+ }
+ 
+ /**
+@@ -639,7 +678,7 @@ static void tsl2772_parse_dt(struct tsl2772_chip *chip)
+  *
+  * @chip:               pointer to device structure.
+  */
+-static void tsl2772_defaults(struct tsl2772_chip *chip)
++static int tsl2772_defaults(struct tsl2772_chip *chip)
+ {
+ 	/* If Operational settings defined elsewhere.. */
+ 	if (chip->pdata && chip->pdata->platform_default_settings)
+@@ -659,7 +698,7 @@ static void tsl2772_defaults(struct tsl2772_chip *chip)
+ 		       tsl2772_default_lux_table_group[chip->id],
+ 		       TSL2772_DEFAULT_TABLE_BYTES);
+ 
+-	tsl2772_parse_dt(chip);
++	return tsl2772_parse_dt(chip);
+ }
+ 
+ /**
+@@ -1878,7 +1917,10 @@ static int tsl2772_probe(struct i2c_client *clientp)
+ 		indio_dev->channels = chip->chip_info->channel_without_events;
+ 	}
+ 
+-	tsl2772_defaults(chip);
++	ret = tsl2772_defaults(chip);
++	if (ret)
++		return ret;
++
+ 	ret = tsl2772_chip_on(indio_dev);
+ 	if (ret < 0)
+ 		return ret;

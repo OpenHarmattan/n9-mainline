@@ -1,0 +1,38 @@
+From cf512e4b25f1141c2a7072a95ba160f877fd3d35 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 23 Dec 2026 20:10:36 +0100
+Subject: [PATCH 84/87] HSI: omap_ssi_port: Acknowledge a spurious error
+ interrupt
+
+If the port reports an error, but its error register reads 0, ssi_error()
+returns without acknowledging the interrupt. ssi_pio_thread() loops until
+no enabled interrupt is pending, so it sees the same error again and never
+ends.
+
+Clear the interrupt status in this case too. Warn about it with a rate
+limit, and print "SSI error" only for a real error.
+---
+ drivers/hsi/controllers/omap_ssi_port.c | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/hsi/controllers/omap_ssi_port.c b/drivers/hsi/controllers/omap_ssi_port.c
+index a6d654be8c4..16b8eaafd8e 100644
+--- a/drivers/hsi/controllers/omap_ssi_port.c
++++ b/drivers/hsi/controllers/omap_ssi_port.c
+@@ -799,11 +799,14 @@ static void ssi_error(struct hsi_port *port)
+ 
+ 	/* ACK error */
+ 	err = readl(omap_port->ssr_base + SSI_SSR_ERROR_REG);
+-	dev_err(&port->device, "SSI error: 0x%02x\n", err);
+ 	if (!err) {
+-		dev_dbg(&port->device, "spurious SSI error ignored!\n");
++		/* Still acknowledge it, or ssi_pio_thread() never gets done */
++		dev_warn_ratelimited(&port->device, "spurious SSI error ignored\n");
++		writel_relaxed(SSI_ERROROCCURED,
++			       omap_ssi->sys + SSI_MPU_STATUS_REG(port->num, 0));
+ 		return;
+ 	}
++	dev_err(&port->device, "SSI error: 0x%02x\n", err);
+ 	spin_lock(&omap_ssi->lock);
+ 	/* Cancel all GDD read transfers */
+ 	for (i = 0, val = 0; i < SSI_MAX_GDD_LCH; i++) {

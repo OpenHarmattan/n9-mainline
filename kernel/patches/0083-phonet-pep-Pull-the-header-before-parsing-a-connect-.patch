@@ -1,0 +1,37 @@
+From b166837177b6da4cb8b55ee61db4287d8a57012a Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 23 Dec 2026 20:10:52 +0100
+Subject: [PATCH 83/87] phonet: pep: Pull the header before parsing a connect
+ request
+
+pep_sock_accept() only makes sure that the pipe header of the connect
+request is in the linear part of the skb. pep_get_sb() then reads the
+sub-blocks from skb->data, which still points at that header. It takes
+the header for a sub-block, fails, and the request is dropped without an
+answer.
+
+Pull the header first, as pep_connresp_rcv() does. pnp_hdr() uses the
+transport header, so the later accesses are not affected.
+
+Without this, a modem that opens the data pipe with sub-blocks never
+gets a reply, and setting up mobile data times out. Seen with the modem
+of a Nokia N9.
+---
+ net/phonet/pep.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/net/phonet/pep.c b/net/phonet/pep.c
+index bd1cdd00edf..2202eaf821e 100644
+--- a/net/phonet/pep.c
++++ b/net/phonet/pep.c
+@@ -801,8 +801,9 @@ static struct sock *pep_sock_accept(struct sock *sk,
+ 	}
+ 	sk_acceptq_removed(sk);
+ 
++	/* pep_get_sb() reads from skb->data, so the header has to go */
+ 	err = -EPROTO;
+-	if (!pskb_may_pull(skb, sizeof(*hdr) + 4))
++	if (!pskb_pull(skb, sizeof(*hdr) + 4))
+ 		goto drop;
+ 
+ 	hdr = pnp_hdr(skb);
