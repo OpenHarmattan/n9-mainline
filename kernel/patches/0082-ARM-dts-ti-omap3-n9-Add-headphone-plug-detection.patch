@@ -1,4 +1,4 @@
-From 7dd59f0b86898a38d48f575944516bcf5e44bfb9 Mon Sep 17 00:00:00 2001
+From 82136f9fbcdb5a7cd2dd2b63949ac76f0c1855de Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 23 Dec 2026 18:49:34 +0100
 Subject: [PATCH 82/85] ARM: dts: ti: omap3-n9: Add headphone plug detection

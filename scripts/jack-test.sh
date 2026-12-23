@@ -3,12 +3,13 @@
 # Usage: scripts/jack-test.sh MODE
 #   state   jack, detection and TV-out lines, PipeWire outputs (a few seconds)
 #   inject  simulated plugging, nothing plugged in, no hands needed (under a minute)
+#   rebind  remove and re-add the sound card three times, plug in or out (about 15 s)
 #   plug    owner: plug in, pull out, plug in while a quiet tone plays (under a minute)
 # Logs to build/hw/jack-<time>-<mode>/.
 set -eu
 cd "$(dirname "$0")/.."
-case ${1:-} in state|inject|plug) [ $# = 1 ] ;; *) false ;; esac ||
-    { sed -n '3,7s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+case ${1:-} in state|inject|rebind|plug) [ $# = 1 ] ;; *) false ;; esac ||
+    { sed -n '3,8s/^# \{0,1\}//p' "$0" >&2; exit 2; }
 ph() {
     ssh -o UserKnownHostsFile=build/reference/known_hosts_debian -o HostKeyAlias=n9-debian \
         -o ConnectTimeout=5 root@192.168.2.15 "$@"
@@ -33,5 +34,6 @@ fi
 ph dmesg </dev/null >"$OUT/dmesg-after.txt"
 awk 'NR==FNR {seen[$0]=1; next} !($0 in seen)' "$OUT/dmesg-before.txt" "$OUT/dmesg-after.txt" |
     tee "$OUT/dmesg-new.txt"
+! grep -qE 'WARNING|BUG|Oops|Unable to handle' "$OUT/dmesg-new.txt" || status=1
 [ "$status" = 0 ] && echo "ok: $OUT" || echo "FAILED: $OUT"
 exit "$status"

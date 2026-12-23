@@ -148,6 +148,23 @@ def inject_mode(num):
         raise Failure("the jack did not return to the real state")
 
 
+def rebind_mode(num):
+    before = jack(num)
+    driver = pathlib.Path("/sys/bus/platform/drivers/nokia-n9-headphones")
+    interrupts = pathlib.Path("/proc/interrupts")
+    for i in range(3):
+        (driver / "unbind").write_text("sound-dac33")
+        if "hp-det" in interrupts.read_text():
+            raise Failure("the interrupt is still there without the card")
+        (driver / "bind").write_text("sound-dac33")
+        time.sleep(1)
+        num = card()
+        if jack(num) != before or interrupts.read_text().count("hp-det") != 1:
+            raise Failure("wrong jack state or interrupt after rebinding")
+        print(f"round {i + 1}: jack {'in' if before else 'out'}")
+    wait_right(before)
+
+
 def write_tone(path, seconds):
     frames = array.array("h")
     for i in range(480):  # ten periods of 1 kHz
@@ -192,7 +209,8 @@ def main():
     signal.signal(signal.SIGHUP, lambda *_: sys.exit(129))
     try:
         num = card()
-        {"state": show, "inject": inject_mode, "plug": plug_mode}[sys.argv[1]](num)
+        {"state": show, "inject": inject_mode, "rebind": rebind_mode,
+         "plug": plug_mode}[sys.argv[1]](num)
     except Failure as err:
         sys.exit(f"FAIL: {err}")
 

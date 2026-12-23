@@ -1,4 +1,4 @@
-From 239a4f2cac86f855d6552f76af2385e3844c2877 Mon Sep 17 00:00:00 2001
+From 01360ef98e8e2818c0ff0e0402f20d06e0e42e0d Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 23 Dec 2026 18:49:34 +0100
 Subject: [PATCH 83/85] ARM: dts: ti: omap3-n9: Keep the AV socket in audio
