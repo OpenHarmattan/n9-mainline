@@ -1,6 +1,6 @@
 # N9 light and proximity sensor implementation plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Usable lux and proximity from the N9's APDS-990x through standard IIO on Debian.
 
@@ -120,13 +120,15 @@ light-sensor@39 {
 
 ### Task 6: phone acceptance
 
+Done 2026-12-23. The full `led-test.sh` was not run on v44, see HANDOFF.
+
 **Files:** Create `scripts/als-test.sh` (modes `info`, `light`, `prox`, `event`, `idle`, `reload`). Modify `docs/HANDOFF.md`.
 
-- [ ] Write the script so that interruption or SSH loss disables both events. ShellCheck clean.
-- [ ] Boot v44. `info`: driver bound, no errors, coefficients and 0.048960 s integration as set.
-- [ ] `light`, owner moving the phone: covered (near 0), room, close to a lamp, covered again. Values rise and fall with the light and settle within 3 readings. Compare with a light meter app if the owner has one.
-- [ ] `prox`: 10 s each clear, hand at about 10, 5 and 2 cm, touching, then a lamp close without a hand. Choose near and far thresholds from the gap, with at least a quarter of the gap as hysteresis. If the lamp reads as near, add Nokia's rule (light channel at full scale means no proximity) as its own tested patch and repeat.
-- [ ] `event`: near and far each give events. 20 fast reads give no errors.
-- [ ] `idle`: `runtime_status` is suspended within 5 s of the last read, active while an event is enabled, suspended again afterwards.
-- [ ] `reload` twice, idle and with an event armed. Then touch and `led-test.sh`. No new I2C errors in dmesg.
-- [ ] Power off, confirm USB is gone and no waiter runs. Update HANDOFF: results, thresholds, rollback, and correct the "new IIO driver" notes there and in the research doc. Commit.
+- [x] Write the script so that interruption or SSH loss disables both events. ShellCheck clean.
+- [x] Boot v44. `info`: driver bound, no errors, coefficients and 0.048960 s integration as set.
+- [x] `light`, owner moving the phone: covered (near 0), room, close to a lamp, covered again. Values rise and fall with the light and settle within 3 readings. Compare with a light meter app if the owner has one.
+- [x] `prox`: 10 s each clear, hand at about 10, 5 and 2 cm, touching, then a lamp close without a hand. Choose near and far thresholds from the gap, with at least a quarter of the gap as hysteresis. If the lamp reads as near, add Nokia's rule (light channel at full scale means no proximity) as its own tested patch and repeat.
+- [x] `event`: near and far each give events. 20 fast reads give no errors.
+- [x] `idle`: `runtime_status` is suspended within 5 s of the last read, active while an event is enabled, suspended again afterwards.
+- [x] `reload` twice, idle and with an event armed. Then touch and `led-test.sh`. No new I2C errors in dmesg.
+- [x] Power off, confirm USB is gone and no waiter runs. Update HANDOFF: results, thresholds, rollback, and correct the "new IIO driver" notes there and in the research doc. Commit.

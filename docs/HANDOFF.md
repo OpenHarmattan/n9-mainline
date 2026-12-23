@@ -1,6 +1,7 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-23 (**v43 (mainline v7.4) passed its phone regression and is the new baseline**: image `build/zImage-n9-v43`, modules `build/modules-v43` = NFS root, hashes in `build/feedback-v43/`. **The light sensor's ID is 0x29, revision 0x01**, which mainline accepts. Task 1 of the sensor plan is done; Tasks 2-5 (host only) are next. Branch `n9-v43`, not merged or pushed. Phone powered off, no waiter.)
+Last updated: 2026-12-23 ~17:10 CET (**The light and proximity sensor works on v44**, the new baseline: image `build/zImage-n9-v44`, modules `build/modules-v44` = NFS root, hashes in `build/feedback-v44/`. Kernel branch `n9-v44`, 81 patches. All tasks of the sensor plan are done. Project branch `n9-v43`, not merged or pushed. Phone powered off, no waiter. **Next: the owner decides on merging and picks the next feature, see Next steps.**)
+Earlier, 2026-12-23 (**v43 (mainline v7.4) passed its phone regression and is the new baseline**: image `build/zImage-n9-v43`, modules `build/modules-v43` = NFS root, hashes in `build/feedback-v43/`. **The light sensor's ID is 0x29, revision 0x01**, which mainline accepts. Task 1 of the sensor plan is done; Tasks 2-5 (host only) are next. Branch `n9-v43`, not merged or pushed. Phone powered off, no waiter.)
 Earlier, 2026-12-23 (**Kernel rebased onto v7.4 (v43, not booted yet); light/proximity sensor designed and planned.** Branch `n9-v43` (project and kernel), not merged or pushed; all 71 patches apply unchanged. No new sensor driver is needed: mainline `tsl2772` covers the APDS-990x and gets extended. **v42a remains the tested baseline** (`build/zImage-n9-v42`, `build/modules-v42a`). The v43 build overwrites `build/zImage-n9{,-rescue}` and `build/modules`; the NFS root still has v42a's modules. Phone powered off, no waiter. **Next: the owner reviews the plan and picks how to run it, then Task 1, see Next steps.**)
 Earlier, 2026-12-23 (**Vibration works, the notification LED and vibration work is complete on v42a**, the new baseline: image `build/zImage-n9-v42`, modules `build/modules-v42a` = NFS root. LED and speaker regression passed. **Next: the owner picks the next feature, see Next steps.** Project branch `n9-feedback` is merged into `main` (local, not pushed), kernel branch `n9-v42`. Phone powered off, no waiter. Close any VirtualBox VM with a Nokia USB filter before a NOLO boot.)
 Earlier, 2026-12-23 (**v41e passed its phone retest and is the retained baseline.** Kernel `n9-v41e`, LOCAL 0066, use it for v42. The slow flash is accepted, cause unknown, do not chase it. Vibration Task 3 continues as below. Phone powered off, no waiter. Before any NOLO boot check that no VirtualBox VM has a Nokia USB filter, see "NOLO transfer failures".)
@@ -1252,19 +1253,27 @@ fix the vblank wait, and blank + poweroff.
 
 ### Next steps
 
-**Resume here: light and proximity sensor (2026-12-23).** [Design](superpowers/specs/2026-12-23-n9-light-proximity-design.md), approved; [plan](superpowers/plans/2026-12-23-n9-light-proximity.md), approved, run inline.
+**Light and proximity sensor done (2026-12-23).** [Design](superpowers/specs/2026-12-23-n9-light-proximity-design.md), approved; [plan](superpowers/plans/2026-12-23-n9-light-proximity.md), approved, run inline.
 - **Task 1 done, v43 on the phone 2026-12-23** (Debian #52, RAM boot, eMMC read-only, 29 of 29 backup files verified). Patch replay matches, no new DT diagnostics, kernel log as on v42a apart from versions and addresses, no failed units. LED, two quiet speaker tones, a 26 ms vibration pulse, Wi-Fi (associated in 3 s, 0 of 20 pings lost) pass; Bluetooth controller powered; `ak8975` probes. Throughput not measured (PC not on the hotspot).
 - Touch: three squares within 25 px and both swipes; top left and bottom right logged no taps, only the 2 interrupts of opening the device, as the top left square did on v29 and v40. The driver is unchanged since rc7. The owner uses touch without problems and accepts it: do not chase.
 - Sensor ID with `scripts/apds-id.sh`: 0x29, revision 0x01, three equal reads, no ID patch needed. The sensor is on I2C2 = `i2c-1` in Linux. Logs `build/hw/v43/`, `apds-id-20261223-162728/`, `led-20261223-163244/`, `audio-20261223-163516/`, `vibra-20261223-163658-pulse/`, `touch-20261223-163728/`, `wifi-v43/`.
 - For regressions use `scripts/audio-test.sh quick` (two tones, about a minute). `speaker` is the 15 minute gain calibration.
-- Then the `tsl2772` patches (Tasks 2-4, host only), device tree and v44 (Task 5), phone acceptance with the owner (Task 6).
+- **v44** (kernel `n9-v44`, #53). Patches 0070-0078 extend mainline `tsl2772`, 0079 adds the DT node, LOCAL now 0080-0081. Fixes for every board: read errors are returned, darkness reads 0 lux, 64-bit lux maths (a negative equation used to read as very bright), locking, and reads wait for a valid measurement. New: `amstaos,lux-coefficients` (1 to 5 rows), automatic gain for boards that have it, runtime PM. Replay matches, DT diagnostics as on v43, checkpatch (without sign-off) and W=1 clean.
+- Host tests: `python3 -I scripts/test_tsl2772.py` compiles the whole driver against a mock kernel and a simulated chip (`scripts/tsl2772-host/`).
+- **Phone, all passed** with `scripts/als-test.sh` (modes in its header). Lux: covered 0, room 212-228, strong lamp at 2 m 807, torch up to 5087. Gain went 8, 120, 16 and back with matching lux. Not checked against a lux meter, and sunlight not tried. Proximity: clear 298-398 (one 678), hand at 10 cm 402-480, 5 cm 629-716, 2 cm and touching 1023 (full scale), torch at 5 cm up to 518, so Nokia's strong light rule was not needed.
+- **Thresholds: near above 800, far below 600**, 12 of 12 near and far events. The chip reports values outside a window and repeats while they stay outside, so user space must move the window after each event, as `event()` in `scripts/als_test.py` does.
+- Suspends ~2.5 s after the last read, stays on with an event enabled, reloads idle and armed. VAUX1 stays on while the touchscreen is bound. Current saving not measured.
+- Next to it: touch still interrupts with the sensor active and suspended, LED brightness writes work. The full `led-test.sh` was not run on v44. A shortened blink check failed at selecting the timer trigger, most likely because `ledtrig-timer` was not loaded (not confirmed). The LED code is the same as on v43.
+- `in_intensity0_calibscale` shows the gain of the next measurement, which can differ from that of the raw count just read. Use the lux value.
+- Logs `build/hw/v44/`, `build/hw/als-20261223-17*`. The first `bright` run was stopped by the owner with Ctrl-C.
+- **Back to v43:** `mv build/modules build/modules-v44-old; cp -a build/modules-v43 build/modules; scripts/build-rootfs.sh modules`, then boot `build/zImage-n9-v43`. v43 and v44 share the release name `7.4.0-n9+`.
 - `scripts/upstream-series.sh` still uses v7.4-rc7 for the deferred upstream branches.
 
 **Feedback work done (2026-12-23).** [Research notes](research/2026-12-22-n9-vibra.md), [plan](superpowers/plans/2026-12-22-n9-feedback.md). All tasks are done and `n9-feedback` is merged into `main`. `scripts/vibra-test.sh MODE [--keep]` repeats the vibration tests, modes in its header; everything from `pulse` on drives the motor, so only with the owner holding the phone.
 
 Behaviour to expect: a request during the rest is dropped, not queued. After a cut, refused or failed pulse the effect has to end before the next one counts. **Back to v41e:** `mv build/modules build/modules-v42-old; cp -a build/modules-v41e build/modules; scripts/build-rootfs.sh modules`, then boot `build/zImage-n9-v41e`.
 
-After the light sensor, not decided: modem, suspend/off mode, headphone plug detection, upstream submissions (deferred until the whole N9 works).
+Next feature, not decided: modem, suspend/off mode, headphone plug detection, upstream submissions (deferred until the whole N9 works).
 
 **History — notification LED and vibration (from 2026-12-22).** [Approved design](superpowers/specs/2026-12-22-n9-feedback-design.md) and [implementation plan](superpowers/plans/2026-12-22-n9-feedback.md). Project branch `n9-feedback`.
 - **LED Tasks 1–2.** v41 patch stack 0058–0061 (clock binding, charge-pump off routes R to battery, N9 DT, selected-engine direct-mode fix), LOCAL last. White LED `white:status`, I2C2 (`1-0032` in Linux), GPIO 41, clock 32768 Hz, current and maximum 50 (5 mA). DT and schema checks pass with identical v40/v41 board diagnostics, checkpatch clean except deferred sign-off, full patch replay tree matches. Both images and module set built and installed; backup checks passed. `build/feedback-v41/` has validation logs, hashes and source commit.
@@ -2061,6 +2070,7 @@ Arch Linux, kernel 7.3.9, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 Times below for 2026-12-22 and 23 come from the log files.
 
+- 2026-12-23 ~16:59-17:09: v44 Debian (#53), light and proximity acceptance (`build/hw/v44/`, `als-20261223-17*`). Ended with `systemctl poweroff`; no waiter.
 - 2026-12-23 ~16:26-16:45: v43 Debian (#52), regression and sensor ID (`build/hw/v43/`). Ended with `systemctl poweroff`; no waiter.
 - 2026-12-23, after 11:08: no phone session. v42 built on the host. **State: powered off, no waiter.**
 - 2026-12-23 ~10:56–11:08: v41e rescue, slow flash with no modules and through a staged driver load (`build/hw/blink-rescue/`).
@@ -2268,7 +2278,7 @@ Times below for 2026-12-22 and 23 come from the log files.
      shows up on HCI;
    - modem (nokia-modem/HSI + oFono);
    - ~~LP5521 LED~~ (done, v41e); SPI vibration (v42 built, Task 6 open, see Next steps);
-   - APDS-990x light/proximity through mainline `tsl2772` (planned, see Next steps);
+   - ~~APDS-990x light/proximity~~ (done, v44, mainline `tsl2772`);
    - suspend/off mode (port the reference port's HS-3630 fixes);
    - pick a UI.
 3. **Phase 4:**

@@ -97,6 +97,13 @@ def prox():
            lambda: (int(rd(PROX)), rd(LUX)))
 
 
+def bright():
+    print("lux, ch0, ch1, gain, proximity")
+    phases(["TORCH (a phone's flash LED) shining at the top of the glass from about 20 cm",
+            "Same torch, SLOWLY closer to about 5 cm", "Torch OFF, nothing near"], 5,
+           lambda: (int(rd(LUX)), rd(CH0), rd(CH1), rd(GAIN), rd(PROX)))
+
+
 def event(near, far):
     """The chip reports values outside a window, so move the window after each event."""
     fd = os.open(f"/dev/{DEV.name}", os.O_RDONLY)
@@ -173,7 +180,7 @@ def stop(*_):
 for sig in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT):
     signal.signal(sig, stop)
 DEV = find()
-MODES = {"info": info, "light": light, "prox": prox, "event": event, "idle": idle,
+MODES = {"info": info, "light": light, "prox": prox, "bright": bright, "event": event, "idle": idle,
          "reload": reload}
 try:
     MODES[sys.argv[1]](*map(int, sys.argv[2:]))
