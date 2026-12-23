@@ -199,6 +199,11 @@ def rebind_mode(num):
     wait_right(before)
 
 
+def player_command(volume, tone):
+    """WirePlumber would otherwise save the volume for everything that plays music."""
+    return AS_USER + ["pw-play", "-P", "{ state.restore-props = false }", "--volume", volume, str(tone)]
+
+
 def write_tone(path, seconds):
     frames = array.array("h")
     for i in range(480):  # ten periods of 1 kHz
@@ -217,7 +222,7 @@ def plug_mode(num):
         os.chmod(tmp, 0o755)
         tone = pathlib.Path(tmp, "tone.wav")
         write_tone(tone, 60)
-        player = subprocess.Popen(AS_USER + ["pw-play", "--volume", "0.3", str(tone)])
+        player = subprocess.Popen(player_command("0.3", tone))
         try:
             time.sleep(2)
             wait_right(False, stream=True)
@@ -267,7 +272,7 @@ def bt_mode(num):
             os.chmod(tmp, 0o755)
             tone = pathlib.Path(tmp, "tone.wav")
             write_tone(tone, 60)
-            player = subprocess.Popen(AS_USER + ["pw-play", "--volume", "0.5", str(tone)])
+            player = subprocess.Popen(player_command("0.5", tone))
             try:
                 time.sleep(2)
                 print("headphones in, speaker connected")

@@ -100,7 +100,7 @@ play_file() {
     ssh_phone "cat >'$REMOTE/play.wav'" <"$1"
     amp_log before-play
     if [ "$MODE" = pipewire ]; then
-        ph "runuser -u n9 -- env XDG_RUNTIME_DIR=/run/user/1000 pw-play --volume 0.3 '$REMOTE/play.wav'" >"$OUT/$2-play.log" 2>&1 &
+        ph "runuser -u n9 -- env XDG_RUNTIME_DIR=/run/user/1000 pw-play -P '{ state.restore-props = false }' --volume 0.3 '$REMOTE/play.wav'" >"$OUT/$2-play.log" 2>&1 &
     else
         ph "aplay -d 60 -D hw:$CARD,0 '$REMOTE/play.wav'" >"$OUT/$2-play.log" 2>&1 &
     fi

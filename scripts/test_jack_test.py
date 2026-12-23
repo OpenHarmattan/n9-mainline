@@ -86,6 +86,13 @@ class Control(unittest.TestCase):
             jt.card_number(text.splitlines()[0])
 
 
+class Player(unittest.TestCase):
+    def test_volume_is_not_saved_for_other_players(self):
+        cmd = jt.player_command("0.3", "/tmp/tone.wav")
+        self.assertIn("state.restore-props = false", cmd[cmd.index("-P") + 1])
+        self.assertEqual(cmd[cmd.index("--volume") + 1], "0.3")
+
+
 class Injection(unittest.TestCase):
     def test_always_switched_off(self):
         with tempfile.TemporaryDirectory() as d:
