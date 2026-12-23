@@ -1,0 +1,4 @@
+#!/bin/sh
+# Telnet on the USB address only. Wait for the address, or init's respawn floods the screen.
+until ip addr | grep -q 'inet 192\.168\.2\.15/'; do sleep 2; done
+exec /usr/sbin/telnetd -F -b 192.168.2.15 -l /bin/sh

@@ -50,21 +50,37 @@ echo 500               >$G/configs/c.1/MaxPower
 echo 02:4e:39:00:00:01 >$G/functions/ecm.usb0/dev_addr
 echo 02:4e:39:00:00:02 >$G/functions/ecm.usb0/host_addr
 ln -s $G/functions/ecm.usb0 $G/configs/c.1/
+ip link set lo up
+usb_up() {    # bind the gadget and give it its address; safe to run again
+    UDC=$(ls /sys/class/udc 2>/dev/null | head -n1)
+    [ -n "$UDC" ] || { WHY="no UDC"; return 1; }
+    [ -n "$(cat $G/UDC)" ] || echo "$UDC" >$G/UDC || { WHY="bind to $UDC failed"; return 1; }
+    IF=$(cat $G/functions/ecm.usb0/ifname 2>/dev/null)
+    IF=${IF:-usb0}
+    ip link set "$IF" up || { WHY="$IF not up"; return 1; }
+    ip addr show dev "$IF" | grep -q 'inet 192\.168\.2\.15/' ||
+        ip addr add 192.168.2.15/24 dev "$IF" || { WHY="no address on $IF"; return 1; }
+    ip route add default via 192.168.2.14 2>/dev/null
+    log "gadget bound to $UDC, network $IF 192.168.2.15/24"
+}
 i=0
 while [ -z "$(ls /sys/class/udc 2>/dev/null)" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done
-UDC=$(ls /sys/class/udc | head -n1)
-if [ -n "$UDC" ]; then
-    echo "$UDC" >$G/UDC && log "gadget bound to $UDC"
-else
-    log "no UDC found"
+if ! usb_up; then
+    # Seen once, 2026-12-23 (v46a-rescue): say why on the screen, then keep trying for 2 minutes.
+    log "USB FAILED: $WHY"
+    while read -r d; do log "USB: deferred $d"; done </sys/kernel/debug/devices_deferred
+    for d in /sys/bus/platform/devices/*musb* /sys/bus/platform/devices/*usb_otg* /sys/bus/platform/devices/*twl4030-usb*; do
+        [ -e "$d" ] && log "USB: ${d##*/} driver $(basename "$(readlink "$d/driver")")"
+    done
+    (
+        i=0
+        while [ $i -lt 24 ]; do
+            sleep 5; i=$((i+1))
+            usb_up && { log "USB came up on retry $i"; exit; }
+        done
+        log "USB still down: $WHY"
+    ) &
 fi
-IF=$(cat $G/functions/ecm.usb0/ifname 2>/dev/null)
-IF=${IF:-usb0}
-ip link set lo up
-ip link set "$IF" up
-ip addr add 192.168.2.15/24 dev "$IF"
-ip route add default via 192.168.2.14 2>/dev/null
-log "network $IF 192.168.2.15/24"
 
 [ -n "$(ls /sys/fs/pstore 2>/dev/null)" ] && log "pstore has records: $(ls /sys/fs/pstore | tr '\n' ' ')"
 log "rcS done"
