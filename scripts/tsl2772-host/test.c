@@ -4,7 +4,9 @@
 #include DRIVER
 
 s64 now_us;
-int errors_logged;
+int errors_logged, locks_held;
+struct pm pm;
+static int irq_depth;
 struct sim sim;
 struct prop props[8];
 static struct i2c_client client;
@@ -13,6 +15,11 @@ static struct iio_dev *iio;
 static irqreturn_t (*irq_fn)(int, void *);
 static void *irq_data;
 static bool verbose;
+
+#define EQ(a, b) do { long _a = (a), _b = (b); if (_a != _b) { \
+	fprintf(stderr, "%s:%d: %s is %ld, want %ld\n", __func__, __LINE__, #a, _a, _b); \
+	exit(1); } } while (0)
+
 
 /* ---- kernel ---- */
 void log_err(const char *fmt, ...)
@@ -98,6 +105,7 @@ int devm_request_threaded_irq(struct device *dev, int irq, void *hard,
 			      irqreturn_t (*fn)(int, void *), unsigned long flags,
 			      const char *name, void *data)
 {
+	irq_depth = 0;
 	irq_fn = fn;
 	irq_data = data;
 	return 0;
@@ -136,8 +144,86 @@ struct iio_dev *devm_iio_device_alloc(struct device *dev, int size)
 	iio->priv = calloc(1, size);
 	return iio;
 }
-int devm_iio_device_register(struct device *dev, struct iio_dev *d) { return 0; }
+int devm_iio_device_register(struct device *dev, struct iio_dev *d) { return sim.fail_register; }
 int iio_push_event(struct iio_dev *d, u64 code, s64 ts) { return 0; }
+
+void disable_irq(int irq) { irq_depth++; }
+void enable_irq(int irq) { assert(irq_depth > 0); irq_depth--; }
+
+static int pm_suspend_now(void)
+{
+	int ret;
+
+	pm.busy = true;
+	ret = the_driver->driver.pm->runtime_suspend(&client.dev);
+	pm.busy = false;
+	EQ(ret, 0);		/* an error would block runtime PM for good */
+	pm.active = false;
+	pm.suspends++;
+	return 0;
+}
+static int pm_resume_now(void)
+{
+	int ret;
+
+	pm.busy = true;
+	ret = the_driver->driver.pm->runtime_resume(&client.dev);
+	pm.busy = false;
+	pm.active = !ret;
+	pm.resumes++;
+	return ret;
+}
+static void pm_time(void)
+{
+	/* With the locks held, the suspend work would wait for them. */
+	if (pm.enabled && pm.active && !pm.busy && !pm.usage && !locks_held &&
+	    now_us >= pm.last_busy + (pm.autosuspend ? pm.delay_ms * 1000 : 0))
+		pm_suspend_now();
+}
+int pm_runtime_set_active(struct device *dev) { assert(!pm.enabled); pm.active = true; return 0; }
+void pm_runtime_set_autosuspend_delay(struct device *dev, int ms) { pm.delay_ms = ms; }
+void pm_runtime_use_autosuspend(struct device *dev) { pm.autosuspend = true; }
+void pm_runtime_dont_use_autosuspend(struct device *dev) { pm.autosuspend = false; }
+void pm_runtime_enable(struct device *dev) { assert(!pm.enabled); pm.enabled = true; }
+void pm_runtime_disable(struct device *dev) { assert(pm.enabled); pm.enabled = false; }
+int pm_runtime_resume_and_get(struct device *dev)
+{
+	int ret = 0;
+
+	assert(pm.enabled);
+	pm.usage++;
+	if (!pm.active)
+		ret = pm_resume_now();
+	if (ret)
+		pm.usage--;
+	return ret;
+}
+void pm_runtime_put_noidle(struct device *dev) { assert(pm.usage > 0); pm.usage--; }
+int pm_runtime_put_autosuspend(struct device *dev)
+{
+	pm.last_busy = now_us;
+	pm_runtime_put_noidle(dev);
+	return 0;
+}
+int pm_runtime_put_sync_suspend(struct device *dev)
+{
+	pm_runtime_put_noidle(dev);
+	return pm.usage ? 0 : pm_suspend_now();
+}
+static bool pm_slept;
+int pm_runtime_force_suspend(struct device *dev)
+{
+	pm_runtime_disable(dev);
+	pm_slept = pm.active;
+	return pm.active ? pm_suspend_now() : 0;
+}
+int pm_runtime_force_resume(struct device *dev)
+{
+	int ret = pm_slept && pm.usage ? pm_resume_now() : 0;
+
+	pm_runtime_enable(dev);
+	return ret;
+}
 
 /* ---- chip ---- */
 static u16 count(double per_ms, double ms, int full)
@@ -181,6 +267,7 @@ void usleep_range(unsigned long lo, unsigned long hi)
 	assert(lo <= hi);
 	now_us += lo;
 	sim_run();
+	pm_time();
 }
 void fsleep(unsigned long us) { usleep_range(us, us); }
 void msleep(unsigned int ms) { usleep_range(ms * 1000, ms * 1000); }
@@ -240,6 +327,7 @@ void sim_reset(void)
 	sim.ch1 = 30;
 	sim.prox = 300;
 	errors_logged = 0;
+	memset(&pm, 0, sizeof(pm));
 }
 #define N9_ROWS 2143409, 4094339, 458689, 824355
 static void n9(void)
@@ -258,7 +346,8 @@ static void start(void) { assert(!probe()); msleep(100); }
 static void stop(void)
 {
 	devm_release();
-	assert(!sim.powered && !sim.offline_access);
+	assert(!sim.powered && !sim.offline_access && !locks_held);
+	assert(!pm.usage && !pm.enabled);
 }
 static const struct iio_chan_spec *chan(enum iio_chan_type type, int n)
 {
@@ -277,9 +366,6 @@ static int rd(enum iio_chan_type type, int n, long mask)
 static int lux(void) { return rd(IIO_LIGHT, 0, IIO_CHAN_INFO_PROCESSED); }
 static int raw(int n) { return rd(IIO_INTENSITY, n, IIO_CHAN_INFO_RAW); }
 static int prox(void) { return rd(IIO_PROXIMITY, 0, IIO_CHAN_INFO_RAW); }
-#define EQ(a, b) do { long _a = (a), _b = (b); if (_a != _b) { \
-	fprintf(stderr, "%s:%d: %s is %ld, want %ld\n", __func__, __LINE__, #a, _a, _b); \
-	exit(1); } } while (0)
 
 /* ---- tests ---- */
 static void test_errors(void)
@@ -313,7 +399,6 @@ static void test_dark(void)
 	EQ(raw(0), 0);
 	stop();
 }
-#ifdef TEST_CALC
 /* Mainline's formula before the change, for one positive row. */
 static u32 old_row(const struct tsl2772_lux *p, u16 ch0, u16 ch1, int scale, int trim)
 {
@@ -357,8 +442,6 @@ static void test_calc(void)
 		done++;
 	}
 }
-#endif
-#ifdef TEST_COEF
 static int probe_rows(int n, const u32 *v)
 {
 	sim_reset();
@@ -401,7 +484,6 @@ static void test_coef(void)
 	EQ(strcmp(buf, "52000,115960,36400,73840,0,0\n"), 0);
 	stop();
 }
-#endif
 
 static struct tsl2772_chip *chip(void) { return iio_priv(iio); }
 static int within(int got, double want, double tolerance)
@@ -444,7 +526,6 @@ static void test_wait(void)
 		stop();
 	}
 }
-#ifdef TEST_GAIN
 static void next(int ch0, int gain, int want, bool valid)
 {
 	int got = gain;
@@ -567,6 +648,7 @@ static void test_auto(void)
 	sim_reset();
 	start();
 	EQ(chip()->settings.als_time, 255);
+	lux();
 	starts = sim.chip_starts;
 	sim.ch0 = 1;
 	msleep(100);
@@ -575,24 +657,208 @@ static void test_auto(void)
 	EQ(sim.chip_starts, starts);
 	stop();
 }
-#endif
+
+static void idle(void) { msleep(100); msleep(3000); msleep(10); }
+static int set_thresh(int val)
+{
+	return iio->info->write_event_value(iio, chan(IIO_INTENSITY, 0), IIO_EV_TYPE_THRESH,
+					    IIO_EV_DIR_RISING, IIO_EV_INFO_VALUE, val, 0);
+}
+static void test_pm(void)
+{
+	int starts;
+
+	/* Idle: off. A read gets the new light, not the count from before. */
+	sim_reset();
+	sim.sticky_valid = true;
+	n9();
+	light(300);
+	start();
+	assert(within(lux(), 300, 0.05));
+	EQ(irq_depth, 0);
+	starts = sim.chip_starts;
+	msleep(1000);
+	lux();
+	msleep(1000);
+	assert(within(lux(), 300, 0.05));
+	EQ(sim.chip_starts, starts);	/* stays on between reads 1 s apart */
+	idle();
+	EQ(sim.powered, 0);
+	EQ(irq_depth, 1);
+	light(900);
+	sim.prox = 555;
+	assert(within(lux(), 900, 0.05));
+	EQ(irq_depth, 0);
+	EQ(prox(), 555);
+	idle();
+	EQ(sim.powered, 0);
+	sim.prox = 444;
+	EQ(prox(), 444);
+	idle();
+
+	/* Settings do not wake the chip, but apply when it wakes. */
+	starts = pm.resumes;
+	EQ(set_gain(16), 0);
+	EQ(set_thresh(0x1234), 0);
+	EQ(sim.powered, 0);
+	EQ(pm.resumes, starts);
+	assert(within(lux(), 900, 0.05));
+	EQ(sim.regs[0x0f] & 3, 2);
+	EQ(sim.regs[0x06], 0x34);
+	EQ(sim.regs[0x07], 0x12);
+
+	/* An enabled event keeps it on, once. */
+	for (int type = IIO_INTENSITY; type <= IIO_PROXIMITY; type++) {
+		idle();
+		EQ(event(type, true), 0);
+		EQ(event(type, true), 0);
+		EQ(pm.usage, 1);
+		idle();
+		idle();
+		EQ(sim.powered, 1);
+		EQ(irq_depth, 0);
+		assert(sim.regs[0] & (type == IIO_INTENSITY ? 0x10 : 0x20));
+		EQ(irq_fn(1, irq_data), IRQ_HANDLED);
+		EQ(event(type, false), 0);
+		EQ(pm.usage, 0);
+		EQ(event(type, false), 0);
+		EQ(pm.usage, 0);
+		EQ(sim.regs[0] & 0x30, 0);
+		idle();
+		EQ(sim.powered, 0);
+	}
+
+	/* Calibration wakes it. */
+	EQ(in_illuminance0_target_input_store(&iio->dev, NULL, "900", 3), 3);
+	EQ(sim.powered, 0);
+	EQ(in_illuminance0_calibrate_store(&iio->dev, NULL, "1", 1), 1);
+	idle();
+	EQ(in_proximity0_calibrate_store(&iio->dev, NULL, "1", 1), 1);
+	idle();
+	EQ(sim.powered, 0);
+	EQ(pm.usage, 0);
+
+	/* System sleep: idle, just read, and with an event */
+	EQ(the_driver->driver.pm->suspend(&client.dev), 0);
+	EQ(the_driver->driver.pm->resume(&client.dev), 0);
+	EQ(sim.powered, 0);
+	assert(lux() > 0);
+	EQ(the_driver->driver.pm->suspend(&client.dev), 0);
+	EQ(sim.powered, 0);
+	EQ(the_driver->driver.pm->resume(&client.dev), 0);
+	assert(lux() > 0);
+	EQ(event(IIO_PROXIMITY, true), 0);
+	EQ(the_driver->driver.pm->suspend(&client.dev), 0);
+	EQ(sim.powered, 0);
+	EQ(the_driver->driver.pm->resume(&client.dev), 0);
+	EQ(sim.powered, 1);
+	EQ(irq_depth, 0);
+	assert(sim.regs[0] & 0x20);
+
+	/* Unbinding with armed events must not leave references behind. */
+	EQ(event(IIO_INTENSITY, true), 0);
+	EQ(pm.usage, 2);
+	stop();
+}
+static void test_pmfail(void)
+{
+	static const int regs[] = { 0x00, 0x01, 0x0f };
+
+	sim_reset();
+	n9();
+	light(300);
+	start();
+	idle();
+	sim.fail_enable = -EIO;
+	EQ(lux(), -EIO);
+	EQ(raw(1), -EIO);
+	EQ(prox(), -EIO);
+	EQ(event(IIO_PROXIMITY, true), -EIO);
+	EQ(in_illuminance0_calibrate_store(&iio->dev, NULL, "1", 1), -EIO);
+	EQ(in_proximity0_calibrate_store(&iio->dev, NULL, "1", 1), -EIO);
+	EQ(sim.powered, 0);
+	EQ(pm.usage, 0);
+	sim.fail_enable = 0;
+	EQ(event(IIO_PROXIMITY, false), 0);
+	EQ(pm.usage, 0);
+	for (unsigned int i = 0; i < ARRAY_SIZE(regs); i++) {
+		sim.fail_reg = regs[i];
+		EQ(lux(), -EREMOTEIO);
+		EQ(sim.powered, 0);
+		EQ(pm.usage, 0);
+		EQ(irq_depth, 1);
+		sim.fail_reg = -1;
+		assert(within(lux(), 300, 0.05));
+		EQ(irq_depth, 0);
+		idle();
+	}
+
+	/* A failed gain change must not leave the chip off for good. */
+	assert(within(lux(), 300, 0.05));
+	light(60000);
+	msleep(100);
+	sim.fail_reg = 0x0f;
+	EQ(lux(), -EREMOTEIO);
+	sim.fail_reg = -1;
+	assert(within(lux(), 60000, 0.05));
+
+	/* Switching an event on or off fails: state and reference agree. */
+	sim.fail_reg = 0x0f;
+	EQ(event(IIO_PROXIMITY, true), -EREMOTEIO);
+	EQ(pm.usage, 0);
+	EQ(iio->info->read_event_config(iio, chan(IIO_PROXIMITY, 0), 0, 0), 0);
+	sim.fail_reg = -1;
+	EQ(event(IIO_PROXIMITY, true), 0);
+	EQ(pm.usage, 1);
+	stop();
+
+	/* The supplies go off even if the chip does not answer. */
+	sim_reset();
+	start();
+	assert(lux() > 0);
+	sim.fail_reg = 0;
+	idle();
+	EQ(sim.powered, 0);
+	sim.fail_reg = -1;
+	assert(lux() > 0);
+	stop();
+
+	/* Probe fails at the end or in the middle. */
+	sim_reset();
+	sim.fail_register = -ENOMEM;
+	EQ(probe(), -ENOMEM);
+	EQ(sim.powered, 0);
+	EQ(pm.enabled, false);
+	EQ(pm.usage, 0);
+	sim_reset();
+	sim.fail_reg = 0x0f;
+	EQ(probe(), -EREMOTEIO);
+	EQ(sim.powered, 0);
+	EQ(sim.offline_access, 0);
+
+	/* Without an interrupt */
+	sim_reset();
+	client.irq = 0;
+	irq_depth = 0;
+	start();
+	idle();
+	assert(lux() > 0);
+	EQ(irq_depth, 0);
+	stop();
+}
 
 int main(int argc, char **argv)
 {
 	static const struct { const char *name; void (*fn)(void); } tests[] = {
 		{ "errors", test_errors },
 		{ "dark", test_dark },
-#ifdef TEST_CALC
 		{ "calc", test_calc },
-#endif
-#ifdef TEST_COEF
 		{ "coef", test_coef },
-#endif
 		{ "wait", test_wait },
-#ifdef TEST_GAIN
 		{ "gain", test_gain },
 		{ "auto", test_auto },
-#endif
+		{ "pm", test_pm },
+		{ "pmfail", test_pmfail },
 	};
 
 	verbose = getenv("VERBOSE");

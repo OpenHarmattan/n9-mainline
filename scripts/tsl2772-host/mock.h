@@ -46,9 +46,10 @@ static inline s64 ktime_us_delta(ktime_t a, ktime_t b) { return (a - b) / 1000; 
 
 /* Locks: no recursion, no unlock without a lock. */
 struct mutex { int held; };
+extern int locks_held;
 static inline void mutex_init(struct mutex *m) { m->held = 0; }
-static inline void mutex_lock(struct mutex *m) { assert(!m->held); m->held = 1; }
-static inline void mutex_unlock(struct mutex *m) { assert(m->held); m->held = 0; }
+static inline void mutex_lock(struct mutex *m) { assert(!m->held); m->held = 1; locks_held++; }
+static inline void mutex_unlock(struct mutex *m) { assert(m->held); m->held = 0; locks_held--; }
 
 /* Devices */
 struct device { void *drvdata; };
@@ -100,6 +101,28 @@ typedef int irqreturn_t;
 int devm_request_threaded_irq(struct device *dev, int irq, void *hard,
 			      irqreturn_t (*fn)(int, void *), unsigned long flags,
 			      const char *name, void *data);
+
+void disable_irq(int irq);
+void enable_irq(int irq);
+
+/* Runtime PM: suspends by itself when time passes */
+extern struct pm { int usage; bool enabled, active, busy, autosuspend; int delay_ms; s64 last_busy;
+	int suspends, resumes; } pm;
+int pm_runtime_set_active(struct device *dev);
+void pm_runtime_set_autosuspend_delay(struct device *dev, int ms);
+void pm_runtime_use_autosuspend(struct device *dev);
+void pm_runtime_dont_use_autosuspend(struct device *dev);
+void pm_runtime_enable(struct device *dev);
+void pm_runtime_disable(struct device *dev);
+int pm_runtime_resume_and_get(struct device *dev);
+int pm_runtime_put_autosuspend(struct device *dev);
+int pm_runtime_put_sync_suspend(struct device *dev);
+void pm_runtime_put_noidle(struct device *dev);
+int pm_runtime_force_suspend(struct device *dev);
+int pm_runtime_force_resume(struct device *dev);
+#define DEFINE_RUNTIME_DEV_PM_OPS(name, s, r, i) const struct dev_pm_ops name = { \
+	pm_runtime_force_suspend, pm_runtime_force_resume, s, r }
+#define pm_ptr(p) (p)
 
 /* sysfs */
 struct attribute { const char *name; };
@@ -171,6 +194,7 @@ extern struct sim {
 	bool stuck;		/* never finishes a measurement */
 	s64 started_us;
 	int fail_reg;		/* reads and writes of this register fail, -1 none */
+	int fail_register;	/* error for the IIO registration */
 	int fail_enable;	/* error for the next supply enables */
 	int offline_access;	/* bus accesses without power */
 	int chip_starts;

@@ -15,7 +15,7 @@ root = Path(__file__).resolve().parents[1]
 host = root / "scripts/tsl2772-host"
 linux = root / "external/linux"
 driver = linux / "drivers/iio/light/tsl2772.c"
-TESTS = ["errors", "dark", "calc", "coef", "wait", "gain", "auto"]
+TESTS = ["errors", "dark", "calc", "coef", "wait", "gain", "auto", "pm", "pmfail"]
 
 tests = sys.argv[1:] or TESTS
 with tempfile.TemporaryDirectory() as tmp:
@@ -34,7 +34,6 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(["cc", "-g", "-Wall", "-Wno-unused-parameter", "-Wno-unused-function",
                     "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                     f"-I{inc}", f"-I{host}", f'-DDRIVER="{driver}"',
-                    *(f"-DTEST_{t.upper()}" for t in tests),
                     str(host / "test.c"), "-o", str(exe)], check=True)
     subprocess.run([str(exe), *tests], check=True)
 print("tsl2772:", ", ".join(tests), "passed")
