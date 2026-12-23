@@ -1,0 +1,399 @@
+#!/usr/bin/env python3
+"""Host tests for scripts/modem_test.py: python3 -I scripts/test_modem_test.py"""
+import importlib.util
+import io
+import pathlib
+import tempfile
+import unittest
+
+spec = importlib.util.spec_from_file_location(
+    "modem_test", pathlib.Path(__file__).with_name("modem_test.py"))
+mt = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mt)
+
+IMEI, IMSI, ICCID = "356938035643809", "260011234567890", "89480012345678901234"
+NUMBER = "+48600100200"
+M = "/n900_0"
+
+
+class FakeBus:
+    """oFono as the tool sees it. Everything the tool does lands in self.log."""
+
+    def __init__(self, pin="1234", sim=True, required="pin", attached_by_default=True):
+        self.pin, self.log, self.inbox, self.calls = pin, [], [], {}
+        self.ring = False
+        self.p = {
+            (M, mt.MODEM): {"Powered": False, "Online": False, "Manufacturer": "Nokia",
+                            "Model": "RM-696", "Revision": "V 1", "Serial": IMEI},
+            (M, mt.SIM): {"Present": sim, "PinRequired": required, "Retries": {}},
+            (M, mt.RADIO): {"TechnologyPreference": "any"},
+            (M, mt.NET): {"Status": "registered", "Technology": "gsm", "Strength": 60,
+                          "Name": "Operator"},
+            (M, mt.CONN): {"Powered": attached_by_default, "Attached": attached_by_default,
+                           "RoamingAllowed": False},
+        }
+        if sim and required == "none":
+            self.unlock()
+
+    def unlock(self):
+        self.p[M, mt.SIM].update(PinRequired="none", SubscriberIdentity=IMSI, CardIdentifier=ICCID,
+                                 SubscriberNumbers=[NUMBER])
+
+    def modem(self):
+        return M
+
+    def props(self, path, iface):
+        if iface == mt.CONN and not self.p[M, mt.MODEM]["Online"]:
+            raise mt.BusError("org.freedesktop.DBus.Error.UnknownMethod")
+        if (path, iface) not in self.p:
+            raise mt.BusError("org.freedesktop.DBus.Error.UnknownMethod")
+        return dict(self.p[path, iface])
+
+    def set(self, path, iface, name, value):
+        self.log.append(("set", iface, name, value))
+        self.p[path, iface][name] = value
+        if (iface, name) == (mt.CONN, "Powered"):
+            self.p[path, iface]["Attached"] = value
+
+    def call(self, path, iface, method, *args):
+        self.log.append(("call", iface, method) + args)
+        if method == "EnterPin":
+            if args[1] != self.pin:
+                raise mt.BusError("org.ofono.Error.Failed")
+            self.unlock()
+        elif method == "GetContexts":
+            return [(k[0], v) for k, v in self.p.items() if k[1] == mt.CTX]
+        elif method == "AddContext":
+            self.p["/ctx", mt.CTX] = {"Active": False, "Settings": {
+                "Interface": "gprs0", "Address": "10.1.2.3"}}
+            return "/ctx"
+        elif method == "RemoveContext":
+            del self.p[args[0], mt.CTX]
+        elif method == "SendMessage":
+            self.p["/msg", mt.MSG] = {"State": "sent"}
+            return "/msg"
+        elif method == "Dial":
+            self.p["/call", mt.CALL] = {"State": "active", "LineIdentification": args[0]}
+            return "/call"
+        elif method == "GetCalls":
+            self.after = getattr(self, "after", 0) - 1
+            if self.after == 0:
+                self.p["/in", mt.CALL] = {"State": "incoming", "LineIdentification": "+48700200300"}
+            return [(k[0], v) for k, v in self.p.items() if k[1] == mt.CALL]
+        elif method in ("Hangup", "HangupAll"):
+            self.p = {k: v for k, v in self.p.items() if k[1] != mt.CALL}
+            if self.ring and method == "Hangup":
+                self.after = 2
+        elif method == "Answer":
+            self.p[path, mt.CALL]["State"] = "active"
+        return None
+
+    def next_message(self, timeout):
+        return self.inbox.pop(0) if self.inbox else None
+
+
+class FakePhone:
+    """Files, services and the owner's answers."""
+
+    def __init__(self, tmp, bus, answers=(), secrets=(), battery=80):
+        self.bus, self.answers, self.secrets_in = bus, list(answers), list(secrets)
+        self.marker = pathlib.Path(tmp) / "pin-tried"
+        self.percent, self.running, self.line = battery, False, 0
+        self.fetched, self.routes = [], []
+        self.default_route = "default via 192.168.2.14 dev usb0"
+        self.stopped = 0
+        self.now = 0.0
+
+    def battery(self): return self.percent
+    def start(self): self.running, self.line = True, 1
+    def stop(self): self.running, self.line, self.stopped = False, 0, self.stopped + 1
+    def cmt_en(self): return self.line
+    def ask(self, text): return self.answers.pop(0)
+    def ask_secret(self, text): return self.secrets_in.pop(0)
+    def sleep(self, s): self.now += s
+    def clock(self): return self.now
+    def route(self): return self.default_route
+    def gprs_interfaces(self): return []
+    def link(self): return "up"
+    def charging(self, on): self.charge = on
+    def core_retentions(self): return int(self.now)
+    def current_ma(self): return 50.0 if self.line else 35.0
+    def fetch(self, ifname): self.fetched.append(ifname); return 20000
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def make(self, bus=None, **kw):
+        self.bus = bus or FakeBus()
+        self.phone = FakePhone(self.tmp.name, self.bus, **kw)
+        self.out, self.screen = io.StringIO(), io.StringIO()
+        return mt.Tool(self.bus, self.phone, mt.Log(self.out, self.screen))
+
+    def sent(self, method):
+        return [c for c in self.bus.log if c[0] == "call" and c[2] == method]
+
+
+class Masking(Base):
+    def test_known_and_long_numbers(self):
+        log = mt.Log(io.StringIO(), io.StringIO())
+        log.secret("1234")
+        log.secret(NUMBER)
+        text = log.mask(f"pin 1234 to {NUMBER} imei {IMEI} iccid {ICCID} 600100200 rssi 60")
+        for private in ("1234", "600100200", IMEI, ICCID):
+            self.assertNotIn(private, text)
+        self.assertIn("rssi 60", text)
+
+    def test_spaced_and_partial_number(self):
+        log = mt.Log(io.StringIO(), io.StringIO())
+        log.secret("+48 600 100 200")
+        self.assertNotIn("600100200", log.mask("call from 0048600100200"))
+        self.assertNotIn("100 200", log.mask("to +48 600 100 200"))
+
+    def test_kernel_time_and_versions_stay(self):
+        log = mt.Log(io.StringIO(), io.StringIO())
+        line = "[   12.345678] ssi 48058000.ssi-controller: V 11.2011"
+        self.assertEqual(log.mask(line), line)
+
+    def test_no_private_data_in_any_mode(self):
+        bus = FakeBus()
+        bus.inbox = [("secret words", {"Sender": NUMBER})]
+        t = self.make(bus, answers=["y", NUMBER, "y", "internet", ""], secrets=["1234", ""])
+        t.run("sms")
+        t.run("data")
+        for private in (IMEI, IMSI, ICCID, NUMBER, "600100200", "1234", "secret words"):
+            self.assertNotIn(private, self.out.getvalue())
+
+
+class Pin(Base):
+    def test_right_pin_clears_the_marker(self):
+        t = self.make(answers=["y"], secrets=["1234"])
+        self.assertTrue(t.run("sim"))
+        self.assertEqual(len(self.sent("EnterPin")), 1)
+        self.assertFalse(self.phone.marker.exists())
+
+    def test_wrong_pin_is_tried_once_and_blocks_the_next_run(self):
+        t = self.make(answers=["y"], secrets=["9999", "9998"])
+        self.assertFalse(t.run("sim"))
+        self.assertEqual(len(self.sent("EnterPin")), 1)
+        self.assertTrue(self.phone.marker.exists())
+        self.phone.answers = ["y"]
+        self.assertFalse(t.run("sim"))
+        self.assertEqual(len(self.sent("EnterPin")), 1)
+        self.assertEqual(self.phone.line, 0)
+
+    def test_marker_is_there_before_the_attempt(self):
+        t = self.make(answers=["y"], secrets=["1234"])
+        seen = []
+        real = self.bus.call
+        self.bus.call = lambda *a: (a[2] == "EnterPin" and seen.append(self.phone.marker.exists()),
+                                    real(*a))[1]
+        t.run("sim")
+        self.assertEqual(seen, [True])
+
+    def test_bad_format_never_reaches_the_sim(self):
+        for bad in ("", "123", "12a4", "123456789", "１２３４"):
+            t = self.make(answers=["y"], secrets=[bad])
+            self.assertFalse(t.run("sim"))
+            self.assertEqual(self.sent("EnterPin"), [])
+            self.assertFalse(self.phone.marker.exists())
+
+    def test_owner_must_confirm_three_attempts(self):
+        t = self.make(answers=["n"], secrets=["1234"])
+        self.assertFalse(t.run("sim"))
+        self.assertEqual(self.sent("EnterPin"), [])
+
+    def test_reported_low_retries_refused(self):
+        bus = FakeBus()
+        bus.p[M, mt.SIM]["Retries"] = {"pin": 2}
+        t = self.make(bus, answers=["y"], secrets=["1234"])
+        self.assertFalse(t.run("sim"))
+        self.assertEqual(self.sent("EnterPin"), [])
+
+    def test_puk_is_never_handled(self):
+        t = self.make(FakeBus(required="puk"), answers=["y"], secrets=["1234"])
+        self.assertFalse(t.run("sim"))
+        self.assertEqual(self.sent("EnterPin"), [])
+
+    def test_no_sim(self):
+        t = self.make(FakeBus(sim=False))
+        self.assertFalse(t.run("sim"))
+        self.assertTrue(t.run("probe"))
+
+
+class Radio(Base):
+    def test_low_battery_never_goes_online(self):
+        for mode in ("network", "sms", "data", "call"):
+            t = self.make(FakeBus(required="none"), answers=[NUMBER] * 4, battery=49)
+            self.assertFalse(t.run(mode))
+            self.assertNotIn(("set", mt.MODEM, "Online", True), self.bus.log)
+
+    def test_unknown_battery_counts_as_low(self):
+        t = self.make(FakeBus(required="none"), battery=None)
+        self.assertFalse(t.run("network"))
+
+    def test_2g_before_online_and_data_off_after(self):
+        t = self.make(FakeBus(required="none"))
+        self.assertTrue(t.run("network"))
+        log = self.bus.log
+        gsm = log.index(("set", mt.RADIO, "TechnologyPreference", "gsm"))
+        online = log.index(("set", mt.MODEM, "Online", True))
+        off = log.index(("set", mt.CONN, "Powered", False))
+        self.assertTrue(gsm < online < off)
+        self.assertFalse(self.bus.p[M, mt.CONN]["Attached"])
+
+    def test_roaming_is_not_accepted(self):
+        bus = FakeBus(required="none")
+        bus.p[M, mt.NET]["Status"] = "roaming"
+        self.assertFalse(self.make(bus).run("network"))
+
+    def test_not_registered_fails(self):
+        bus = FakeBus(required="none")
+        bus.p[M, mt.NET]["Status"] = "searching"
+        self.assertFalse(self.make(bus).run("network"))
+
+
+class Numbers(Base):
+    def test_short_and_emergency_refused(self):
+        for bad in ("112", "911", "999", "08", "118118", "*100#", "+112", "1 1 2", "", "abc",
+                    "00112", "++48600100200"):
+            self.assertIsNone(mt.phone_number(bad), bad)
+
+    def test_normal_accepted(self):
+        self.assertEqual(mt.phone_number("+48 600-100-200"), "+48600100200")
+        self.assertEqual(mt.phone_number("600100200"), "600100200")
+
+    def test_nothing_sent_or_dialled(self):
+        for mode in ("sms", "call"):
+            t = self.make(FakeBus(required="none"), answers=["112"] * 3)
+            self.assertFalse(t.run(mode))
+            self.assertEqual(self.sent("Dial") + self.sent("SendMessage"), [])
+
+
+class Data(Base):
+    def test_fetch_then_everything_off(self):
+        t = self.make(FakeBus(required="none"), answers=["internet", ""], secrets=[""])
+        self.assertTrue(t.run("data"))
+        self.assertEqual(self.phone.fetched, ["gprs0"])
+        self.assertEqual(self.bus.log[-1][0:3], ("set", mt.MODEM, "Powered"))
+        self.assertIn(("set", mt.CTX, "Active", False), self.bus.log)
+        self.assertFalse(self.bus.p[M, mt.CONN]["Powered"])
+        self.assertNotIn(("set", mt.CONN, "RoamingAllowed", True), self.bus.log)
+
+    def test_failed_fetch_still_cleans_up(self):
+        t = self.make(FakeBus(required="none"), answers=["internet", ""], secrets=[""])
+
+        def broken(ifname):
+            raise OSError("timed out")
+        self.phone.fetch = broken
+        self.assertFalse(t.run("data", keep=True))
+        self.assertIn("timed out", self.out.getvalue())
+        self.assertIn(("set", mt.CTX, "Active", False), self.bus.log)
+        self.assertFalse(self.bus.p[M, mt.CONN]["Powered"])
+
+    def test_changed_default_route_fails(self):
+        t = self.make(FakeBus(required="none"), answers=["internet", ""], secrets=[""])
+
+        def steal(ifname):
+            self.phone.default_route = "default dev gprs0"
+            return 20000
+        self.phone.fetch = steal
+        self.assertFalse(t.run("data"))
+        self.assertIn("default route changed", self.out.getvalue())
+
+    def test_active_context_beforehand_fails(self):
+        bus = FakeBus(required="none")
+        bus.p["/old", mt.CTX] = {"Active": True, "Settings": {}}
+        t = self.make(bus, answers=["internet", ""], secrets=[""])
+        self.assertFalse(t.run("data"))
+        self.assertIn("already open", self.out.getvalue())
+        self.assertEqual(self.phone.fetched, [])
+
+
+class Off(Base):
+    def test_off_after_every_mode(self):
+        for mode in ("probe", "network"):
+            t = self.make(FakeBus(required="none"))
+            t.run(mode)
+            self.assertEqual((self.phone.line, self.phone.running), (0, False))
+
+    def test_off_after_an_exception(self):
+        t = self.make()
+
+        def broken(*a):
+            raise KeyboardInterrupt
+        self.bus.props = broken
+        self.assertFalse(t.run("probe"))
+        self.assertEqual((self.phone.line, self.phone.running), (0, False))
+
+    def test_keep(self):
+        t = self.make(FakeBus(required="none"))
+        self.assertTrue(t.run("network", keep=True))
+        self.assertEqual((self.phone.line, self.phone.running), (1, True))
+
+    def test_line_still_high_is_a_failure(self):
+        t = self.make()
+
+        def stuck():
+            self.phone.running = False
+        self.phone.stop = stuck
+        self.assertFalse(t.run("probe"))
+
+    def test_call_hangs_up_when_it_fails(self):
+        t = self.make(FakeBus(required="none"), answers=[NUMBER])
+        real = self.bus.props
+
+        def dropped(path, iface):
+            if iface == mt.CALL:
+                return {"State": "dialing"}
+            return real(path, iface)
+        self.bus.props = dropped
+        self.assertFalse(t.run("call", keep=True))
+        self.assertTrue(self.sent("HangupAll"))
+
+    def test_calls_both_ways(self):
+        bus = FakeBus(required="none")
+        bus.ring = True
+        t = self.make(bus, answers=[NUMBER])
+        self.assertTrue(t.run("call"), self.out.getvalue())
+        self.assertEqual(self.sent("Dial")[0][3], NUMBER)
+        self.assertEqual(len(self.sent("Answer")), 1)
+        self.assertNotIn("700200300", self.out.getvalue())
+
+    def test_idle_restores_charging(self):
+        t = self.make(answers=["y"])
+        self.assertTrue(t.run("idle"))
+        self.assertTrue(self.phone.charge)
+        self.assertIn("modem on: 50.0 mA", self.out.getvalue())
+        self.assertIn("modem off again: 35.0 mA", self.out.getvalue())
+
+        def broken():
+            raise OSError("gauge")
+        t = self.make(answers=["y"])
+        self.phone.current_ma = broken
+        self.assertFalse(t.run("idle"))
+        self.assertTrue(self.phone.charge)
+
+    def test_idle_needs_consent(self):
+        t = self.make(answers=["n"])
+        self.assertFalse(t.run("idle"))
+        self.assertFalse(hasattr(self.phone, "charge"))
+
+    def test_sms_late(self):
+        bus = FakeBus(required="none")
+        bus.inbox = [("hi", {"Sender": NUMBER})]
+        self.assertTrue(self.make(bus).run("sms-late"))
+        self.assertGreaterEqual(self.phone.now, mt.LATE)
+        self.assertFalse(self.make(FakeBus(required="none")).run("sms-late"))
+
+    def test_cycle_counts(self):
+        t = self.make()
+        self.assertTrue(t.run("cycle", count=3))
+        ups = [c for c in self.bus.log if c == ("set", mt.MODEM, "Powered", True)]
+        self.assertEqual(len(ups), 3)
+
+
+if __name__ == "__main__":
+    unittest.main()

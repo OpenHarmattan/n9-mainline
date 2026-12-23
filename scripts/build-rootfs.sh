@@ -26,7 +26,7 @@ STEP=${1:-all}
 FWTAR=${FWTAR:-firmware/n9-20261216-200141/firmware-stock.tar.gz}
 NVS=build/wifi/wl127x-nvs.bin
 # Wi-Fi: firmware (wl127x-fw-5-sr.bin, non-free-firmware) and tools; also in the build's --include.
-PACKAGES="firmware-ti-connectivity iw wpasupplicant iperf3 alsa-utils alsa-ucm-conf python3-evdev"
+PACKAGES="firmware-ti-connectivity iw wpasupplicant iperf3 alsa-utils alsa-ucm-conf python3-evdev ofono python3-dbus python3-gi"
 PACKAGES_CSV=$(echo "$PACKAGES" | tr ' ' ,)
 
 # Extra docker args first (the install step mounts $NFSROOT; build must not, or docker would
@@ -65,6 +65,8 @@ if [ "$STEP" = inner-customize ]; then
     install -m 600 build/authorized_keys "$R/root/.ssh/authorized_keys"
     chroot "$R" passwd -l root >/dev/null
     chroot "$R" systemctl enable n9-watchdog@watchdog0.service n9-watchdog@watchdog1.service
+    # The modem stays off until somebody starts oFono (scripts/modem-test.sh).
+    chroot "$R" systemctl disable ofono.service dundee.service ofono-fcc-unlock.service
     # User n9 for PipeWire, WirePlumber and obexd (their user units skip root): SSH key only,
     # lingering so systemd --user runs without a login.
     chroot "$R" useradd -m -u 1000 -s /bin/bash -G bluetooth,audio n9
@@ -125,6 +127,7 @@ if [ "$STEP" = inner-packages ]; then
     chmod 755 /target/usr/sbin/policy-rc.d
     rc=0
     chroot /target sh -c "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y $PACKAGES" || rc=$?
+    chroot /target systemctl disable ofono.service dundee.service ofono-fcc-unlock.service || rc=$?
     rm -f /target/usr/sbin/policy-rc.d
     umount /target/dev /target/proc
     cp -p /tmp/resolv.conf.n9 /target/etc/resolv.conf
