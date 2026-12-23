@@ -1,6 +1,6 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-23 ~20:00 CET (**Headphone plug detection works on v45a**, the new baseline: image `build/zImage-n9-v45`, modules `build/modules-v45a` = NFS root, hashes in `build/feedback-v45{,a}/`. Kernel branch `n9-v45`, 85 patches. Project branch `n9-jack`. Phone powered off, no waiter. **Next: the owner picks the next feature, see Next steps.**)
+Last updated: 2026-12-23 ~20:00 CET (**Headphone plug detection works on v45a**, the new baseline: image `build/zImage-n9-v45`, modules `build/modules-v45a` = NFS root, hashes in `build/feedback-v45{,a}/`. Kernel branch `n9-v45`, 85 patches. Project branch `n9-jack` is merged into `main` (local, not pushed). Phone powered off, no waiter. **Next: the owner picks the next feature, see Next steps.**)
 Earlier, 2026-12-23 ~17:10 CET (**The light and proximity sensor works on v44**, the new baseline: image `build/zImage-n9-v44`, modules `build/modules-v44` = NFS root, hashes in `build/feedback-v44/`. Kernel branch `n9-v44`, 81 patches. All tasks of the sensor plan are done. Project branch `n9-v43` is merged into `main` (local, not pushed). Phone powered off, no waiter. **Next: the owner picks the next feature, see Next steps.**)
 Earlier, 2026-12-23 (**v43 (mainline v7.4) passed its phone regression and is the new baseline**: image `build/zImage-n9-v43`, modules `build/modules-v43` = NFS root, hashes in `build/feedback-v43/`. **The light sensor's ID is 0x29, revision 0x01**, which mainline accepts. Task 1 of the sensor plan is done; Tasks 2-5 (host only) are next. Branch `n9-v43`, not merged or pushed. Phone powered off, no waiter.)
 Earlier, 2026-12-23 (**Kernel rebased onto v7.4 (v43, not booted yet); light/proximity sensor designed and planned.** Branch `n9-v43` (project and kernel), not merged or pushed; all 71 patches apply unchanged. No new sensor driver is needed: mainline `tsl2772` covers the APDS-990x and gets extended. **v42a remains the tested baseline** (`build/zImage-n9-v42`, `build/modules-v42a`). The v43 build overwrites `build/zImage-n9{,-rescue}` and `build/modules`; the NFS root still has v42a's modules. Phone powered off, no waiter. **Next: the owner reviews the plan and picks how to run it, then Task 1, see Next steps.**)
@@ -116,13 +116,11 @@ The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Ph
 
 ## Current state
 
-**At a glance (2026-12-23).** Last kernel run on the phone: **v41e** (white notification LED, all checks
-passed). Built and waiting: **v42** = v41e + the vibrator (`build/zImage-n9-v42{,-rescue}`, mainline v7.4-rc7 +
-70 patches, kernel branch `n9-v42`, modules already in the NFS root). `main` is still at v40; `n9-feedback` holds the LED and
-vibration work and is merged by the owner's decision after Task 6. **Audio is done on kernel v40** (`build/zImage-n9-v40{,-rescue}`, branch
-`n9-audio`, merged into `main`; kernel branch `n9-v40`; mainline v7.4-rc7 + 58 patches): speaker, microphones and
-wired headphones (chosen by hand) work through ALSA and PipeWire/UCM, a Bluetooth speaker takes over and
-hands back, and touch, Wi-Fi, battery and idle current show no regression. **Bluetooth Stage 2 is done** (summary below); its upstream series waits in
+**At a glance (2026-12-23).** Baseline: **v45a** = image `build/zImage-n9-v45{,-rescue}` + modules `build/modules-v45a`
+(already in the NFS root), mainline v7.4 + 85 patches, kernel branch `n9-v45`, everything merged into `main` (local, not
+pushed). Working: display, touch, keys, charging, Wi-Fi, Bluetooth, speaker, microphones, headphones with plug detection,
+notification LED, vibration, magnetometer, light and proximity sensor. A Bluetooth speaker takes over and
+hands back. **Bluetooth Stage 2 is done** (summary below); its upstream series waits in
 `kernel/upstream/` for the owner's `Signed-off-by`. Open from Bluetooth: the OBEX-push kernel crash
 (2 in ~39 on v25, 0 in 60 on v26). Debian 13 armhf on an NFS root over USB ECM
 (`root@192.168.2.15`).
@@ -158,10 +156,10 @@ hands back, and touch, Wi-Fi, battery and idle current show no regression. **Blu
 | Touchscreen (maXTouch, factory NVM settings): taps within ~23 px, swipes, quiet idle IRQ | v29 (`build/hw/touch-20261219-121020`) |
 | Keys: volume up/down (autorepeat, both together), power (powers Debian off) | v32 (`build/hw/keys-20261219-225541`) |
 
-Not yet: vibration (v42 built, not booted), A2DP to headphones (MOMENTUM 4 refused pairing), a Bluetooth mouse, SCO voice audio (later phase); telling headsets and
+Not yet: A2DP to headphones (MOMENTUM 4 refused pairing), a Bluetooth mouse, SCO voice audio (later phase); telling headsets and
 video cables from headphones; the chip wedge's own trigger (unknown; recovered automatically since v22), the
 OBEX-push crash (open, see above), touchscreen edge accuracy (Nokia's settings, later),
-modem, sensors, suspend. Accelerometer: broken on this unit (deferred).
+modem, suspend, camera. Accelerometer: broken on this unit (deferred).
 
 Patch stack (`kernel/patches/`): 0001-0004 DT basics (BCI off, NOLO/CAL read-only, ramoops,
 ROM RNG); 0005-0011 display; 0012-0013 gauge; 0014-0017 TWL5031 BCC; 0018-0022 bq2415x + charger
@@ -2291,7 +2289,7 @@ Times below for 2026-12-22 and 23 come from the log files.
      the WL1273 that's unchecked. Next check: an SCO link with btmon, to see whether SCO data
      shows up on HCI;
    - modem (nokia-modem/HSI + oFono);
-   - ~~LP5521 LED~~ (done, v41e); SPI vibration (v42 built, Task 6 open, see Next steps);
+   - ~~LP5521 LED~~ (done, v41e); SPI vibration (done, v42a);
    - ~~APDS-990x light/proximity~~ (done, v44, mainline `tsl2772`);
    - suspend/off mode (port the reference port's HS-3630 fixes);
    - pick a UI.
