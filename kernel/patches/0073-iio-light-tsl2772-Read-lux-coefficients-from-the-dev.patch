@@ -1,7 +1,7 @@
 From f69fbb87e850869dd95cd38c4624d501336ae81a Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 23 Dec 2026 16:47:47 +0100
-Subject: [PATCH 73/87] iio: light: tsl2772: Read lux coefficients from the
+Subject: [PATCH 73/90] iio: light: tsl2772: Read lux coefficients from the
  device tree
 
 Boards with a dark cover glass need their own lux equations. They can

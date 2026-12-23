@@ -1,0 +1,140 @@
+From 5b65678b956bef983ed1fe3bfc300c43f4806eb6 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 23 Dec 2026 20:48:33 +0100
+Subject: [PATCH 87/90] HSI: nokia-modem: Park the SSI port while the modem is
+ off
+
+User space switches the modem on and off through the exported GPIOs, so
+the kernel does not notice. Handle the power line in the driver: replace
+the exported "cmt_en" GPIO with an attribute at the same path, and park
+the SSI port while the line is low. The port's pins then no longer feed a
+modem without power.
+
+Only boards with a "sleep" pin state for the port are affected. On the
+Nokia N900 cmt_en is a power key, which is low while the modem runs, so
+it must not have one.
+---
+ drivers/hsi/clients/nokia-modem.c | 71 +++++++++++++++++++++++++++++++
+ 1 file changed, 71 insertions(+)
+
+diff --git a/drivers/hsi/clients/nokia-modem.c b/drivers/hsi/clients/nokia-modem.c
+index eeb92d0f336..4dd27953500 100644
+--- a/drivers/hsi/clients/nokia-modem.c
++++ b/drivers/hsi/clients/nokia-modem.c
+@@ -9,11 +9,15 @@
+ 
+ #include <linux/gpio/consumer.h>
+ #include <linux/hsi/hsi.h>
++#include <linux/hsi/omap_ssi.h>
+ #include <linux/init.h>
+ #include <linux/interrupt.h>
+ #include <linux/of.h>
+ #include <linux/of_irq.h>
+ #include <linux/hsi/ssi_protocol.h>
++#include <linux/kstrtox.h>
++#include <linux/string.h>
++#include <linux/sysfs.h>
+ 
+ static unsigned int pm = 1;
+ module_param(pm, int, 0400);
+@@ -31,6 +35,7 @@ struct nokia_modem_device {
+ 	struct device		*device;
+ 	struct nokia_modem_gpio	*gpios;
+ 	int			gpio_amount;
++	struct gpio_desc	*enable;
+ 	struct hsi_client	*ssi_protocol;
+ 	struct hsi_client	*cmt_speech;
+ };
+@@ -57,12 +62,63 @@ static irqreturn_t nokia_modem_rst_ind_isr(int irq, void *data)
+ 	return IRQ_HANDLED;
+ }
+ 
++/*
++ * The power line, in place of an exported GPIO: the SSI port has to know when
++ * the modem is off. The path stays the same, <device>/cmt_en/value.
++ */
++static ssize_t value_show(struct device *dev, struct device_attribute *attr,
++			  char *buf)
++{
++	struct nokia_modem_device *modem = dev_get_drvdata(dev);
++
++	return sysfs_emit(buf, "%d\n", gpiod_get_value_cansleep(modem->enable));
++}
++
++static ssize_t value_store(struct device *dev, struct device_attribute *attr,
++			   const char *buf, size_t count)
++{
++	struct nokia_modem_device *modem = dev_get_drvdata(dev);
++	struct hsi_port *port = hsi_get_port(to_hsi_client(dev));
++	bool on;
++	int err;
++
++	err = kstrtobool(buf, &on);
++	if (err)
++		return err;
++
++	if (on)
++		omap_ssi_port_set_parked(port, false);
++	gpiod_set_value_cansleep(modem->enable, on);
++	if (!on)
++		omap_ssi_port_set_parked(port, true);
++
++	return count;
++}
++static DEVICE_ATTR_RW(value);
++
++static struct attribute *nokia_modem_enable_attrs[] = {
++	&dev_attr_value.attr,
++	NULL
++};
++
++static const struct attribute_group nokia_modem_enable_group = {
++	.name = "cmt_en",
++	.attrs = nokia_modem_enable_attrs,
++};
++
+ static void nokia_modem_gpio_unexport(struct device *dev)
+ {
+ 	struct nokia_modem_device *modem = dev_get_drvdata(dev);
+ 	int i;
+ 
++	if (modem->enable) {
++		sysfs_remove_group(&dev->kobj, &nokia_modem_enable_group);
++		omap_ssi_port_set_parked(hsi_get_port(to_hsi_client(dev)), false);
++	}
++
+ 	for (i = 0; i < modem->gpio_amount; i++) {
++		if (modem->gpios[i].gpio == modem->enable)
++			continue;
+ 		sysfs_remove_link(&dev->kobj, modem->gpios[i].name);
+ 		gpiod_unexport(modem->gpios[i].gpio);
+ 	}
+@@ -108,6 +164,11 @@ static int nokia_modem_gpio_probe(struct device *dev)
+ 			return err;
+ 		}
+ 
++		if (!strcmp(modem->gpios[i].name, "cmt_en")) {
++			modem->enable = modem->gpios[i].gpio;
++			continue;
++		}
++
+ 		err = gpiod_export(modem->gpios[i].gpio, 0);
+ 		if (err)
+ 			return err;
+@@ -118,6 +179,16 @@ static int nokia_modem_gpio_probe(struct device *dev)
+ 			return err;
+ 	}
+ 
++	if (modem->enable) {
++		err = sysfs_create_group(&dev->kobj, &nokia_modem_enable_group);
++		if (err) {
++			modem->enable = NULL;
++			return err;
++		}
++		/* All lines are low now, so the modem is off */
++		omap_ssi_port_set_parked(hsi_get_port(to_hsi_client(dev)), true);
++	}
++
+ 	return 0;
+ }
+ 

@@ -1,0 +1,140 @@
+From aabe0d9d1517af0a17739c70826c826d89224ee7 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 23 Dec 2026 20:48:33 +0100
+Subject: [PATCH 86/90] HSI: omap_ssi_port: Allow parking the pins of a port
+
+The data and flag lines keep the level of the last transmitted bit. If
+the peer is switched off while they are high, they feed it through its
+inputs. On a Nokia N9 this costs up to 26 mA of battery current for as
+long as the modem is off.
+
+Add a function for client drivers that know about the power of the peer.
+While a port is parked, its pins stay in the "sleep" pin state, also
+after a flush or a clock change, which both used to select the default
+state. Boards without such a state are not affected.
+---
+ drivers/hsi/controllers/omap_ssi.h      |  4 ++++
+ drivers/hsi/controllers/omap_ssi_core.c |  2 +-
+ drivers/hsi/controllers/omap_ssi_port.c | 28 ++++++++++++++++++++++++-
+ include/linux/hsi/omap_ssi.h            | 17 +++++++++++++++
+ 4 files changed, 49 insertions(+), 2 deletions(-)
+ create mode 100644 include/linux/hsi/omap_ssi.h
+
+diff --git a/drivers/hsi/controllers/omap_ssi.h b/drivers/hsi/controllers/omap_ssi.h
+index c72f74b5bb4..21f8c1da5b1 100644
+--- a/drivers/hsi/controllers/omap_ssi.h
++++ b/drivers/hsi/controllers/omap_ssi.h
+@@ -65,6 +65,7 @@ struct omap_ssm_ctx {
+  * @irq: IRQ number
+  * @wake_irq: IRQ number for incoming wake line (-1 if none)
+  * @wake_gpio: GPIO number for incoming wake line (-1 if none)
++ * @parked: the peer has no power, keep the pins in their sleep state
+  * @flags: flags to keep track of states
+  * @wk_refcount: Reference count for output wake line
+  * @work: worker for starting TX
+@@ -90,6 +91,7 @@ struct omap_ssi_port {
+ 	unsigned int		irq;
+ 	int			wake_irq;
+ 	struct gpio_desc	*wake_gpio;
++	bool			parked;
+ 	bool			wktest:1; /* FIXME: HACK to be removed */
+ 	unsigned long		flags;
+ 	unsigned int		wk_refcount;
+@@ -159,6 +161,8 @@ struct omap_ssi_controller {
+ void omap_ssi_port_update_fclk(struct hsi_controller *ssi,
+ 			       struct omap_ssi_port *omap_port);
+ 
++void omap_ssi_port_connect_pins(struct omap_ssi_port *omap_port);
++
+ extern struct platform_driver ssi_port_pdriver;
+ 
+ #endif /* __LINUX_HSI_OMAP_SSI_H__ */
+diff --git a/drivers/hsi/controllers/omap_ssi_core.c b/drivers/hsi/controllers/omap_ssi_core.c
+index d0269793d26..f35f6b4a9a8 100644
+--- a/drivers/hsi/controllers/omap_ssi_core.c
++++ b/drivers/hsi/controllers/omap_ssi_core.c
+@@ -304,7 +304,7 @@ static int ssi_clk_event(struct notifier_block *nb, unsigned long event,
+ 			omap_ssi_port_update_fclk(ssi, omap_port);
+ 
+ 			/* resume ssi communication */
+-			pinctrl_pm_select_default_state(omap_port->pdev);
++			omap_ssi_port_connect_pins(omap_port);
+ 			enable_irq(omap_port->wake_irq);
+ 		}
+ 
+diff --git a/drivers/hsi/controllers/omap_ssi_port.c b/drivers/hsi/controllers/omap_ssi_port.c
+index 4a32b620e93..a59bb48d196 100644
+--- a/drivers/hsi/controllers/omap_ssi_port.c
++++ b/drivers/hsi/controllers/omap_ssi_port.c
+@@ -13,6 +13,7 @@
+ #include <linux/delay.h>
+ 
+ #include <linux/gpio/consumer.h>
++#include <linux/hsi/omap_ssi.h>
+ #include <linux/pinctrl/consumer.h>
+ #include <linux/debugfs.h>
+ 
+@@ -505,6 +506,31 @@ static int ssi_setup(struct hsi_client *cl)
+ 	return err;
+ }
+ 
++void omap_ssi_port_connect_pins(struct omap_ssi_port *omap_port)
++{
++	pinctrl_pm_select_default_state(omap_port->pdev);
++	/* Read the flag last: omap_ssi_port_set_parked() sets it first */
++	if (READ_ONCE(omap_port->parked))
++		pinctrl_pm_select_sleep_state(omap_port->pdev);
++}
++
++/**
++ * omap_ssi_port_set_parked - Disconnect a port while its peer has no power
++ * @port: the HSI port
++ * @parked: true to keep the pins in their sleep state, false to connect them
++ *
++ * The data and flag lines keep the level of the last bit, and would feed a
++ * peer that is switched off. Has no effect without a sleep pin state.
++ */
++void omap_ssi_port_set_parked(struct hsi_port *port, bool parked)
++{
++	struct omap_ssi_port *omap_port = hsi_port_drvdata(port);
++
++	WRITE_ONCE(omap_port->parked, parked);
++	omap_ssi_port_connect_pins(omap_port);
++}
++EXPORT_SYMBOL_GPL(omap_ssi_port_set_parked);
++
+ static int ssi_flush(struct hsi_client *cl)
+ {
+ 	struct hsi_port *port = hsi_get_port(cl);
+@@ -562,7 +588,7 @@ static int ssi_flush(struct hsi_client *cl)
+ 	ssi_flush_queue(&omap_port->brkqueue, NULL);
+ 
+ 	/* Resume SSI communication */
+-	pinctrl_pm_select_default_state(omap_port->pdev);
++	omap_ssi_port_connect_pins(omap_port);
+ 
+ 	spin_unlock_bh(&omap_port->lock);
+ 	pm_runtime_put_autosuspend(omap_port->pdev);
+diff --git a/include/linux/hsi/omap_ssi.h b/include/linux/hsi/omap_ssi.h
+new file mode 100644
+index 00000000000..07caacbe6d2
+--- /dev/null
++++ b/include/linux/hsi/omap_ssi.h
+@@ -0,0 +1,17 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef __LINUX_HSI_OMAP_SSI_PORT_H__
++#define __LINUX_HSI_OMAP_SSI_PORT_H__
++
++#include <linux/types.h>
++
++struct hsi_port;
++
++#if IS_ENABLED(CONFIG_OMAP_SSI)
++void omap_ssi_port_set_parked(struct hsi_port *port, bool parked);
++#else
++static inline void omap_ssi_port_set_parked(struct hsi_port *port, bool parked)
++{
++}
++#endif
++
++#endif /* __LINUX_HSI_OMAP_SSI_PORT_H__ */

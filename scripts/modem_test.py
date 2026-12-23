@@ -41,8 +41,8 @@ class Fail(Exception):
 
 
 class Log:
-    def __init__(self, out, screen):
-        self.out, self.screen, self.patterns = out, screen, []
+    def __init__(self, out, screen, stamp=lambda: ""):
+        self.out, self.screen, self.stamp, self.patterns = out, screen, stamp, []
 
     def secret(self, value):
         value = str(value)
@@ -59,7 +59,7 @@ class Log:
         return re.sub(r"\+?\d{9,}[0-9A-Fa-f]*", "<number>", text)
 
     def __call__(self, text):
-        text = self.mask(text)
+        text = self.stamp() + self.mask(text)
         for f in (self.out, self.screen):
             f.write(text + "\n")
             f.flush()
@@ -212,17 +212,19 @@ class Tool:
             self.off()
 
     def do_idle(self, _, prepare=None):
-        if self.phone.ask("Stop charging for about 3 minutes, so that the gauge shows what the phone "
+        if self.phone.ask("Stop charging for about 3 minutes and blank the screen, so that the gauge shows what the phone "
                           "draws? [y/N] ") != "y":
             raise Fail("not measured")
         self.off()
         self.phone.charging(False)
         try:
+            self.phone.dark()
             self.measure("modem off")
-            (prepare or self.power)()
-            self.measure("modem on" if prepare is None else "registered")
-            self.off()
-            self.measure("modem off again")
+            for _ in range(2):      # twice, so that drift does not look like the modem
+                (prepare or self.power)()
+                self.measure("modem on" if prepare is None else "registered")
+                self.off()
+                self.measure("modem off again")
         finally:
             self.phone.charging(True)
 
@@ -365,6 +367,7 @@ class Tool:
     def off(self):
         try:
             if self.m:
+                self.log("switching off")
                 self.bus.set(self.m, MODEM, "Powered", False)
         except (BusError, KeyboardInterrupt) as e:
             self.log(f"switching off: {e!r}")
@@ -417,8 +420,8 @@ class Bus:
 
     def modem(self):
         modems = self._do("/", "org.ofono.Manager", "GetModems")
-        return next((str(p) for p, _ in modems if "n900" in p or "phonet" in p),
-                    str(modems[0][0]) if modems else None)
+        # Bluetooth phones show up here too ("/hfp/..."), so never take just any modem.
+        return next((str(p) for p, _ in modems if str(p).startswith("/n900_")), None)
 
     def props(self, path, iface):
         return self._do(path, iface, "GetProperties")
@@ -456,6 +459,9 @@ class Phone:
 
     def current_ma(self):
         return abs(self.gauge("current_now")) / 1000
+
+    def dark(self):
+        pathlib.Path("/sys/class/graphics/fb0/blank").write_text("4")
 
     def charging(self, on):
         next(self.supplies.glob("bq2415*")).joinpath("high_impedance_enable").write_text(
@@ -527,7 +533,8 @@ def main():
     p.add_argument("--log", required=True)
     a = p.parse_args()
     with open(a.log, "w", encoding="utf-8") as out:
-        log = Log(out, sys.stdout)
+        # The kernel log's clock, to match the two.
+        log = Log(out, sys.stdout, lambda: f"[{time.clock_gettime(time.CLOCK_MONOTONIC):12.6f}] ")
         ok = Tool(Bus(), Phone(), log).run(a.mode, a.keep, a.count)
         journal = subprocess.run(["journalctl", "-b", "-u", "ofono", "-o", "short-monotonic"],
                                  check=False, capture_output=True, text=True).stdout

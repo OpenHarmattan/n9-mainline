@@ -1,7 +1,7 @@
 From b166837177b6da4cb8b55ee61db4287d8a57012a Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 23 Dec 2026 20:10:52 +0100
-Subject: [PATCH 83/87] phonet: pep: Pull the header before parsing a connect
+Subject: [PATCH 83/90] phonet: pep: Pull the header before parsing a connect
  request
 
 pep_sock_accept() only makes sure that the pipe header of the connect

@@ -116,6 +116,7 @@ class FakePhone:
     def gprs_interfaces(self): return []
     def link(self): return "up"
     def charging(self, on): self.charge = on
+    def dark(self): self.screen_off = True
     def core_retentions(self): return int(self.now)
     def current_ma(self): return 50.0 if self.line else 35.0
     def fetch(self, ifname): self.fetched.append(ifname); return 20000

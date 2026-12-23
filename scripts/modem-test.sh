@@ -46,8 +46,12 @@ ssh $T $O root@192.168.2.15 "python3 -I -u /run/n9-modem/modem_test.py $MODE $* 
 ph 'cat /run/n9-modem/log; rm -f /run/n9-modem/log' </dev/null >"$OUT/log.txt"
 ph dmesg </dev/null >"$OUT/dmesg-after.txt"
 awk 'NR==FNR {seen[$0]=1; next} !($0 in seen)' "$OUT/dmesg-before.txt" "$OUT/dmesg-after.txt" >"$OUT/dmesg-new.txt"
-cat "$OUT/dmesg-new.txt"
-! grep -qE 'WARNING|BUG|Oops|Unable to handle|SSI error|In-band|scheduling while atomic' "$OUT/dmesg-new.txt" ||
+grep -vE "state|Wake test|Data .X id|pending TX|CMT O" "$OUT/dmesg-new.txt" || true
+! grep -qE 'WARNING|BUG|Oops|Unable to handle|In-band|scheduling while atomic' "$OUT/dmesg-new.txt" ||
     { echo "new kernel errors"; status=1; }
+# One link error can come with the modem's first power-up. "Watchdog triggered" about 2 s after
+# switching off is normal: the modem is gone before the last message is answered.
+n=$(grep -c 'SSI error' "$OUT/dmesg-new.txt" || true)
+[ "$n" -le 1 ] || { echo "$n link errors"; status=1; }
 [ "$status" = 0 ] && echo "ok: $OUT" || echo "FAILED: $OUT"
 exit $status
