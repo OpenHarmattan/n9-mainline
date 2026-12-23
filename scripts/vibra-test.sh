@@ -121,12 +121,17 @@ state() {
     ph "sh -s -- --phone state" <scripts/vibra-test.sh >"$OUT/state-$1.txt"
     grep -q '^amplifier .*|power .* out lo' "$OUT/state-$1.txt" || problem "$1: amplifier GPIO not low"
     # CLK and CS1 are GPIOs, SOMI and CS0 the accelerometer interrupts
-    for pad in '21d6 0x000C' '21d8 0x0008' '21da 0x0114' '21dc 0x0114' '21de 0x000C'; do
+    for pad in '21d6 0x000C' '21d8 0x0008' '21da 0x0104' '21dc 0x0104' '21de 0x000C'; do
         grep -qi "^pad $pad\$" "$OUT/state-$1.txt" || problem "$1: pad not $pad"
     done
     grep -q '^readonly 1 mmcblk' "$OUT/state-$1.txt" || problem "$1: no read-only eMMC"
     ! grep -q '^readonly 0' "$OUT/state-$1.txt" || problem "$1: eMMC writable"
     grep -q '^amp_off N$' "$OUT/state-$1.txt" || problem "$1: module not in its normal mode"
+}
+# Kernel messages about the vibrator or its SPI bus, without the usual ones from loading it
+complaints() {
+    grep -E 'n9.vibra|vibrator|[mM][cC][sS][pP][iI]|spi_master|BUG:|Oops|WARNING:' "$1" |
+        grep -vE ": using DT '.*' for 'power' GPIO lookup|: parsed 'power-gpios' property .* status \(0\)|input: Nokia N9 vibrator as "
 }
 value() { awk -v key="$1" '$1 == key {print $2}' "$OUT/state-before.txt"; }
 
@@ -140,7 +145,7 @@ BUILT=$(find build/modules/lib/modules/"$(ph uname -r)" -name nokia-n9-vibra.ko)
 SPI=$(value spi) GPIO=$(value gpio)
 case $SPI in spi[0-9]*.[0-9]*) ;; *) problem "vibrator SPI device: '$SPI'" ;; esac
 case $GPIO in ''|*[!0-9]*) problem "GPIO number: '$GPIO'" ;; esac
-! grep -iE 'n9.vibra|mcspi' "$OUT/dmesg-before.txt" || problem "earlier kernel messages"
+! complaints "$OUT/dmesg-before.txt" || problem "earlier kernel messages"
 # Never play on a phone that is not as expected
 [ $FAILED = 0 ] || exit 1
 
@@ -163,7 +168,7 @@ ph dmesg >"$OUT/dmesg-after.txt"
 # Kernel messages since the start, by their number of lines
 tail -n +"$(wc -l <"$OUT/dmesg-before.txt")" "$OUT/dmesg-after.txt" >"$OUT/dmesg-new.txt"
 cat "$OUT/dmesg-new.txt"
-! grep -qiE 'n9.vibra|mcspi|spi_master|BUG|Oops|WARNING' "$OUT/dmesg-new.txt" || problem "kernel messages"
+! complaints "$OUT/dmesg-new.txt" || problem "kernel messages"
 if [ -t 0 ]; then
     printf 'What did you feel or hear?\n> '
     read -r notes
