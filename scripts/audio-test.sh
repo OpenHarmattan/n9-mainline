@@ -1,12 +1,14 @@
 #!/bin/sh
 # Audio bring-up on the Debian N9, using only short, quiet test signals initially.
-# Usage: scripts/audio-test.sh speaker|mic|duplex|headphones|pipewire [--keep]
+# Usage: scripts/audio-test.sh quick|speaker|mic|duplex|headphones|pipewire [--keep]
+#   quick: regression check, two quiet speaker tones and one question, about a minute.
+#   speaker: full gain calibration, about 15 minutes.
 # Optional AUDIO_MUSIC: an owner-selected 48 kHz WAV for the speaker music check.
 # shellcheck disable=SC2016
 set -eu
 cd "$(dirname "$0")/.."
 MODE=${1:-}
-case "$MODE" in speaker|mic|duplex|headphones|pipewire) ;; *) echo "usage: $0 speaker|mic|duplex|headphones|pipewire [--keep]" >&2; exit 2 ;; esac
+case "$MODE" in quick|speaker|mic|duplex|headphones|pipewire) ;; *) echo "usage: $0 quick|speaker|mic|duplex|headphones|pipewire [--keep]" >&2; exit 2 ;; esac
 shift
 KEEP=0
 if [ "${1:-}" = --keep ]; then KEEP=1; shift; fi
@@ -106,7 +108,11 @@ play_file() {
     sleep 1
     amp_log during-play
     wait "$player"
-    sleep 12
+    # The amplifier goes off some seconds after the stream closes.
+    ph 'for i in $(seq 24); do
+            awk "/^gpiochip/ {twl = /twl4030/} twl && /\|enable[[:space:]]/ && / out lo/ {f = 1} END {exit !f}" /sys/kernel/debug/gpio && break
+            sleep 0.5
+        done'
     amp_log after-play
 }
 tone() {
@@ -128,6 +134,16 @@ record() {
     record_result
 }
 case "$MODE" in
+quick)
+    # Quiet source; 63 is the gain approved by ear on v37 and v42a.
+    for fine in 33 63; do
+        speaker_gain "$fine"
+        tone -20 1000 2 both "quick-fine$fine"
+    done
+    [ "$(grep -c ' out hi' "$OUT/amp-gpio.txt")" = 2 ] || log 'FAIL: amplifier was not on for both tones'
+    case $(tail -n 1 "$OUT/amp-gpio.txt") in *' out lo'*) ;; *) log 'FAIL: amplifier still on' ;; esac
+    ask 'Were both tones audible and clean?' || log 'FAIL: by ear'
+    ;;
 speaker)
     speaker_gain 33
     tone -20 1000 2 both speaker-fine33

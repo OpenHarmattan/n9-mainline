@@ -32,13 +32,13 @@
 
 **Interfaces:** Produces the ID byte (register 0x12) and revision (0x11), used by Task 5.
 
-- [ ] Check that `build/feedback-v43/build.log` ended without errors or new warnings. Save `build/zImage-n9-v43{,-rescue}` and `build/modules-v43`; record hashes in `build/feedback-v43/`. Verify that `build/modules-v42a` still matches its recorded hashes.
-- [ ] Run the full patch replay against v7.4 and compare the tree with `n9-v43`. Run the DT diagnostics on v42 and v43; expect no new ones.
-- [ ] Phone off: `scripts/build-rootfs.sh modules`.
-- [ ] Write `scripts/apds-id.sh`: over SSH, hold VAUX1 on through the touchscreen already using it, then only `i2cget -y 2 0x39 0x92 b` (ID) and `0x91` (revision). Before running it, confirm the bus number from `/sys/bus/i2c/devices` (mainline numbers are 0-based) and that nothing is bound at 0x39.
-- [ ] Boot v43 Debian. Check `uname -r` = `7.4.0-n9+`, eMMC read-only, no failed units beyond v42a's, dmesg compared with v42a's.
-- [ ] Regression with the owner: `led-test.sh`, `audio-test.sh speaker` at low level, `vibra-test.sh pulse`, touch, Wi-Fi association and ping, Bluetooth controller up. Note whether `ak8975` probes.
-- [ ] Run `apds-id.sh`, power off, record in HANDOFF, commit. If v43 regresses, stop here and debug that first.
+- [x] Check that `build/feedback-v43/build.log` ended without errors or new warnings. Save `build/zImage-n9-v43{,-rescue}` and `build/modules-v43`; record hashes in `build/feedback-v43/`. Verify that `build/modules-v42a` still matches its recorded hashes.
+- [x] Run the full patch replay against v7.4 and compare the tree with `n9-v43`. Run the DT diagnostics on v42 and v43; expect no new ones.
+- [x] Phone off: `scripts/build-rootfs.sh modules`.
+- [x] Write `scripts/apds-id.sh`: over SSH, hold VAUX1 on through the touchscreen already using it, then only `i2cget -y 1 0x39 0x92 b` (ID) and `0x91` (revision). Before running it, confirm the bus number from `/sys/bus/i2c/devices` (mainline numbers are 0-based) and that nothing is bound at 0x39.
+- [x] Boot v43 Debian. Check `uname -r` = `7.4.0-n9+`, eMMC read-only, no failed units beyond v42a's, dmesg compared with v42a's.
+- [x] Regression with the owner: `led-test.sh`, `audio-test.sh speaker` at low level, `vibra-test.sh pulse`, touch, Wi-Fi association and ping, Bluetooth controller up. Note whether `ak8975` probes.
+- [x] Run `apds-id.sh`, power off, record in HANDOFF, commit. If v43 regresses, stop here and debug that first.
 
 ### Task 2: driver fixes and board coefficients
 
