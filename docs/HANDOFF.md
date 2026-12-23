@@ -1,6 +1,7 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-23 ~17:10 CET (**The light and proximity sensor works on v44**, the new baseline: image `build/zImage-n9-v44`, modules `build/modules-v44` = NFS root, hashes in `build/feedback-v44/`. Kernel branch `n9-v44`, 81 patches. All tasks of the sensor plan are done. Project branch `n9-v43` is merged into `main` (local, not pushed). Phone powered off, no waiter. **Next: the owner picks the next feature, see Next steps.**)
+Last updated: 2026-12-23 ~20:00 CET (**Headphone plug detection works on v45a**, the new baseline: image `build/zImage-n9-v45`, modules `build/modules-v45a` = NFS root, hashes in `build/feedback-v45{,a}/`. Kernel branch `n9-v45`, 85 patches. Project branch `n9-jack`. Phone powered off, no waiter. **Next: the owner picks the next feature, see Next steps.**)
+Earlier, 2026-12-23 ~17:10 CET (**The light and proximity sensor works on v44**, the new baseline: image `build/zImage-n9-v44`, modules `build/modules-v44` = NFS root, hashes in `build/feedback-v44/`. Kernel branch `n9-v44`, 81 patches. All tasks of the sensor plan are done. Project branch `n9-v43` is merged into `main` (local, not pushed). Phone powered off, no waiter. **Next: the owner picks the next feature, see Next steps.**)
 Earlier, 2026-12-23 (**v43 (mainline v7.4) passed its phone regression and is the new baseline**: image `build/zImage-n9-v43`, modules `build/modules-v43` = NFS root, hashes in `build/feedback-v43/`. **The light sensor's ID is 0x29, revision 0x01**, which mainline accepts. Task 1 of the sensor plan is done; Tasks 2-5 (host only) are next. Branch `n9-v43`, not merged or pushed. Phone powered off, no waiter.)
 Earlier, 2026-12-23 (**Kernel rebased onto v7.4 (v43, not booted yet); light/proximity sensor designed and planned.** Branch `n9-v43` (project and kernel), not merged or pushed; all 71 patches apply unchanged. No new sensor driver is needed: mainline `tsl2772` covers the APDS-990x and gets extended. **v42a remains the tested baseline** (`build/zImage-n9-v42`, `build/modules-v42a`). The v43 build overwrites `build/zImage-n9{,-rescue}` and `build/modules`; the NFS root still has v42a's modules. Phone powered off, no waiter. **Next: the owner reviews the plan and picks how to run it, then Task 1, see Next steps.**)
 Earlier, 2026-12-23 (**Vibration works, the notification LED and vibration work is complete on v42a**, the new baseline: image `build/zImage-n9-v42`, modules `build/modules-v42a` = NFS root. LED and speaker regression passed. **Next: the owner picks the next feature, see Next steps.** Project branch `n9-feedback` is merged into `main` (local, not pushed), kernel branch `n9-v42`. Phone powered off, no waiter. Close any VirtualBox VM with a Nokia USB filter before a NOLO boot.)
@@ -128,6 +129,7 @@ hands back, and touch, Wi-Fi, battery and idle current show no regression. **Blu
 
 | Works on hardware | Since |
 |---|---|
+| Headphone plug detection: sound follows the plug both ways, also mid-song and if plugged in at boot; Bluetooth keeps priority | v45a, 2026-12-23 (`build/hw/v45a`, `jack-20261223-*`) |
 | White notification LED `white:status`: brightness, timer trigger, LP5521 engine breathing, clean stop, module reload | v41, final v41e 2026-12-23 (`build/hw/led-v41e`) |
 | R&D sleep indicators (GPIO 92) off at boot, `debug::sleep` still usable by hand | v41c, 2026-12-22 (`build/hw/led-v41c`) |
 | Audio regressions: touch, Wi-Fi (24/25 Mbit/s), battery charging, idle current unchanged by the audio modules | v40, 2026-12-21 |
@@ -156,8 +158,8 @@ hands back, and touch, Wi-Fi, battery and idle current show no regression. **Blu
 | Touchscreen (maXTouch, factory NVM settings): taps within ~23 px, swipes, quiet idle IRQ | v29 (`build/hw/touch-20261219-121020`) |
 | Keys: volume up/down (autorepeat, both together), power (powers Debian off) | v32 (`build/hw/keys-20261219-225541`) |
 
-Not yet: vibration (v42 built, not booted), A2DP to headphones (MOMENTUM 4 refused pairing), a Bluetooth mouse, SCO voice audio (later phase); headphone
-plug detection (wanted, later); the chip wedge's own trigger (unknown; recovered automatically since v22), the
+Not yet: vibration (v42 built, not booted), A2DP to headphones (MOMENTUM 4 refused pairing), a Bluetooth mouse, SCO voice audio (later phase); telling headsets and
+video cables from headphones; the chip wedge's own trigger (unknown; recovered automatically since v22), the
 OBEX-push crash (open, see above), touchscreen edge accuracy (Nokia's settings, later),
 modem, sensors, suspend. Accelerometer: broken on this unit (deferred).
 
@@ -1253,6 +1255,16 @@ fix the vblank wait, and blank + poweroff.
 
 ### Next steps
 
+**Headphone plug detection done (2026-12-23).** [Design](superpowers/specs/2026-12-23-n9-headphone-detection-design.md), [plan](superpowers/plans/2026-12-23-n9-headphone-detection.md).
+- Patches 0080-0083: `hp-det-gpios` on the headphone card (TWL GPIO 0, high when plugged, 200 ms debounce), ALSA control `Headphone Jack`, and GPIO 40 (TVOUT_EN) held low so that the socket stays in audio mode. LOCAL is now 0084-0085. `CONFIG_SND_JACK_INJECTION_DEBUG` lets scripts simulate a plug.
+- UCM `JackControl` makes PipeWire offer "Headphones" only while plugged in. Priorities: speaker 900, headphones 950, Bluetooth 1010.
+- **v45a fixes v45.** With devm card registration the GPIO and interrupt were freed twice when the card was unbound, and the fifth unbind and rebind crashed in `gpio_device_find`. 0081 now registers without devm. Module-only change, so the image is still v45. Failing run `build/hw/jack-20261223-185910-rebind/`, crash `build/hw/v45/dmesg-oops.txt`.
+- **Phone, passed** with `scripts/jack-test.sh` (modes in its header): real plug and unplug during a tone (at most 2.0 s to the headphones, 0.8 s back, including the time to query PipeWire; the owner heard a short break and no pop), slow and halfway plugging, headphones in at boot, ULT FIELD 3 keeping the sound and handing it to the headphones, six unbinds and rebinds, `audio-test.sh quick`. The amplifier switches off about 5 s after an unplug. Plug tests ran on v45, the rest on v45a. The first plug run says "by ear: n", which the owner says was a slip.
+- **One failure not explained.** In `jack-20261223-194737-inject`, ten simulated changes 50 ms apart ended "in", but PipeWire did not offer the headphones within 3 s. Not known whether it was slow or stuck. It did not come back in 24 such bursts, nor in 54 out-and-in changes at 200-600 ms, 18 of them with a busy CPU. The driver cannot report changes less than 200 ms apart, so the test now uses that. If headphones are ever plugged in but not offered: WirePlumber 0.5.8's `apply-profile.lua` compares with a cached active profile and might skip a change (from the source, not proven); choosing the profile again whenever `Profile` changes would cure that.
+- Use `build/reference/wait-nolo.sh IMAGE` to load images: `scripts/boot.sh` gives up if it sees Harmattan in storage mode (0421:0518) first.
+- **Possible later, not planned yet: recognise the plug type** as stock does (headphones, headset, video cable, wrong pinout), the base for headset microphones and buttons. Option B in the design. Until then every plug counts as headphones, and a CTIA headset will probably sound thin.
+- **Back to v44:** `mv build/modules build/modules-v45a-old; cp -a build/modules-v44 build/modules; scripts/build-rootfs.sh modules`, put the two files in `build/feedback-v45/overlay-v44/` back as `/srv/n9-rootfs/usr/share/alsa/ucm2/conf.d/n9-dac33/HiFi.conf` and `/srv/n9-rootfs/etc/wireplumber/wireplumber.conf.d/81-n9-audio.conf` (root-owned), then boot `build/zImage-n9-v44`. All of v43 to v45 share the release name `7.4.0-n9+`.
+
 **Light and proximity sensor done (2026-12-23).** [Design](superpowers/specs/2026-12-23-n9-light-proximity-design.md), approved; [plan](superpowers/plans/2026-12-23-n9-light-proximity.md), approved, run inline.
 - **Task 1 done, v43 on the phone 2026-12-23** (Debian #52, RAM boot, eMMC read-only, 29 of 29 backup files verified). Patch replay matches, no new DT diagnostics, kernel log as on v42a apart from versions and addresses, no failed units. LED, two quiet speaker tones, a 26 ms vibration pulse, Wi-Fi (associated in 3 s, 0 of 20 pings lost) pass; Bluetooth controller powered; `ak8975` probes. Throughput not measured (PC not on the hotspot).
 - Touch: three squares within 25 px and both swipes; top left and bottom right logged no taps, only the 2 interrupts of opening the device, as the top left square did on v29 and v40. The driver is unchanged since rc7. The owner uses touch without problems and accepts it: do not chase.
@@ -1273,7 +1285,7 @@ fix the vblank wait, and blank + poweroff.
 
 Behaviour to expect: a request during the rest is dropped, not queued. After a cut, refused or failed pulse the effect has to end before the next one counts. **Back to v41e:** `mv build/modules build/modules-v42-old; cp -a build/modules-v41e build/modules; scripts/build-rootfs.sh modules`, then boot `build/zImage-n9-v41e`.
 
-Next feature, not decided: modem, suspend/off mode, headphone plug detection, upstream submissions (deferred until the whole N9 works).
+Next feature, not decided: modem, suspend/off mode, upstream submissions (deferred until the whole N9 works).
 
 **History — notification LED and vibration (from 2026-12-22).** [Approved design](superpowers/specs/2026-12-22-n9-feedback-design.md) and [implementation plan](superpowers/plans/2026-12-22-n9-feedback.md). Project branch `n9-feedback`.
 - **LED Tasks 1–2.** v41 patch stack 0058–0061 (clock binding, charge-pump off routes R to battery, N9 DT, selected-engine direct-mode fix), LOCAL last. White LED `white:status`, I2C2 (`1-0032` in Linux), GPIO 41, clock 32768 Hz, current and maximum 50 (5 mA). DT and schema checks pass with identical v40/v41 board diagnostics, checkpatch clean except deferred sign-off, full patch replay tree matches. Both images and module set built and installed; backup checks passed. `build/feedback-v41/` has validation logs, hashes and source commit.
@@ -1302,7 +1314,7 @@ Next feature, not decided: modem, suspend/off mode, headphone plug detection, up
 00. **Audio (phase 3): done on v40 (2026-12-21), all seven tasks.** Design
    `docs/superpowers/specs/2026-12-20-n9-audio-design.md`, plan
    `docs/superpowers/plans/2026-12-20-n9-audio.md`, branch `n9-audio`, merged into `main`.
-   Later: headphone plug detection (wanted, after other work).
+   Plug detection: done on v45a, see above.
    **Back to v38 if v40 misbehaves:** `mv build/modules build/modules-v40; cp -a build/modules-v38 build/modules; scripts/build-rootfs.sh modules`, then boot `build/zImage-n9-v38` (kernel branch `n9-v38`).
    **Open, not measured: the speaker amplifier after a crash.** The TWL keeps its GPIOs over a warm reset, and the rescue image loads no audio drivers, so after a crash during speaker playback the amplifier may stay on there until `audio-rescue-load.sh` runs. On Debian (v37a, reboot during playback) the pin read high at 64 s of uptime and low at 71 s; earlier in that boot it was not read.
    **WirePlumber note:** `wpctl set-default` is broken on armhf in Debian trixie's WirePlumber 0.5.8 (`Node '<id>' not found`; upstream #773, fixed in 0.5.9). Switch the default sink with `pw-metadata -n default 0 default.configured.audio.sink '{"name":"<node.name>"}'`. **This choice is saved and beats the priorities** (+30000), so a Bluetooth speaker no longer takes over, also after a reboot; the one saved in Task 6 was cleared on 2026-12-21. Back to automatic, as user `n9`: `pw-metadata -n default -d 0 default.configured.audio.sink`.
@@ -2070,6 +2082,7 @@ Arch Linux, kernel 7.3.9, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 Times below for 2026-12-22 and 23 come from the log files.
 
+- 2026-12-23 ~18:54-20:00: v45 then v45a Debian (#54), headphone plug detection (`build/hw/v45/`, `v45a/`, `jack-20261223-*`). Harmattan started once in between. Ended with `systemctl poweroff`; no waiter.
 - 2026-12-23 ~16:59-17:09: v44 Debian (#53), light and proximity acceptance (`build/hw/v44/`, `als-20261223-17*`). Ended with `systemctl poweroff`; no waiter.
 - 2026-12-23 ~16:26-16:45: v43 Debian (#52), regression and sensor ID (`build/hw/v43/`). Ended with `systemctl poweroff`; no waiter.
 - 2026-12-23, after 11:08: no phone session. v42 built on the host. **State: powered off, no waiter.**
@@ -2265,7 +2278,7 @@ Times below for 2026-12-22 and 23 come from the log files.
    - ~~magnetometer~~ (done, v33, Next steps 0b); cpufreq (done, v34), cpuidle (C3 since v34, CORE/PER retention since v35; OFF mode open, Next steps 0);
    - start sending patches upstream.
 2. **Phase 3:**
-   - ~~audio (twl4030 codec, tlv320dac33, tpa6130a2; sound card in DT)~~ (done, v40; plug detection later);
+   - ~~audio (twl4030 codec, tlv320dac33, tpa6130a2; sound card in DT)~~ (done, v40; plug detection v45a);
    - Bluetooth SCO voice: **yes, it can go over HCI**. TI's vendor command
      `HCI_VS_Write_SCO_Configuration` (0xFE10) picks the SCO/eSCO path for later links: connection
      type 0 = codec (PCM pins), 1 = host (HCI). Its other fields set the TX packet length and the

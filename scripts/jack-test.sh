@@ -3,14 +3,15 @@
 # Usage: scripts/jack-test.sh MODE
 #   state   jack, detection and TV-out lines, PipeWire outputs (a few seconds)
 #   inject  simulated plugging, nothing plugged in, no hands needed (under a minute)
+#   stress  simulated short plug bounces, nothing plugged in (about a minute)
 #   rebind  remove and re-add the sound card three times, plug in or out (about 15 s)
 #   plug    owner: plug in, pull out, plug in while a quiet tone plays (under a minute)
 #   bt MAC  owner: the same with a paired Bluetooth speaker, which has to keep the sound
 # Logs to build/hw/jack-<time>-<mode>/.
 set -eu
 cd "$(dirname "$0")/.."
-case ${1:-} in state|inject|rebind|plug) [ $# = 1 ] ;; bt) [ $# = 2 ] ;; *) false ;; esac ||
-    { sed -n '3,9s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+case ${1:-} in state|inject|stress|rebind|plug) [ $# = 1 ] ;; bt) [ $# = 2 ] ;; *) false ;; esac ||
+    { sed -n '3,10s/^# \{0,1\}//p' "$0" >&2; exit 2; }
 ph() {
     ssh -o UserKnownHostsFile=build/reference/known_hosts_debian -o HostKeyAlias=n9-debian \
         -o ConnectTimeout=5 root@192.168.2.15 "$@"

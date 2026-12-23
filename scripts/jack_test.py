@@ -112,7 +112,7 @@ def show(num):
     return state
 
 
-def wait_right(plugged, stream=False):
+def wait_right(plugged, stream=False, limit=LIMIT):
     start = time.monotonic()
     while True:
         state = snapshot()
@@ -120,7 +120,7 @@ def wait_right(plugged, stream=False):
         if right(state, plugged, stream):
             print(f"  {'headphones' if plugged else 'speaker'} after at most {took:.1f} s")
             return
-        if took > LIMIT:
+        if took > limit:
             raise Failure(f"still wrong after {took:.1f} s: {state}")
 
 
@@ -137,15 +137,49 @@ def inject_mode(num):
             inject(plugged)
             wait_right(plugged)
         for last in (True, False):
+            # The driver's debounce allows one report per 200 ms at most.
             print("10 fast changes, ending", "in" if last else "out")
             for i in range(10):
                 inject((i % 2 == 1) == last)
-                time.sleep(0.05)
+                time.sleep(0.2)
             wait_right(last)
             time.sleep(1)  # and it stays that way
             wait_right(last)
     if jack(num):
         raise Failure("the jack did not return to the real state")
+
+
+def stress_mode(num):
+    """Out-and-in and in-and-out at gaps the driver can report (200 ms debounce)."""
+    if jack(num):
+        raise Failure("pull the headphones out first")
+    stuck, slow, total = 0, 0, 0
+    end = time.monotonic() + 55
+    with Injection(pathlib.Path(f"/sys/kernel/debug/sound/card{num}/Headphone_Jack")) as inject:
+        while time.monotonic() < end:
+            for gap in (0.2, 0.35, 0.6):
+                for last in (True, False):
+                    inject(last)
+                    wait_right(last, limit=8)
+                    inject(not last)
+                    time.sleep(gap)
+                    inject(last)
+                    total += 1
+                    time.sleep(1.5)
+                    if right(snapshot(), last):
+                        continue
+                    time.sleep(3)
+                    if right(snapshot(), last):
+                        slow += 1
+                        print(f"gap {gap} ending {'in' if last else 'out'}: slow")
+                        continue
+                    stuck += 1
+                    print(f"gap {gap} ending {'in' if last else 'out'}: STUCK")
+                    inject(not last)
+                    time.sleep(2)
+    print(f"{total} trials: {stuck} stuck, {slow} slower than 1.5 s")
+    if stuck:
+        raise Failure("the outputs do not always follow the jack")
 
 
 def rebind_mode(num):
@@ -260,7 +294,7 @@ def main():
     signal.signal(signal.SIGHUP, lambda *_: sys.exit(129))
     try:
         num = card()
-        {"state": show, "inject": inject_mode, "rebind": rebind_mode,
+        {"state": show, "inject": inject_mode, "rebind": rebind_mode, "stress": stress_mode,
          "plug": plug_mode, "bt": bt_mode}[sys.argv[1]](num)
     except Failure as err:
         sys.exit(f"FAIL: {err}")
