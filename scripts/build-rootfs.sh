@@ -21,7 +21,8 @@
 #            /usr/local/sbin/ofonod and make ofono.service use it. Debian's own file stays.
 #            install runs it too (a missing build is only a warning there).
 #   callaudio install call sound: build/callaudio/n9-callpipe (scripts/build-callaudio.sh) as
-#            /usr/local/libexec/n9-callpipe, and the udev rule for /dev/cmt_speech.
+#            /usr/local/libexec/n9-callpipe, the service n9-callaudio (it starts with oFono), the
+#            udev rule for /dev/cmt_speech and the UCM file with the earpiece.
 #            install runs it too (a missing build is only a warning there).
 # The host side of NFS (directory, export, nfs-server) is host/n9-nfs-setup.sh, run with sudo.
 set -eu
@@ -154,8 +155,13 @@ fi
 if [ "$STEP" = inner-callaudio ]; then
     [ -x /target/sbin/init ] || { echo "$NFSROOT holds no rootfs (run install first)" >&2; exit 1; }
     install -D -m 755 -o root -g root build/callaudio/n9-callpipe /target/usr/local/libexec/n9-callpipe
-    r=etc/udev/rules.d/73-n9-cmt-speech.rules
-    install -D -m 644 -o root -g root "rootfs/overlay/$r" "/target/$r"
+    install -m 755 -o root -g root rootfs/callaudio/callaudio.py /target/usr/local/sbin/n9-callaudio
+    install -m 644 -o root -g root rootfs/callaudio/n9-callaudio.service /target/etc/systemd/system/
+    for r in etc/udev/rules.d/73-n9-cmt-speech.rules usr/share/alsa/ucm2/conf.d/n9-twl5031/HiFi.conf; do
+        install -D -m 644 -o root -g root "rootfs/overlay/$r" "/target/$r"
+    done
+    # Starts with oFono, which stays off at boot.
+    chroot /target systemctl enable n9-callaudio.service
     echo "callaudio: $(sha256sum /target/usr/local/libexec/n9-callpipe)"
     exit 0
 fi

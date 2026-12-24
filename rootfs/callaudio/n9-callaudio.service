@@ -1,0 +1,15 @@
+[Unit]
+Description=Sound for phone calls
+# Starts and stops with oFono, which is off at boot.
+PartOf=ofono.service
+After=ofono.service
+
+[Service]
+ExecStart=/usr/local/sbin/n9-callaudio
+# Also after a crash in a call: the speaker is the normal output.
+ExecStopPost=-/usr/local/sbin/n9-callaudio --speaker
+Restart=on-failure
+TimeoutStopSec=15
+
+[Install]
+WantedBy=ofono.service
