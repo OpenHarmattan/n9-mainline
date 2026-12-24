@@ -31,7 +31,7 @@ cd "$OBJ"
 # shellcheck disable=SC2086
 for f in cmtspeech_nokiamodem cmtspeech_msgs cmtspeech_backend_common sal_debug; do $CC $CFLAGS -w -c "/out/src/$f.c"; done
 # shellcheck disable=SC2086
-for f in callpipe framebuf link ramp; do $CC $CFLAGS $PW_CFLAGS -Wall -Wextra -c "/work/rootfs/callaudio/$f.c"; done
+for f in callpipe framebuf link micgain ramp; do $CC $CFLAGS $PW_CFLAGS -Wall -Wextra -c "/work/rootfs/callaudio/$f.c"; done
 # shellcheck disable=SC2086
 $CC -s -o /out/n9-callpipe ./*.o $PW_LIBS -lm
 file /out/n9-callpipe

@@ -27,6 +27,7 @@
 #include <spa/param/audio/format-utils.h>
 #include <spa/utils/result.h>
 #include "link.h"
+#include "micgain.h"
 #include "ramp.h"
 
 #define TICK_MS 200
@@ -38,6 +39,7 @@ static struct pw_core *core;
 static struct pw_stream *play, *mic;
 static struct spa_source *link_io, *commands;
 static struct link call;
+static struct micgain gain;
 static const char *source;
 static char sink[256];
 static long reported;
@@ -128,7 +130,18 @@ static void on_mic(void *data)
 		uint32_t off = SPA_MIN(d->chunk->offset, d->maxsize);
 		uint32_t size = SPA_MIN(d->chunk->size, d->maxsize - off);
 
-		fb_write(&call.mic, SPA_PTROFF(d->data, off, int16_t), size / sizeof(int16_t));
+		const int16_t *in = SPA_PTROFF(d->data, off, int16_t);
+		size_t left = size / sizeof(int16_t);
+		int16_t louder[320];
+
+		while (left) {
+			size_t n = SPA_MIN(left, SPA_N_ELEMENTS(louder));
+
+			micgain_run(&gain, in, louder, n);
+			fb_write(&call.mic, louder, n);
+			in += n;
+			left -= n;
+		}
 	}
 	pw_stream_queue_buffer(mic, b);
 }
@@ -240,6 +253,7 @@ static void on_link_sound(void *data, unsigned int rate)
 	if (!rate || lost_pipewire)
 		return;
 	play = open_stream(PW_DIRECTION_OUTPUT, rate);
+	micgain_reset(&gain, rate);
 	mic = open_stream(PW_DIRECTION_INPUT, rate);
 	if (!play || !mic) {
 		fputs("callpipe: cannot open the streams\n", stderr);

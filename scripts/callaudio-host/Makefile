@@ -11,8 +11,8 @@ LIB := $(addprefix $(CMT)/,cmtspeech_nokiamodem.c cmtspeech_msgs.c cmtspeech_bac
 CMT_TESTS := test_downlink_in_order test_downlink_swapped test_downlink_no_preference \
 	test_timing_has_the_kernel_timestamp test_ramp
 
-.PHONY: test test-framebuf test-cmtspeech test-ramp test-link
-test: test-framebuf test-cmtspeech test-ramp test-link
+.PHONY: test test-framebuf test-micgain test-cmtspeech test-ramp test-link
+test: test-framebuf test-micgain test-cmtspeech test-ramp test-link
 
 $(OUT)/inc/linux/cs-protocol.h: $(TOP)/external/linux/include/uapi/linux/hsi/cs-protocol.h
 	mkdir -p $(@D) && cp $< $@
@@ -42,6 +42,13 @@ $(OUT)/test_framebuf: test_framebuf.c check.h $(CA)/framebuf.c $(CA)/framebuf.h
 test-framebuf: $(OUT)/test_framebuf
 	$<
 
+$(OUT)/test_micgain: test_micgain.c check.h $(CA)/micgain.c $(CA)/micgain.h
+	mkdir -p $(OUT)
+	$(CC) $(CFLAGS) $(INC) -o $@ test_micgain.c $(CA)/micgain.c -lm
+
+test-micgain: $(OUT)/test_micgain
+	$<
+
 $(OUT)/test_link: test_link.c fakedev.c fakedev.h check.h $(CA)/link.c $(CA)/link.h $(CA)/framebuf.c $(CA)/framebuf.h $(OUT)/libcmt.o
 	$(CC) $(CFLAGS) $(INC) -o $@ test_link.c fakedev.c $(CA)/link.c $(CA)/framebuf.c $(OUT)/libcmt.o $(WRAP)
 
@@ -54,7 +61,7 @@ PW_LIBS = $(shell pkg-config --libs libpipewire-0.3)
 $(OUT)/test_pipe: pipe_modem.c fakedev.c fakedev.h $(wildcard $(CA)/*.[ch]) $(OUT)/libcmt.o
 	$(CC) $(CFLAGS) $(INC) $(PW_CFLAGS) -Dmain=callpipe_main -c -o $(OUT)/callpipe.o $(CA)/callpipe.c
 	$(CC) $(CFLAGS) $(INC) -o $@ pipe_modem.c fakedev.c $(OUT)/callpipe.o $(CA)/link.c $(CA)/ramp.c \
-		$(CA)/framebuf.c $(OUT)/libcmt.o $(WRAP) $(PW_LIBS) -lpthread -lm
+		$(CA)/framebuf.c $(CA)/micgain.c $(OUT)/libcmt.o $(WRAP) $(PW_LIBS) -lpthread -lm
 
 .PHONY: test-pipe test-pipe-move
 test-pipe: $(OUT)/test_pipe

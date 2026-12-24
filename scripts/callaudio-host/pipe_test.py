@@ -102,7 +102,7 @@ def main(binary, move=False):
             "delay stays bounded": max(row["fill_ms"] for row in rows) <= 100,
             "few gaps": end["dl_silent"] <= 20 and end["ul_silent"] <= 40,
             "8 and 16 kHz were used": {row["rate"] for row in rows[:-1]} == {8000, 16000},
-            "the tone came back": len(peaks) == 2 and all(6500 <= p <= 9500 for p in peaks),
+            "the tone came back, limited": len(peaks) == 2 and all(20000 <= p <= 23200 for p in peaks),
         })
     for name, good in checks.items():
         print("ok  " if good else "FAIL", name)
