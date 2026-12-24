@@ -1,0 +1,51 @@
+From 0e4dee1d2c52ee630bd16d9261704f043af4f810 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Thu, 24 Dec 2026 11:26:32 +0100
+Subject: [PATCH 92/95] HSI: cmt_speech: Report a flushed control channel as a
+ peer reset
+
+When ssi_protocol resets the port, for example after a modem reset, the
+pending control read of cmt_speech is flushed. The driver only logs it.
+The client is not told, and nothing reads the modem's control messages
+until the client's next control write.
+
+Queue CS_ERROR | CS_ERR_PEER_RESET for the client, as Nokia's Harmattan
+driver did. libcmtspeechdata resets its call state on it. Do it after
+dropping hi->lock, like the completion of a control read.
+
+Based on a commit by Andrea Faggin in the linux_mainline_rm696 tree.
+---
+ drivers/hsi/clients/cmt_speech.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/hsi/clients/cmt_speech.c b/drivers/hsi/clients/cmt_speech.c
+index eece785f4bd..88b3ae99450 100644
+--- a/drivers/hsi/clients/cmt_speech.c
++++ b/drivers/hsi/clients/cmt_speech.c
+@@ -216,12 +216,14 @@ static void cs_release_cmd(struct hsi_msg *msg)
+ static void cs_cmd_destructor(struct hsi_msg *msg)
+ {
+ 	struct cs_hsi_iface *hi = msg->context;
++	bool active;
+ 
+ 	spin_lock(&hi->lock);
+ 
+ 	dev_dbg(&cs_char_data.cl->device, "control cmd destructor\n");
+ 
+-	if (hi->iface_state != CS_STATE_CLOSED)
++	active = hi->iface_state != CS_STATE_CLOSED;
++	if (active)
+ 		dev_err(&hi->cl->device, "Cmd flushed while driver active\n");
+ 
+ 	if (msg->ttype == HSI_MSG_READ)
+@@ -235,6 +237,10 @@ static void cs_cmd_destructor(struct hsi_msg *msg)
+ 	wake_up_interruptible(&hi->datawait);
+ 
+ 	spin_unlock(&hi->lock);
++
++	/* The port was reset under an open client, e.g. by a modem reset */
++	if (active)
++		cs_notify_control(CS_ERROR | CS_ERR_PEER_RESET);
+ }
+ 
+ static struct hsi_msg *cs_claim_cmd(struct cs_hsi_iface* ssi)

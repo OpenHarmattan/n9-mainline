@@ -1,7 +1,7 @@
 From bcbca449863489802fc8d75f108c7c11eb993a9a Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 23 Dec 2026 11:56:43 +0100
-Subject: [PATCH 68/92] ARM: dts: ti: omap3-n9: Add the vibrator
+Subject: [PATCH 68/95] ARM: dts: ti: omap3-n9: Add the vibrator
 
 It is on the data line of McSPI2, powered by GPIO 182. The clock and chip
 select pads are GPIOs with other users, so only claim the data pad.

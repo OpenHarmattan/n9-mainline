@@ -1,0 +1,67 @@
+From f61221d92b0103f41d19b1a374dd1dd2bf34e316 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Thu, 24 Dec 2026 11:26:32 +0100
+Subject: [PATCH 91/95] HSI: cmt_speech: Wait for a pending control write
+
+Only one control write can be pending, and it completes only once its
+frame has gone out. A write() before that fails with -EBUSY.
+
+libcmtspeechdata sends NEW_TIMING_CONFIG_REQ right after
+SPEECH_CONFIG_RESP and does not retry a failed write. The modem is then
+never asked for the uplink timing of the call.
+
+Wait for the previous control write in write(), for up to the transfer
+timeout, and return -EBUSY only after that. Wake the waiter when the
+write completes, fails or is flushed.
+
+Based on a commit by Andrea Faggin in the linux_mainline_rm696 tree.
+---
+ drivers/hsi/clients/cmt_speech.c | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/drivers/hsi/clients/cmt_speech.c b/drivers/hsi/clients/cmt_speech.c
+index 801697b74d4..eece785f4bd 100644
+--- a/drivers/hsi/clients/cmt_speech.c
++++ b/drivers/hsi/clients/cmt_speech.c
+@@ -232,6 +232,7 @@ static void cs_cmd_destructor(struct hsi_msg *msg)
+ 		hi->control_state &= ~SSI_CHANNEL_STATE_WRITING;
+ 
+ 	cs_release_cmd(msg);
++	wake_up_interruptible(&hi->datawait);
+ 
+ 	spin_unlock(&hi->lock);
+ }
+@@ -403,6 +404,7 @@ static void cs_hsi_control_write_error(struct cs_hsi_iface *hi,
+ 	__cs_hsi_error_pre(hi, msg, "control write", &hi->control_state);
+ 	cs_release_cmd(msg);
+ 	__cs_hsi_error_write_bits(&hi->control_state);
++	wake_up_interruptible(&hi->datawait);
+ 	__cs_hsi_error_post(hi);
+ 
+ }
+@@ -513,6 +515,7 @@ static void cs_hsi_write_on_control_complete(struct hsi_msg *msg)
+ 		spin_lock(&hi->lock);
+ 		hi->control_state &= ~SSI_CHANNEL_STATE_WRITING;
+ 		cs_release_cmd(msg);
++		wake_up_interruptible(&hi->datawait);
+ 		spin_unlock(&hi->lock);
+ 	} else if (msg->status == HSI_STATUS_ERROR) {
+ 		cs_hsi_control_write_error(hi, msg);
+@@ -741,6 +744,17 @@ static int cs_hsi_command(struct cs_hsi_iface *hi, u32 cmd)
+ {
+ 	int ret = 0;
+ 
++	/*
++	 * Only one control write can be pending. Clients send some of them
++	 * back to back, so let the previous one finish first. On a timeout
++	 * cs_hsi_write_on_control() returns -EBUSY.
++	 */
++	if ((cmd & TARGET_MASK) == TARGET_REMOTE &&
++	    wait_event_interruptible_timeout(hi->datawait,
++					     !(hi->control_state & SSI_CHANNEL_STATE_WRITING),
++					     msecs_to_jiffies(CS_HSI_TRANSFER_TIMEOUT_MS)) < 0)
++		return -ERESTARTSYS;
++
+ 	local_bh_disable();
+ 	switch (cmd & TARGET_MASK) {
+ 	case TARGET_REMOTE:

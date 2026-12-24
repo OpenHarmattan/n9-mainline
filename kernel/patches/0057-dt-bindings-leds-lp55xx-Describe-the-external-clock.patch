@@ -1,7 +1,7 @@
 From 5da9d60ca5ddef736ee1aec01995b098a1d14403 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 22 Dec 2026 12:20:24 +0100
-Subject: [PATCH 57/92] dt-bindings: leds: lp55xx: Describe the external clock
+Subject: [PATCH 57/95] dt-bindings: leds: lp55xx: Describe the external clock
 
 The driver looks up an optional 32k_clk clock and uses it when the rate is
 32768 Hz. Document its name and add an LP5521 example.

@@ -1,0 +1,52 @@
+From 6bc2b4f3711d6c363f0060951250023bccf8528d Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Thu, 24 Dec 2026 11:26:32 +0100
+Subject: [PATCH 93/95] ARM: dts: ti: omap3-n9: Hold the modem link still
+ around SSI clock changes
+
+The SSI port switches to its "idle" pin state around a change of its
+functional clock and while it is flushed. The state in the common N950/N9
+file disconnects the data, flag and wake lines, so they float, and muxes
+the ready line to the modem to GPIO 154, which nothing drives.
+
+Nokia's kernel changed only the two ready lines: the one from the modem
+is pulled low, and the one to the modem is GPIO 154, driven low. Do the
+same on the N9.
+
+Based on a commit by Andrea Faggin in the linux_mainline_rm696 tree.
+---
+ arch/arm/boot/dts/ti/omap/omap3-n9.dts | 21 +++++++++++++++++++++
+ 1 file changed, 21 insertions(+)
+
+diff --git a/arch/arm/boot/dts/ti/omap/omap3-n9.dts b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+index bd634928df6..6e3e3ef11ec 100644
+--- a/arch/arm/boot/dts/ti/omap/omap3-n9.dts
++++ b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+@@ -378,6 +378,27 @@ &ssi_port1 {
+ 	pinctrl-2 = <&ssi_pins_sleep>;
+ };
+ 
++/*
++ * Holds the link still around an SSI clock change: both ready lines go low,
++ * the data, flag and wake lines stay with the SSI.
++ */
++&ssi_pins_idle {
++	pinctrl-single,pins = <
++		OMAP3_CORE1_IOPAD(0x2180, PIN_INPUT_PULLDOWN | MUX_MODE7) /* ssi1_rdy_tx */
++		OMAP3_CORE1_IOPAD(0x2188, PIN_OUTPUT | MUX_MODE4) /* gpio 154 (ssi1_rdy_rx) */
++	>;
++};
++
++&gpio5 {
++	/* Drives ssi1_rdy_rx in the "idle" pin state of the SSI port. */
++	ssi-ready-rx-hog {
++		gpio-hog;
++		gpios = <26 GPIO_ACTIVE_HIGH>;
++		output-low;
++		line-name = "ssi_ready_rx";
++	};
++};
++
+ &gpio2 {
+ 	/* The AV socket carries audio while this is low, else video. */
+ 	tvout-en-hog {

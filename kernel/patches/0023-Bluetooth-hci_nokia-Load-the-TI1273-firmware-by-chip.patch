@@ -1,7 +1,7 @@
 From 3d95b26960395e9635874c45a30022d8380659c7 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 22:24:10 +0100
-Subject: [PATCH 23/92] Bluetooth: hci_nokia: Load the TI1273 firmware by chip
+Subject: [PATCH 23/95] Bluetooth: hci_nokia: Load the TI1273 firmware by chip
  version
 
 The Nokia N9's WL1273 reports version 0xd1 in the negotiation packet

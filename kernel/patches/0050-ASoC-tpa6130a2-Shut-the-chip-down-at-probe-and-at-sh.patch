@@ -1,7 +1,7 @@
 From 24271ccc82746371756e6b28d7ef6be6b7cba80e Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Mon, 21 Dec 2026 21:32:03 +0100
-Subject: [PATCH 50/92] ASoC: tpa6130a2: Shut the chip down at probe and at
+Subject: [PATCH 50/95] ASoC: tpa6130a2: Shut the chip down at probe and at
  shutdown
 
 The driver assumes that the chip has its reset values at probe, and
