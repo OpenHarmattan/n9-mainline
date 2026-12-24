@@ -1,6 +1,6 @@
 # n9-refresh: handoff
 
-Last updated: 2026-12-24 ~10:59 CET (**Kernel v47 is built, not booted: DPLL3 may stop in CORE retention (TI's workaround 2), off by default.** Branches `n9-dpll3` (project) and `n9-v47` (kernel, 92 patches; new 0089 and 0090). Images `build/zImage-n9-v47` and `-v47-rescue`; the NFS root still has v46a's modules. v46a stays the baseline. Phone powered off, no waiter. **Next: plan Task 6 with the owner:** v47-rescue, `power-log.sh dpll3`, then `soak`, SIM in, unplugged. [Design](superpowers/specs/2026-12-24-n9-dpll3-idle-design.md), [plan](superpowers/plans/2026-12-24-n9-dpll3-idle.md).)
+Last updated: 2026-12-24 ~11:16 CET (**Kernel v47 lets DPLL3 stop in CORE retention: 18.5-18.8 -> 16.0-16.2 mA (SIM in, modem off, unplugged, rescue), 2,287 stops, 139 checksums, 0 wrong. Off by default.** Debian boots on v47 with the switch on; Wi-Fi and Bluetooth scan. Branches `n9-dpll3` (project) and `n9-v47` (kernel, 92 patches), not merged. **Next: the quick sound test by ear, then the owner decides on the default and the merge.** Phone running v47 Debian, no waiter. See Next steps 0 (c).)
 Earlier, 2026-12-24 ~10:55 CET (**The 20 mA idle lead is explained: it only appears without a SIM. Unplugged, dark, rescue, modem off: 19 mA with the SIM in, 35-36 mA with it out; modem on: 15-17 mA either way.** Which part draws it is not known. So all earlier idle figures around 35 mA were taken without a SIM. Phone powered off, SIM out, no waiter. **Next: the owner picks: DPLL3 workaround 2 (~4.5 mA), modem part 2 (call sound), or another feature.** See Next steps, "The phone draws less with the modem on".)
 Earlier, 2026-12-24 ~10:25 CET (**Modem part 1 is finished (plan Tasks 1 to 5), except outgoing calls, and `n9-modem` is merged into `main` (local, not pushed).** v46a with the patched oFono is the new baseline. Sound, Wi-Fi and Bluetooth work with the modem registered. **The SIM is prepaid: send and dial nothing without asking the owner.** Phone running v46a, modem off, SIM in, no waiter. **Next: the owner picks: the 20 mA idle lead (modem off draws more than on), modem part 2 (call sound), or another feature.**)
 Earlier, 2026-12-24 ~10:20 CET (**Task 4 of the modem plan is done except outgoing calls: with the owner's SIM the N9 registers on 2G, receives and sends SMS, answers a call and downloads over mobile data.** It needs a patched oFono (`scripts/build-ofono.sh`), installed in the NFS root. **The SIM is prepaid and one SMS cost 1 zł: send and dial nothing without asking the owner.** Phone running v46a, modem off, SIM in. **Next: Task 5, quick regressions with the modem registered.** See Next steps, "SIM tests".)
@@ -1465,6 +1465,12 @@ Next feature, not decided: modem, suspend/off mode, upstream submissions (deferr
    (b) OFF mode as its own design; worth ~5 mA (measured on stock), so after the retention waste. All warnings below still hold (secure RAM, advisories 1.84/1.85,
      SDRC, GPIO pads): do not just enable it.
    (c) DPLL3 workaround 2, ~4.5 mA (above).
+     **Done on v47 (2026-12-24), off by default** (`echo 1 >/sys/module/dpll3_idle/parameters/enable`, or `dpll3_idle.enable=1`). [Design](superpowers/specs/2026-12-24-n9-dpll3-idle-design.md).
+     - `power-log.sh dpll3` (`build/hw/power-20261224-110541-v47-dpll3/`): locked 18.5, stopping 16.0, locked 18.8, stopping 16.2 mA, CORE retention 96-97 %. So 2.5 mA, not the 4.5 of 2026-12-20 (then without a SIM and without the rate change).
+     - `power-log.sh soak` (`build/hw/power-20261224-111352-v47-soak/`): 5 min, 1,989 stops, 133 checksums of 4 MB, 0 wrong.
+     - About 30 % of the retention entries were refused, because a clock was still on; which one is not known (a guess: I2C, from reading the gauge every 2 s).
+     - Both SDRC chip selects are in use (refresh 0x5b701 each). The reference port's switch only programs the first.
+     - With USB plugged in CORE does not retain, so on Debian over NFS `stops` stays 0: there the test only shows that nothing else broke (`build/hw/v47/debian.txt`).
    Background on the patches:
    - **0041, the running OMAP watchdog.** hwmod kept it in no-idle, and then CORE never idles although
      every status bit looks idle (found by the reference, NOTES.md "CORE retention found: the watchdog"). 0041: ti-sysc,
@@ -2123,6 +2129,7 @@ Arch Linux, kernel 7.3.9, 32 cores, 62 GB RAM, ~350 GB free on /home.
 
 Times below for 2026-12-22 and 23 come from the log files.
 
+- 2026-12-24 ~11:00-11:20: v47-rescue, two unplugged runs, then v47 Debian (#57). **Left running in Debian, cable in, SIM in.**
 - 2026-12-24 ~10:22-10:55: v46a Debian, one reboot, then v46a-rescue2: idle current with the SIM in and out (`build/hw/idle-20261224-*`, `power-20261224-10*`). Ended with `poweroff`, SIM out; no waiter.
 - 2026-12-23 ~18:54-20:00: v45 then v45a Debian (#54), headphone plug detection (`build/hw/v45/`, `v45a/`, `jack-20261223-*`). Harmattan started once in between. Ended with `systemctl poweroff`; no waiter.
 - 2026-12-23 ~16:59-17:09: v44 Debian (#53), light and proximity acceptance (`build/hw/v44/`, `als-20261223-17*`). Ended with `systemctl poweroff`; no waiter.
