@@ -148,6 +148,13 @@ class Audio:
                 good = 0
                 if look % 4 == 0:
                     self._set_param(state["device"], "Profile", {"index": profile, "save": False})
+                elif look % 4 == 3 and state["route"] is None and state["sink_device"] == device:
+                    # PipeWire can get stuck with the profile and its sink there, but no route.
+                    # Only another profile helps, the next look comes back from it.
+                    for _index, _device, other in state["routes"].values():
+                        if other != profile:
+                            self._set_param(state["device"], "Profile", {"index": other, "save": False})
+                            break
             elif state["sink_device"] != device:
                 good = 0        # its sink is not there yet
             elif name == "Earpiece" and state["volume"] < 0.99:

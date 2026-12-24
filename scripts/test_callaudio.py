@@ -241,6 +241,26 @@ class Routes(unittest.TestCase):
     def test_waits_for_the_sink(self):
         self.assertFalse(FakePipeWire(sink_comes=False).set_route("Earpiece"))
 
+    def test_profile_is_back_but_no_route(self):
+        """Seen after a call: the speaker's profile and sink are there, but no output route is active.
+        Setting that route or the same profile again changes nothing, another profile and back does."""
+        audio = FakePipeWire()
+        dump = audio._dump
+        stuck = [True]
+
+        def without_route():
+            if audio.current != "Speaker":
+                stuck.clear()
+            objects = dump()
+            if stuck:
+                params = objects[0]["info"]["params"]
+                params["Route"] = [r for r in params["Route"] if r["direction"] != "Output"]
+            return objects
+
+        audio._dump = without_route
+        self.assertTrue(audio.set_route("Speaker"))
+        self.assertEqual(audio.route(), "Speaker")
+
     def test_failure_is_reported(self):
         self.assertFalse(FakePipeWire(works=False).set_route("Earpiece"))
         self.assertFalse(FakePipeWire().set_route("Nonsense"))
