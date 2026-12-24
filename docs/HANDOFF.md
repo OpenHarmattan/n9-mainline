@@ -2323,7 +2323,8 @@ Times below for 2026-12-22 and 23 come from the log files.
      setup), so the SCO path is the chip's default. The CC256x guide gives HCI as the default; on
      the WL1273 that's unchecked. Next check: an SCO link with btmon, to see whether SCO data
      shows up on HCI;
-   - modem (nokia-modem/HSI + oFono): in progress, answers on v46a, SIM next;
+   - modem (nokia-modem/HSI + oFono): part 1 done 2026-12-24 (v46a, patched oFono: 2G, SMS, data, silent
+     incoming calls); left: outgoing calls (not tried), call sound (part 2);
    - ~~LP5521 LED~~ (done, v41e); SPI vibration (done, v42a);
    - ~~APDS-990x light/proximity~~ (done, v44, mainline `tsl2772`);
    - suspend/off mode (port the reference port's HS-3630 fixes);
