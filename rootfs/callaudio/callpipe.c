@@ -310,7 +310,15 @@ static int pipe_run(void)
 	struct spa_hook hook;
 	struct spa_source *timer;
 	struct pw_loop *l;
+	sigset_t signals;
 	int rc;
+
+	/* Before PipeWire starts threads: they inherit this. SIGTERM must reach on_signal(), a thread
+	 * that does not block it would end the process and leave the modem's link open. */
+	sigemptyset(&signals);
+	sigaddset(&signals, SIGTERM);
+	sigaddset(&signals, SIGINT);
+	sigprocmask(SIG_BLOCK, &signals, NULL);
 
 	pw_init(NULL, NULL);
 	loop = pw_main_loop_new(NULL);
