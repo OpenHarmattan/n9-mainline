@@ -1,0 +1,13 @@
+--- a/drivers/isimodem/radio-settings.c
++++ b/drivers/isimodem/radio-settings.c
+@@ -108,6 +108,10 @@
+ 		}
+ 	}
+ 
++	/* The core cannot name an unknown mode and would abort in libdbus */
++	if (mode == -1)
++		goto error;
++
+ 	CALLBACK_WITH_SUCCESS(cb, mode, cbd->data);
+ 	g_free(cbd);
+ 	return;

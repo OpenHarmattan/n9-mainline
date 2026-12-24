@@ -82,6 +82,7 @@ class Tool:
     def __init__(self, bus, phone, log):
         self.bus, self.phone, self.log = bus, phone, log
         self.m = None
+        self.outgoing = False   # sending and calling cost money: only when asked for
 
     # --- helpers ---
     def wait(self, what, seconds, check):
@@ -160,10 +161,6 @@ class Tool:
         if level is None or level < MIN_BATTERY:
             raise Fail(f"battery at {level} %, the radio tests need {MIN_BATTERY} %")
         self.unlock()
-        self.wait("radio settings", 20, lambda: self.bus.props(self.m, RADIO))
-        if self.prop(RADIO, "TechnologyPreference") != "gsm":
-            self.bus.set(self.m, RADIO, "TechnologyPreference", "gsm")
-        self.wait("2G only", 20, lambda: self.prop(RADIO, "TechnologyPreference") == "gsm")
         if not self.prop(MODEM, "Online"):
             self.bus.set(self.m, MODEM, "Online", True)
         # oFono attaches to packet data by default. No connection is open, but turn it off anyway.
@@ -176,6 +173,19 @@ class Tool:
                 raise Fail(f"network: {status}")
             return status == "registered"
         self.wait("registered", 120, registered)
+        # The N9's modem refuses this setting while the radio is off, and until it has been set
+        # once it reports a mode that oFono does not know, which makes reading it fail.
+        if not self.only_2g():
+            self.bus.set(self.m, RADIO, "TechnologyPreference", "gsm")
+            self.wait("2G only", 20, self.only_2g)
+            self.phone.sleep(3)     # it drops the network and searches again
+            self.wait("registered on 2G", 120, registered)
+
+    def only_2g(self):
+        try:
+            return self.prop(RADIO, "TechnologyPreference") == "gsm"
+        except BusError:
+            return False
 
     def data_off(self):
         if self.prop(CONN, "Powered"):
@@ -248,23 +258,27 @@ class Tool:
         self.online()
         p = self.bus.props(self.m, NET)
         self.log.private(f"operator: {p.get('Name')}")
-        self.log(f"technology {p.get('Technology')}, strength {p.get('Strength')} %")
+        self.log(f"technology {p.get('Technology')}, strength {int(p.get('Strength') or 0)} %")
 
     def do_sms(self, _):
         self.online()
-        number = self.ask_number()
+        number = self.ask_number() if self.outgoing else None
+        # Incoming first: it is free, and a failure there must not cost another message.
+        self.receive("Now send any SMS to the N9.")
+        if not number:
+            self.log("nothing sent (--outgoing sends one message)")
+            return
         text = f"N9 test {secrets.token_hex(3)}"
         path = self.bus.call(self.m, MSGS, "SendMessage", number, text)
 
         def sent():
-            state = self.prop(MSG, "State", path)
+            state = self.bus.message_state(path)
             if state == "failed":
                 raise Fail("the network did not take the message")
             return state == "sent"
         self.wait("message sent", 60, sent)
         if self.phone.ask(f"Did '{text}' arrive on the other phone? [y/N] ") != "y":
             raise Fail("sent, but it did not arrive")
-        self.receive("Now send any SMS to the N9.")
 
     def do_sms_late(self, _):
         self.online()
@@ -304,8 +318,13 @@ class Tool:
             self.bus.set(self.m, CONN, "Powered", True)
             self.wait("attached", 60, lambda: self.prop(CONN, "Attached"))
             self.bus.set(ctx, CTX, "Active", True)
-            ifname = self.wait("connected", 90, lambda: (self.prop(CTX, "Settings", ctx) or {})
-                               .get("Interface"))
+            settings = self.wait("connected", 90, lambda: (
+                lambda s: s if s.get("Interface") and s.get("Address") else None)(
+                    self.prop(CTX, "Settings", ctx) or {}))
+            ifname = settings["Interface"]
+            self.log.secret(settings["Address"])
+            # oFono only reports the address, giving it to the interface is the client's job.
+            self.phone.set_address(ifname, settings["Address"])
             start = self.phone.clock()
             size = self.phone.fetch(ifname)
             took = max(self.phone.clock() - start, 0.1)
@@ -324,26 +343,39 @@ class Tool:
 
     def do_call(self, _):
         self.online()
-        number = self.ask_number()
+        number = self.ask_number() if self.outgoing else None
         try:
-            path = self.bus.call(self.m, CALLS, "Dial", number, "default")
-            self.log("calling: please answer. There will be no sound")
-            self.wait("answered", 60, lambda: self.prop(CALL, "State", path) == "active")
-            self.hold(path)
-            self.bus.call(path, CALL, "Hangup")
-            self.wait("ended", 15, lambda: not self.bus.call(self.m, CALLS, "GetCalls") or None)
-            self.log("now call the N9 from the other phone")
+            # Incoming first: it is free, and it shows that a call holds.
+            self.log("call the N9 from the other phone")
             path = self.wait("incoming call", 90, self.incoming)
             self.log.private("answering in 3 s")
             self.phone.sleep(3)
             self.bus.call(path, CALL, "Answer")
             self.wait("connected", 15, lambda: self.prop(CALL, "State", path) == "active")
             self.hold(path)
+            self.hang_up()
+            if not number:
+                self.log("nobody called (--outgoing rings the other phone)")
+                return
+            # Outgoing: ring only, so that it is normally not charged.
+            self.log("calling the other phone: do NOT answer or reject, it stops after a few seconds")
+            path = self.bus.call(self.m, CALLS, "Dial", number, "default")
+            state = self.wait("ringing", 60, lambda: (
+                lambda s: s if s in ("alerting", "active") else None)(self.prop(CALL, "State", path)))
+            if state == "active":
+                raise Fail("something answered at once, perhaps voicemail; hanging up")
+            for _ in range(3):
+                self.phone.sleep(1)
+                if self.prop(CALL, "State", path) != "alerting":
+                    raise Fail("the call was answered or ended while ringing")
         finally:
-            try:
-                self.bus.call(self.m, CALLS, "HangupAll")
-            except BusError as e:
-                self.log(f"hanging up: {e}")
+            self.hang_up()
+
+    def hang_up(self):
+        try:
+            self.bus.call(self.m, CALLS, "HangupAll")
+        except BusError as e:
+            self.log(f"hanging up: {e}")
         self.wait("ended", 15, lambda: not self.bus.call(self.m, CALLS, "GetCalls") or None)
 
     def incoming(self):
@@ -408,6 +440,20 @@ class Bus:
         self.bus, self.inbox = dbus.SystemBus(), []
         self.bus.add_signal_receiver(lambda text, info: self.inbox.append((str(text), dict(info))),
                                      "IncomingMessage", MSGS)
+        # oFono removes a message as soon as it is sent or failed, so its last state only comes
+        # as a signal.
+        self.states = {}
+        self.bus.add_signal_receiver(self._message_changed, "PropertyChanged", MSG,
+                                     path_keyword="path")
+
+    def _message_changed(self, name, value, path):
+        if name == "State":
+            self.states[str(path)] = str(value)
+
+    def message_state(self, path):
+        while self.context.iteration(False):
+            pass
+        return self.states.get(str(path))
 
     def _do(self, path, iface, method, *args):
         try:
@@ -503,6 +549,9 @@ class Phone:
     def gprs_interfaces(self):
         return [p.name for p in pathlib.Path("/sys/class/net").glob("gprs*")]
 
+    def set_address(self, ifname, address):
+        subprocess.run(["ip", "addr", "add", f"{address}/32", "dev", ifname], check=True)
+
     def fetch(self, ifname, host="deb.debian.org", want=50000):
         """The start of a public file, bound to the mobile interface with a route of its own."""
         addr = socket.getaddrinfo(host, 80, socket.AF_INET, socket.SOCK_STREAM)[0][4][0]
@@ -529,13 +578,16 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("mode", choices=MODES)
     p.add_argument("--keep", action="store_true")
+    p.add_argument("--outgoing", action="store_true")
     p.add_argument("--count", type=int, default=10)
     p.add_argument("--log", required=True)
     a = p.parse_args()
     with open(a.log, "w", encoding="utf-8") as out:
         # The kernel log's clock, to match the two.
         log = Log(out, sys.stdout, lambda: f"[{time.clock_gettime(time.CLOCK_MONOTONIC):12.6f}] ")
-        ok = Tool(Bus(), Phone(), log).run(a.mode, a.keep, a.count)
+        tool = Tool(Bus(), Phone(), log)
+        tool.outgoing = a.outgoing
+        ok = tool.run(a.mode, a.keep, a.count)
         journal = subprocess.run(["journalctl", "-b", "-u", "ofono", "-o", "short-monotonic"],
                                  check=False, capture_output=True, text=True).stdout
         out.write("--- oFono's journal\n" + log.mask(journal))

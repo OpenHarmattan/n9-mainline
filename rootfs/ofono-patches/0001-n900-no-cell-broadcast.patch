@@ -1,0 +1,15 @@
+--- a/plugins/n900.c
++++ b/plugins/n900.c
+@@ -491,7 +491,11 @@
+ 
+ 	ofono_netreg_create(modem, 0, "isimodem", isi->modem);
+ 	ofono_sms_create(modem, 0, "isimodem", isi->modem);
+-	ofono_cbs_create(modem, 0, "isimodem", isi->modem);
++	/*
++	 * No cell broadcast: the N9's modem (RM-696) resets itself about 1.5 s
++	 * after SMS_GSM_CB_ROUTING_REQ when that comes soon after going online.
++	 * Later it answers that it does not know the request.
++	 */
+ 	ofono_ussd_create(modem, 0, "isimodem", isi->modem);
+ 	ofono_call_settings_create(modem, 0, "isimodem", isi->modem);
+ 	ofono_call_barring_create(modem, 0, "isimodem", isi->modem);

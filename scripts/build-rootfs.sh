@@ -1,6 +1,6 @@
 #!/bin/sh
 # Phase 1b: build the Debian 13 (trixie) armhf rootfs and install it as the N9's NFS root.
-# Run on the host as the normal user: scripts/build-rootfs.sh [build|install|modules|firmware|packages|all]
+# Run on the host as the normal user: scripts/build-rootfs.sh [build|install|modules|firmware|packages|ofono|all]
 # (default all)
 #   build    mmdebstrap -> build/rootfs/trixie-armhf.tar (root-owned files, so this runs in a
 #            privileged root container; the host's qemu binfmt (flag F) runs the armhf hooks)
@@ -17,6 +17,9 @@
 #            install runs it too (a missing tarball is only a warning there).
 #   packages add non-free-firmware to $NFSROOT's sources and apt-get install $PACKAGES into it
 #            (chroot; the host's qemu binfmt runs armhf). For packages added after the build.
+#   ofono    install the patched daemon, build/ofono/ofonod (scripts/build-ofono.sh), as
+#            /usr/local/sbin/ofonod and make ofono.service use it. Debian's own file stays.
+#            install runs it too (a missing build is only a warning there).
 # The host side of NFS (directory, export, nfs-server) is host/n9-nfs-setup.sh, run with sudo.
 set -eu
 cd "$(dirname "$0")/.."
@@ -134,6 +137,17 @@ if [ "$STEP" = inner-packages ]; then
     exit $rc
 fi
 
+if [ "$STEP" = inner-ofono ]; then
+    [ -x /target/sbin/init ] || { echo "$NFSROOT holds no rootfs (run install first)" >&2; exit 1; }
+    install -m 755 -o root -g root build/ofono/ofonod /target/usr/local/sbin/ofonod
+    install -d -o root -g root /target/etc/systemd/system/ofono.service.d
+    # stderr goes to the journal: Debian's unit drops it, and with it the reason of an abort.
+    printf '%s\n' '[Service]' 'ExecStart=' 'ExecStart=/usr/local/sbin/ofonod -n' 'StandardError=journal' \
+        >/target/etc/systemd/system/ofono.service.d/n9.conf
+    echo "ofono: $(sha256sum /target/usr/local/sbin/ofonod)"
+    exit 0
+fi
+
 if [ "$STEP" = inner-install ]; then
     if [ -n "$(ls -A /target)" ]; then
         [ "${FORCE:-0}" = 1 ] || { echo "$NFSROOT is not empty (FORCE=1 wipes it)" >&2; exit 1; }
@@ -158,7 +172,9 @@ build)   mkdir -p build/rootfs; in_root_container n9-build scripts/build-rootfs.
 install) [ -d "$NFSROOT" ] || { echo "$NFSROOT missing: run sudo host/n9-nfs-setup.sh" >&2; exit 1; }
          in_root_container -v "$NFSROOT:/target" n9-build env FORCE="${FORCE:-0}" NFSROOT="$NFSROOT" scripts/build-rootfs.sh inner-install
          if [ -s "$FWTAR" ]; then "$0" firmware
-         else echo "WARNING: no $FWTAR: no Bluetooth firmware (FWTAR=... $0 firmware)" >&2; fi ;;
+         else echo "WARNING: no $FWTAR: no Bluetooth firmware (FWTAR=... $0 firmware)" >&2; fi
+         if [ -s build/ofono/ofonod ]; then "$0" ofono
+         else echo "WARNING: no build/ofono/ofonod: Debian's oFono resets the modem (scripts/build-ofono.sh, $0 ofono)" >&2; fi ;;
 firmware) [ -s "$FWTAR" ] || { echo "$FWTAR missing (set FWTAR)" >&2; exit 1; }
          [ -d "$NFSROOT" ] || { echo "$NFSROOT missing: run sudo host/n9-nfs-setup.sh" >&2; exit 1; }
          in_root_container -v "$NFSROOT:/target" n9-build env NFSROOT="$NFSROOT" FWTAR="$FWTAR" scripts/build-rootfs.sh inner-firmware
@@ -167,8 +183,10 @@ firmware) [ -s "$FWTAR" ] || { echo "$FWTAR missing (set FWTAR)" >&2; exit 1; }
          else echo "WARNING: no $NVS: no Wi-Fi calibration (scripts/wifi-nvs.py CAL_DUMP $NVS)" >&2; fi ;;
 packages) [ -d "$NFSROOT" ] || { echo "$NFSROOT missing: run sudo host/n9-nfs-setup.sh" >&2; exit 1; }
          in_root_container -v "$NFSROOT:/target" n9-build env NFSROOT="$NFSROOT" scripts/build-rootfs.sh inner-packages ;;
+ofono)   [ -s build/ofono/ofonod ] || { echo "no build/ofono/ofonod (run scripts/build-ofono.sh)" >&2; exit 1; }
+         in_root_container -v "$NFSROOT:/target" n9-build env NFSROOT="$NFSROOT" scripts/build-rootfs.sh inner-ofono ;;
 all)     "$0" build && "$0" install ;;
 modules) [ -d build/modules/lib/modules ] || { echo "no build/modules (run scripts/dev.sh scripts/build-kernel.sh)" >&2; exit 1; }
          in_root_container -v "$NFSROOT:/target" n9-build env NFSROOT="$NFSROOT" scripts/build-rootfs.sh inner-modules ;;
-*)       echo "usage: $0 [build|install|modules|firmware|packages|all]" >&2; exit 1 ;;
+*)       echo "usage: $0 [build|install|modules|firmware|packages|ofono|all]" >&2; exit 1 ;;
 esac

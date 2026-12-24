@@ -1,16 +1,16 @@
 #!/bin/sh
 # Test the modem through oFono on a running v46+ Debian. The modem is off afterwards.
-# Usage: scripts/modem-test.sh MODE [--keep] [--count N]     --keep leaves the modem on
+# Usage: scripts/modem-test.sh MODE [--keep] [--count N] [--outgoing]     --keep leaves the modem on
 #   probe     no SIM needed: switch on, identify, switch off
 #   cycle     no SIM needed: switch on and off, 10 times
 #   idle      no SIM needed: battery current with the modem off, on, off (asks to stop charging)
 #   sim       owner: unlock the SIM. One PIN attempt, none after a failed one
 #   network   radio on, 2G only, register. This and all below need 50 % battery
 #   idle-net  as idle, with the modem registered
-#   sms       owner: one message each way
+#   sms       owner: receive one message. With --outgoing also send one (charged)
 #   sms-late  owner: receive a message after 4 quiet minutes
 #   data      owner: a small download over mobile data, everything off again
-#   call      owner: a call each way, without sound
+#   call      owner: answer a call, no sound. With --outgoing also ring the other phone
 #   off       switch the modem off
 # Owner modes ask questions: run them in a terminal. Logs, without private data, go to
 # build/hw/modem-<time>-<mode>/.
@@ -21,7 +21,7 @@ probe|cycle|idle|sim|network|idle-net|sms|sms-late|data|call|off) MODE=$1; shift
 *) sed -n '3,16s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
 esac
 for a in "$@"; do
-    case $a in --keep|--count|[1-9]|[1-9][0-9]) ;; *) echo "unknown option: $a" >&2; exit 2 ;; esac
+    case $a in --keep|--count|--outgoing|[1-9]|[1-9][0-9]) ;; *) echo "unknown option: $a" >&2; exit 2 ;; esac
 done
 O="-o UserKnownHostsFile=build/reference/known_hosts_debian -o HostKeyAlias=n9-debian -o ConnectTimeout=5"
 ph() {

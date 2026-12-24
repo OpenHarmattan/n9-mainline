@@ -1,0 +1,15 @@
+--- a/drivers/isimodem/sms.h
++++ b/drivers/isimodem/sms.h
+@@ -14,7 +14,11 @@
+ 
+ #define PN_SMS					0x02
+ #define CBS_TIMEOUT				5
+-#define SMS_TIMEOUT				5
++/*
++ * After this the core sends the message again, so it has to be longer than a
++ * slow network takes, or the message goes out (and is charged) twice.
++ */
++#define SMS_TIMEOUT				60
+ 
+ enum sms_isi_cause {
+ 	SMS_OK =				0x00,

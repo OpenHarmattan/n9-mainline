@@ -21,12 +21,13 @@ class FakeBus:
 
     def __init__(self, pin="1234", sim=True, required="pin", attached_by_default=True):
         self.pin, self.log, self.inbox, self.calls = pin, [], [], {}
-        self.ring = False
+        self.dialled = "alerting"
+        self.sent_state = "sent"
         self.p = {
             (M, mt.MODEM): {"Powered": False, "Online": False, "Manufacturer": "Nokia",
                             "Model": "RM-696", "Revision": "V 1", "Serial": IMEI},
             (M, mt.SIM): {"Present": sim, "PinRequired": required, "Retries": {}},
-            (M, mt.RADIO): {"TechnologyPreference": "any"},
+            (M, mt.RADIO): {"TechnologyPreference": None},
             (M, mt.NET): {"Status": "registered", "Technology": "gsm", "Strength": 60,
                           "Name": "Operator"},
             (M, mt.CONN): {"Powered": attached_by_default, "Attached": attached_by_default,
@@ -45,12 +46,16 @@ class FakeBus:
     def props(self, path, iface):
         if iface == mt.CONN and not self.p[M, mt.MODEM]["Online"]:
             raise mt.BusError("org.freedesktop.DBus.Error.UnknownMethod")
+        if iface == mt.RADIO and self.p[path, iface]["TechnologyPreference"] is None:
+            raise mt.BusError("org.ofono.Error.Failed")
         if (path, iface) not in self.p:
             raise mt.BusError("org.freedesktop.DBus.Error.UnknownMethod")
         return dict(self.p[path, iface])
 
     def set(self, path, iface, name, value):
         self.log.append(("set", iface, name, value))
+        if iface == mt.RADIO and not self.p[M, mt.MODEM]["Online"]:
+            raise mt.BusError("org.ofono.Error.Failed")
         self.p[path, iface][name] = value
         if (iface, name) == (mt.CONN, "Powered"):
             self.p[path, iface]["Attached"] = value
@@ -70,10 +75,9 @@ class FakeBus:
         elif method == "RemoveContext":
             del self.p[args[0], mt.CTX]
         elif method == "SendMessage":
-            self.p["/msg", mt.MSG] = {"State": "sent"}
-            return "/msg"
+            return "/msg"       # gone by the time the tool looks, as with the real oFono
         elif method == "Dial":
-            self.p["/call", mt.CALL] = {"State": "active", "LineIdentification": args[0]}
+            self.p["/call", mt.CALL] = {"State": self.dialled, "LineIdentification": args[0]}
             return "/call"
         elif method == "GetCalls":
             self.after = getattr(self, "after", 0) - 1
@@ -82,11 +86,12 @@ class FakeBus:
             return [(k[0], v) for k, v in self.p.items() if k[1] == mt.CALL]
         elif method in ("Hangup", "HangupAll"):
             self.p = {k: v for k, v in self.p.items() if k[1] != mt.CALL}
-            if self.ring and method == "Hangup":
-                self.after = 2
         elif method == "Answer":
             self.p[path, mt.CALL]["State"] = "active"
         return None
+
+    def message_state(self, path):
+        return self.sent_state
 
     def next_message(self, timeout):
         return self.inbox.pop(0) if self.inbox else None
@@ -119,6 +124,7 @@ class FakePhone:
     def dark(self): self.screen_off = True
     def core_retentions(self): return int(self.now)
     def current_ma(self): return 50.0 if self.line else 35.0
+    def set_address(self, ifname, address): self.address = (ifname, address)
     def fetch(self, ifname): self.fetched.append(ifname); return 20000
 
 
@@ -131,7 +137,9 @@ class Base(unittest.TestCase):
         self.bus = bus or FakeBus()
         self.phone = FakePhone(self.tmp.name, self.bus, **kw)
         self.out, self.screen = io.StringIO(), io.StringIO()
-        return mt.Tool(self.bus, self.phone, mt.Log(self.out, self.screen))
+        tool = mt.Tool(self.bus, self.phone, mt.Log(self.out, self.screen))
+        tool.outgoing = True
+        return tool
 
     def sent(self, method):
         return [c for c in self.bus.log if c[0] == "call" and c[2] == method]
@@ -235,15 +243,21 @@ class Radio(Base):
         t = self.make(FakeBus(required="none"), battery=None)
         self.assertFalse(t.run("network"))
 
-    def test_2g_before_online_and_data_off_after(self):
+    def test_2g_once_online_and_data_off(self):
         t = self.make(FakeBus(required="none"))
         self.assertTrue(t.run("network"))
         log = self.bus.log
         gsm = log.index(("set", mt.RADIO, "TechnologyPreference", "gsm"))
         online = log.index(("set", mt.MODEM, "Online", True))
         off = log.index(("set", mt.CONN, "Powered", False))
-        self.assertTrue(gsm < online < off)
+        self.assertTrue(online < off < gsm)
         self.assertFalse(self.bus.p[M, mt.CONN]["Attached"])
+
+    def test_2g_is_not_set_again(self):
+        bus = FakeBus(required="none")
+        bus.p[M, mt.RADIO]["TechnologyPreference"] = "gsm"
+        self.assertTrue(self.make(bus).run("network"))
+        self.assertNotIn(("set", mt.RADIO, "TechnologyPreference", "gsm"), self.bus.log)
 
     def test_roaming_is_not_accepted(self):
         bus = FakeBus(required="none")
@@ -278,6 +292,8 @@ class Data(Base):
         t = self.make(FakeBus(required="none"), answers=["internet", ""], secrets=[""])
         self.assertTrue(t.run("data"))
         self.assertEqual(self.phone.fetched, ["gprs0"])
+        self.assertEqual(self.phone.address, ("gprs0", "10.1.2.3"))
+        self.assertNotIn("10.1.2.3", self.out.getvalue())
         self.assertEqual(self.bus.log[-1][0:3], ("set", mt.MODEM, "Powered"))
         self.assertIn(("set", mt.CTX, "Active", False), self.bus.log)
         self.assertFalse(self.bus.p[M, mt.CONN]["Powered"])
@@ -356,12 +372,46 @@ class Off(Base):
 
     def test_calls_both_ways(self):
         bus = FakeBus(required="none")
-        bus.ring = True
+        bus.after = 2       # rings at the second look
         t = self.make(bus, answers=[NUMBER])
         self.assertTrue(t.run("call"), self.out.getvalue())
         self.assertEqual(self.sent("Dial")[0][3], NUMBER)
+        self.assertEqual(len(self.sent("Dial")), 1)
         self.assertEqual(len(self.sent("Answer")), 1)
+        order = [c[2] for c in self.bus.log if c[0] == "call"]
+        self.assertLess(order.index("Answer"), order.index("Dial"))
+        self.assertEqual(self.bus.call(M, mt.CALLS, "GetCalls"), [])
         self.assertNotIn("700200300", self.out.getvalue())
+
+    def test_answered_outgoing_call_hangs_up_at_once(self):
+        bus = FakeBus(required="none")
+        bus.after, bus.dialled = 2, "active"
+        t = self.make(bus, answers=[NUMBER])
+        self.assertFalse(t.run("call", keep=True))
+        self.assertEqual(self.bus.log[-2][2], "HangupAll")
+
+    def test_sms_both_ways(self):
+        for state, good in (("sent", True), ("failed", False), ("pending", False)):
+            bus = FakeBus(required="none")
+            bus.inbox, bus.sent_state = [("hi", {"Sender": NUMBER})], state
+            t = self.make(bus, answers=[NUMBER, "y"])
+            self.assertEqual(t.run("sms"), good, state)
+            self.assertEqual(len(self.sent("SendMessage")), 1)
+
+    def test_nothing_outgoing_unless_asked(self):
+        for mode in ("sms", "call"):
+            bus = FakeBus(required="none")
+            bus.inbox, bus.after = [("hi", {"Sender": NUMBER})], 2
+            t = self.make(bus)
+            t.outgoing = False
+            self.assertTrue(t.run(mode), self.out.getvalue())
+            self.assertEqual(self.sent("Dial") + self.sent("SendMessage"), [])
+
+    def test_nothing_outgoing_when_incoming_fails(self):
+        for mode in ("sms", "call"):
+            t = self.make(FakeBus(required="none"), answers=[NUMBER])
+            self.assertFalse(t.run(mode))
+            self.assertEqual(self.sent("Dial") + self.sent("SendMessage"), [])
 
     def test_idle_restores_charging(self):
         t = self.make(answers=["y"])
