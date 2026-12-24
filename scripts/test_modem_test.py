@@ -2,6 +2,7 @@
 """Host tests for scripts/modem_test.py: python3 -I scripts/test_modem_test.py"""
 import importlib.util
 import io
+import json
 import pathlib
 import tempfile
 import unittest
@@ -108,6 +109,8 @@ class FakePhone:
         self.default_route = "default via 192.168.2.14 dev usb0"
         self.stopped = 0
         self.now = 0.0
+        self.ramp_result = (0, "ramp: 100/100")
+        self.journal, self.users, self.speaker = [], [], "Speaker"
 
     def battery(self): return self.percent
     def start(self): self.running, self.line = True, 1
@@ -125,6 +128,12 @@ class FakePhone:
     def core_retentions(self): return int(self.now)
     def current_ma(self): return 50.0 if self.line else 35.0
     def set_address(self, ifname, address): self.address = (ifname, address)
+    def ramp(self, frames): return self.ramp_result
+    def stamp(self): return 1000.0 + self.now
+    def cpu_busy(self): return self.now * 0.3, self.now
+    def sound_log(self, since): return [(t, text) for t, text in self.journal if t >= since]
+    def link_users(self): return self.users
+    def output(self): return self.speaker
     def fetch(self, ifname): self.fetched.append(ifname); return 20000
 
 
@@ -444,6 +453,97 @@ class Off(Base):
         self.assertTrue(t.run("cycle", count=3))
         ups = [c for c in self.bus.log if c == ("set", mt.MODEM, "Powered", True)]
         self.assertEqual(len(ups), 3)
+
+
+def rows(per_second=50, seconds=60, fill=40, code=0, first=1003.0, **more):
+    """The service's journal during a call answered after 3 s."""
+    out = []
+    for i in range(1, seconds // 5 + 1):
+        n = per_second * 5 * i
+        row = {"state": "sound", "rate": 8000, "dl": n, "ul": n, "dl_dropped": 0, "dl_silent": 2,
+               "ul_dropped": 0, "ul_silent": 3, "dl_peak_db": -12.0, "ul_peak_db": -20.0,
+               "fill_ms": fill, "ul_failed": 0, "timing": 1, "resets": 0}
+        row.update(more)
+        out.append((first + 5 * i, json.dumps(row)))
+    return out + [(first + seconds + 1, f"n9-callpipe exit code {code}")]
+
+
+class CallSound(Base):
+    def call(self, journal, ring=2, **phone):
+        bus = FakeBus(required="none")
+        bus.after = ring
+        t = self.make(bus)
+        t.outgoing = False
+        self.phone.journal = journal
+        for name, value in phone.items():
+            setattr(self.phone, name, value)
+        return t.run("call-sound")
+
+    def test_good_call(self):
+        self.assertTrue(self.call(rows()), self.out.getvalue())
+        self.assertEqual((len(self.sent("Answer")), len(self.sent("Dial"))), (1, 0))
+        self.assertGreaterEqual(self.phone.now, 60)
+        self.assertNotIn("700200300", self.out.getvalue())
+
+    def test_bad_calls(self):
+        for why, args in (("slow", {"per_second": 44}), ("fast", {"per_second": 56}), ("late", {"fill": 101}),
+                          ("exit", {"code": 3})):
+            with self.subTest(why):
+                self.assertFalse(self.call(rows(**args)))
+
+    def test_uplink_alone_can_fail(self):
+        journal = [(t, text.replace('"ul": ', '"ul": 0, "x": ')) for t, text in rows()]
+        self.assertFalse(self.call(journal))
+
+    def test_no_sound_at_all(self):
+        self.assertFalse(self.call([]))
+
+    def test_nobody_calls(self):
+        self.assertFalse(self.call(rows(), ring=0))
+
+    def test_link_left_open_or_wrong_output_afterwards(self):
+        self.assertFalse(self.call(rows(), users=["1234"]))
+        self.assertFalse(self.call(rows(), speaker="Earpiece"))
+
+    def test_older_calls_in_the_journal_do_not_count(self):
+        self.assertFalse(self.call(rows(first=900.0)))
+
+    def test_other_side_hangs_up(self):
+        for after, good in ((20, True), (5, False)):
+            with self.subTest(after):
+                bus = FakeBus(required="none")
+                bus.after = 2
+                t = self.make(bus)
+                t.outgoing = False
+                self.phone.journal = rows(seconds=20)
+                props, answered = bus.props, []
+
+                def until(path, iface, bus=bus, props=props, answered=answered, after=after):
+                    if iface == mt.CALL and self.sent("Answer"):
+                        answered.append(self.phone.now)
+                        if self.phone.now >= answered[0] + after:
+                            bus.p.pop((path, iface), None)
+                    return props(path, iface)
+                bus.props = until
+                self.assertEqual(t.run("call-sound"), good, self.out.getvalue())
+
+    def test_outgoing_is_refused(self):
+        t = self.make(FakeBus(required="none"), answers=[NUMBER])
+        self.assertFalse(t.run("call-sound"))
+        self.assertEqual([c for c in self.bus.log if c[0] == "set"] + self.sent("Dial"), [])
+
+
+class Link(Base):
+    def test_link(self):
+        for result, good in (((0, "ramp: 100/100"), True), ((1, "ramp: 99/100"), False),
+                             ((0, "ramp: 10/10"), False)):
+            with self.subTest(result):
+                t = self.make(FakeBus(sim=False))
+                self.phone.ramp_result = result
+                self.assertEqual(t.run("link"), good)
+                self.assertIn(result[1], self.out.getvalue())
+                self.assertEqual((self.phone.line, self.phone.running), (0, False))
+                self.assertNotIn(("set", mt.MODEM, "Online", True), self.bus.log)
 
 
 if __name__ == "__main__":

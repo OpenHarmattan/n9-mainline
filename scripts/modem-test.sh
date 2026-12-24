@@ -11,14 +11,16 @@
 #   sms-late  owner: receive a message after 4 quiet minutes
 #   data      owner: a small download over mobile data, everything off again
 #   call      owner: answer a call, no sound. With --outgoing also ring the other phone
+#   link      no SIM needed: 100 test frames over the speech link. Needs v48
+#   call-sound  owner: answer a call with sound, a minute or until the other side hangs up
 #   off       switch the modem off
 # Owner modes ask questions: run them in a terminal. Logs, without private data, go to
 # build/hw/modem-<time>-<mode>/.
 set -eu
 cd "$(dirname "$0")/.."
 case ${1:-} in
-probe|cycle|idle|sim|network|idle-net|sms|sms-late|data|call|off) MODE=$1; shift ;;
-*) sed -n '3,16s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+probe|cycle|idle|sim|network|idle-net|sms|sms-late|data|call|link|call-sound|off) MODE=$1; shift ;;
+*) sed -n '3,18s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
 esac
 for a in "$@"; do
     case $a in --keep|--count|--outgoing|[1-9]|[1-9][0-9]) ;; *) echo "unknown option: $a" >&2; exit 2 ;; esac

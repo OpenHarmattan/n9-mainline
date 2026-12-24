@@ -1,14 +1,15 @@
 #!/bin/sh
 # Audio bring-up on the Debian N9, using only short, quiet test signals initially.
-# Usage: scripts/audio-test.sh quick|speaker|mic|duplex|headphones|pipewire [--keep]
+# Usage: scripts/audio-test.sh quick|speaker|mic|duplex|headphones|earpiece|pipewire [--keep]
 #   quick: regression check, two quiet speaker tones and one question, about a minute.
 #   speaker: full gain calibration, about 15 minutes.
+#   earpiece: find the level for calls, about a minute. Phone away from the ear for the first tone.
 # Optional AUDIO_MUSIC: an owner-selected 48 kHz WAV for the speaker music check.
 # shellcheck disable=SC2016
 set -eu
 cd "$(dirname "$0")/.."
 MODE=${1:-}
-case "$MODE" in quick|speaker|mic|duplex|headphones|pipewire) ;; *) echo "usage: $0 quick|speaker|mic|duplex|headphones|pipewire [--keep]" >&2; exit 2 ;; esac
+case "$MODE" in quick|speaker|mic|duplex|headphones|earpiece|pipewire) ;; *) echo "usage: $0 quick|speaker|mic|duplex|headphones|earpiece|pipewire [--keep]" >&2; exit 2 ;; esac
 shift
 KEEP=0
 if [ "${1:-}" = --keep ]; then KEEP=1; shift; fi
@@ -36,7 +37,7 @@ STOPPED=0
 mix() { ph "amixer -c '$CARD' cset name='$1' '$2'" >>"$OUT/mixer.log"; }
 speaker_off() {
     if [ -n "$SPEAKER_CARD" ]; then
-        ph "amixer -c '$SPEAKER_CARD' cset name='PredriveR Mixer AudioR2' off; amixer -c '$SPEAKER_CARD' cset name='PredriveR Mixer AudioL2' off" >>"$OUT/mixer.log" 2>&1 || true
+        ph "amixer -c '$SPEAKER_CARD' cset name='PredriveR Mixer AudioR2' off; amixer -c '$SPEAKER_CARD' cset name='PredriveR Mixer AudioL2' off; amixer -c '$SPEAKER_CARD' cset name='Earpiece Mixer AudioL2' off" >>"$OUT/mixer.log" 2>&1 || true
     fi
 }
 cleanup() {
@@ -90,6 +91,15 @@ speaker_gain() {
     mix 'PreDriv Playback Volume' '1,1'
     mix 'PredriveR Mixer AudioR2' on
     mix 'PredriveR Mixer AudioL2' on
+}
+ear_gain() {
+    # As in the UCM file. speaker_off ran before: the loudspeaker's mixers are off.
+    mix 'DAC2 Digital Coarse Playback Volume' '0,0'
+    mix 'DAC2 Digital Fine Playback Volume' "$1,$1"
+    mix 'DAC2 Analog Playback Volume' '12,12'
+    mix 'DAC2 Analog Playback Switch' 'on,on'
+    mix 'Earpiece Playback Volume' 1
+    mix 'Earpiece Mixer AudioL2' on
 }
 mic_gain() {
     mix 'TX1 Capture Route' Digimic0
@@ -178,6 +188,22 @@ speaker)
             fi
         fi
     fi
+    ;;
+earpiece)
+    # -12 dBFS: about as loud as a voice from the modem gets.
+    fine=33
+    approved=
+    while :; do
+        ear_gain "$fine"
+        tone -12 1000 2 both "ear-fine$fine"
+        if grep -q ' out hi' "$OUT/amp-gpio.txt"; then log 'FAIL: the loudspeaker amplifier was on'; break; fi
+        ask "Fine $fine: comfortable at the ear, NOT too loud?" || break
+        approved=$fine
+        [ "$fine" -lt 63 ] || break
+        fine=$((fine + 6))
+        [ "$fine" -le 63 ] || fine=63
+    done
+    log "EAR_FINE=${approved:-none}"
     ;;
 mic)
     mic_gain

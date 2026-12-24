@@ -6,6 +6,9 @@ at most, never written to the log. The modem ends up off unless --keep is given.
 """
 import argparse
 import getpass
+import importlib.machinery
+import importlib.util
+import json
 import pathlib
 import re
 import secrets
@@ -26,10 +29,15 @@ CALLS = "org.ofono.VoiceCallManager"
 CALL = "org.ofono.VoiceCall"
 
 MODES = ("probe", "cycle", "idle", "idle-net", "sim", "network", "sms", "sms-late", "data", "call",
-         "off")
+         "link", "call-sound", "off")
 MIN_BATTERY = 50
 LATE = 240          # seconds of quiet before the owner sends the late SMS
 PHASE = (10, 20)    # idle: seconds to settle, seconds to measure
+RAMP = 100          # link: test frames
+TALK = 60           # call-sound: seconds, or until the other side hangs up
+TALK_MIN = 15
+FRAMES = (45, 55)   # call-sound: speech frames a second, each way. 50 is right
+FILL_MS = 100       # call-sound: sound waiting for the earpiece, at most
 
 
 class BusError(Exception):
@@ -371,6 +379,80 @@ class Tool:
         finally:
             self.hang_up()
 
+    def do_link(self, _):
+        """The modem's own test of the speech link: no SIM, no radio."""
+        self.power()
+        code, text = self.phone.ramp(RAMP)
+        self.log(text)
+        if code or f"ramp: {RAMP}/{RAMP}" not in text:
+            raise Fail("not all test frames came back intact")
+
+    def do_call_sound(self, _):
+        """One incoming call with sound. Never dials."""
+        if self.outgoing:
+            raise Fail("call-sound takes incoming calls only")
+        self.online()
+        start = self.phone.stamp()
+        try:
+            self.log("call the N9 from the other phone")
+            path = self.wait("incoming call", 90, self.incoming)
+            self.log("answering in 3 s: hold the N9 like a phone, count aloud on both sides")
+            self.phone.sleep(3)
+            self.bus.call(path, CALL, "Answer")
+            self.wait("connected", 15, lambda: self.prop(CALL, "State", path) == "active")
+            busy, total = self.phone.cpu_busy()
+            self.talk(path)
+            now_busy, now_total = self.phone.cpu_busy()
+            self.log(f"CPU {100 * (now_busy - busy) / max(now_total - total, 0.01):.0f} % busy during the call")
+        finally:
+            self.hang_up()
+        ended = self.wait("sound stopped", 10, lambda: next(
+            (text for _t, text in self.phone.sound_log(start) if "exit code" in text), None))
+        self.judge(self.phone.sound_log(start), ended)
+        if self.phone.link_users():
+            raise Fail("the speech link is still open")
+        self.wait("speaker selected again", 10, lambda: self.phone.output() == "Speaker")
+
+    def talk(self, path):
+        for second in range(TALK):
+            self.phone.sleep(1)
+            try:
+                state = self.prop(CALL, "State", path)
+            except BusError:
+                state = None
+            if state not in ("active", "held"):
+                if second < TALK_MIN:
+                    raise Fail(f"the call ended after {second} s")
+                self.log(f"the other side hung up after {second} s")
+                return
+        self.log(f"the call held for {TALK} s")
+
+    def judge(self, journal, ended):
+        sound = []
+        for stamp, text in journal:
+            self.log(f"  {text}")
+            if text.startswith("{"):
+                row = json.loads(text)
+                if row["state"] == "sound":
+                    sound.append((stamp, row))
+        if len(sound) < 2:
+            raise Fail("no sound went over the link")
+        (first, a), (last, b) = sound[0], sound[-1]
+        wrong = []
+        for way in ("dl", "ul"):
+            rate = (b[way] - a[way]) / (last - first)
+            self.log(f"{way}: {rate:.1f} frames a second")
+            if not FRAMES[0] <= rate <= FRAMES[1]:
+                wrong.append(f"{way} rate")
+        fill = max(row["fill_ms"] for _t, row in sound)
+        self.log(f"waiting sound: at most {fill} ms")
+        if fill > FILL_MS:
+            wrong.append("delay")
+        if not ended.endswith("exit code 0"):
+            wrong.append(ended)
+        if wrong:
+            raise Fail("wrong: " + ", ".join(wrong))
+
     def hang_up(self):
         try:
             self.bus.call(self.m, CALLS, "HangupAll")
@@ -418,7 +500,7 @@ class Tool:
             self.log(f"{mode}: {e or type(e).__name__}")
         except KeyboardInterrupt:
             self.log(f"{mode}: interrupted")
-        if not keep or not ok and mode not in ("sms", "sms-late", "data", "call"):
+        if not keep or not ok and mode not in ("sms", "sms-late", "data", "call", "call-sound"):
             try:
                 self.off()
             except (Fail, OSError) as e:
@@ -549,6 +631,35 @@ class Phone:
     def gprs_interfaces(self):
         return [p.name for p in pathlib.Path("/sys/class/net").glob("gprs*")]
 
+    def ramp(self, frames):
+        done = subprocess.run(["runuser", "-u", "n9", "--", "/usr/local/libexec/n9-callpipe", "--ramp", str(frames)],
+                              check=False, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
+        return done.returncode, done.stdout.strip()
+
+    stamp = staticmethod(time.time)
+
+    def cpu_busy(self):
+        """Seconds since boot, busy and total."""
+        ticks = [int(n) / 100 for n in pathlib.Path("/proc/stat").read_text().split("\n", 1)[0].split()[1:9]]
+        return sum(ticks) - ticks[3] - ticks[4], sum(ticks)
+
+    def sound_log(self, since):
+        text = subprocess.run(["journalctl", "-u", "n9-callaudio", "-o", "short-unix", "--no-hostname",
+                               f"--since=@{int(since)}"], check=False, capture_output=True, text=True).stdout
+        found = re.findall(r"^(\d+\.\d+) [^:]*?\[\d+\]: (.*)$", text, re.M)
+        return [(float(t), line) for t, line in found if float(t) >= since]
+
+    def link_users(self):
+        return subprocess.run(["fuser", "/dev/cmt_speech"], check=False, capture_output=True, text=True).stdout.split()
+
+    def output(self):
+        """The built-in card's output, as the call service sees it."""
+        loader = importlib.machinery.SourceFileLoader("callaudio", "/usr/local/sbin/n9-callaudio")
+        spec = importlib.util.spec_from_loader("callaudio", loader)
+        module = importlib.util.module_from_spec(spec)
+        loader.exec_module(module)
+        return module.Audio(print).route()
+
     def set_address(self, ifname, address):
         subprocess.run(["ip", "addr", "add", f"{address}/32", "dev", ifname], check=True)
 
@@ -588,9 +699,9 @@ def main():
         tool = Tool(Bus(), Phone(), log)
         tool.outgoing = a.outgoing
         ok = tool.run(a.mode, a.keep, a.count)
-        journal = subprocess.run(["journalctl", "-b", "-u", "ofono", "-o", "short-monotonic"],
+        journal = subprocess.run(["journalctl", "-b", "-u", "ofono", "-u", "n9-callaudio", "-o", "short-monotonic"],
                                  check=False, capture_output=True, text=True).stdout
-        out.write("--- oFono's journal\n" + log.mask(journal))
+        out.write("--- journal of oFono and n9-callaudio\n" + log.mask(journal))
     sys.exit(0 if ok else 1)
 
 
