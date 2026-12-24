@@ -1,7 +1,7 @@
 From b3ba566cdfd0ccc9269d1e20a644d26bcc010e89 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 23 Dec 2026 16:50:28 +0100
-Subject: [PATCH 74/95] iio: light: tsl2772: Change the chip state only under
+Subject: [PATCH 74/96] iio: light: tsl2772: Change the chip state only under
  the locks
 
 tsl2772_invoke_change() looks at the chip state before it takes the

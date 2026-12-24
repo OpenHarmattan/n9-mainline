@@ -1,7 +1,7 @@
 From 240bee8b6fe2e5b4d701ec53adaf0ed7482d6d13 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 23 Dec 2026 18:49:34 +0100
-Subject: [PATCH 80/95] ASoC: ti: nokia-n9: Report inserted headphones
+Subject: [PATCH 80/96] ASoC: ti: nokia-n9: Report inserted headphones
 
 Report the state of the optional plug detection GPIO as a headphone
 jack, so that user space can offer the headphone output only while

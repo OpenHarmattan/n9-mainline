@@ -1,0 +1,69 @@
+From 37a9d08896d33e840ec44847c5c542307a8f1f5b Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Thu, 24 Dec 2026 15:01:23 +0100
+Subject: [PATCH 94/96] HSI: omap_ssi_port: Disarm finished messages when a
+ client leaves
+
+After the last word of a write is in the buffer, or the DMA of a message
+is done, its status is HSI_STATUS_COMPLETED, but it stays queued with its
+interrupt armed until ssi_pio_complete() runs once more.
+
+ssi_cleanup_queues() only looks for HSI_STATUS_PROCEEDING. If the other
+side does not take the word before the client releases the port, the
+message is flushed, but the interrupt stays enabled, the word stays in the
+buffer and the clock reference of the write is never dropped. When the
+word goes out later, ssi_pio_complete() runs on an empty queue, takes the
+list head for a message and calls its "complete" pointer:
+
+  Unable to handle kernel execution of memory at virtual address b3112c7c
+  LR is at ssi_pio_complete+0x100/0x308
+   ssi_pio_complete from ssi_pio_thread+0x98/0x414
+
+Seen on a Nokia N9: open and close /dev/cmt_speech while the modem is
+off, then switch the modem on.
+
+Clean up finished messages too.
+---
+ drivers/hsi/controllers/omap_ssi_port.c | 15 +++++++++++++--
+ 1 file changed, 13 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/hsi/controllers/omap_ssi_port.c b/drivers/hsi/controllers/omap_ssi_port.c
+index a59bb48d196..7a9379170dd 100644
+--- a/drivers/hsi/controllers/omap_ssi_port.c
++++ b/drivers/hsi/controllers/omap_ssi_port.c
+@@ -675,6 +675,17 @@ static void ssi_transfer(struct omap_ssi_port *omap_port,
+ 	pm_runtime_put_autosuspend(omap_port->pdev);
+ }
+ 
++/*
++ * A message stays queued with its interrupt armed after its last word has been
++ * written or its DMA is done, until ssi_pio_complete() finishes it. Its status
++ * is HSI_STATUS_COMPLETED by then.
++ */
++static bool ssi_msg_started(const struct hsi_msg *msg)
++{
++	return msg->status == HSI_STATUS_PROCEEDING ||
++	       msg->status == HSI_STATUS_COMPLETED;
++}
++
+ static void ssi_cleanup_queues(struct hsi_client *cl)
+ {
+ 	struct hsi_port *port = hsi_get_port(cl);
+@@ -697,7 +708,7 @@ static void ssi_cleanup_queues(struct hsi_client *cl)
+ 			continue;
+ 		msg = list_first_entry(&omap_port->txqueue[i], struct hsi_msg,
+ 									link);
+-		if ((msg->cl == cl) && (msg->status == HSI_STATUS_PROCEEDING)) {
++		if ((msg->cl == cl) && ssi_msg_started(msg)) {
+ 			txbufstate |= (1 << i);
+ 			status |= SSI_DATAACCEPT(i);
+ 			/* Release the clocks writes, also GDD ones */
+@@ -710,7 +721,7 @@ static void ssi_cleanup_queues(struct hsi_client *cl)
+ 			continue;
+ 		msg = list_first_entry(&omap_port->rxqueue[i], struct hsi_msg,
+ 									link);
+-		if ((msg->cl == cl) && (msg->status == HSI_STATUS_PROCEEDING)) {
++		if ((msg->cl == cl) && ssi_msg_started(msg)) {
+ 			rxbufstate |= (1 << i);
+ 			status |= SSI_DATAAVAILABLE(i);
+ 		}
