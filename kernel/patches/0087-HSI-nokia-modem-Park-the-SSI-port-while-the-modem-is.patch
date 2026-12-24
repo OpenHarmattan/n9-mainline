@@ -1,7 +1,7 @@
 From 5b65678b956bef983ed1fe3bfc300c43f4806eb6 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 23 Dec 2026 20:48:33 +0100
-Subject: [PATCH 87/90] HSI: nokia-modem: Park the SSI port while the modem is
+Subject: [PATCH 87/92] HSI: nokia-modem: Park the SSI port while the modem is
  off
 
 User space switches the modem on and off through the exported GPIOs, so

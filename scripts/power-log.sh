@@ -11,6 +11,8 @@
 #        scripts/power-log.sh volt [SECONDS]    (default 20: retention voltage 0.975, 1.2, 0.975 and stock's 0.8375 V)
 #        scripts/power-log.sh cke [SECONDS]     (default 20: the SDRAM's CKE pads without their pull-ups, as Nokia's kernel)
 #        scripts/power-log.sh dpll [SECONDS]    (default 20: RISKY, owner's OK each time; DPLL3 may stop for 2 phases)
+#        scripts/power-log.sh dpll3 [SECONDS]   (default 20, v47+: DPLL3 locked, stopping, locked, stopping by dpll3-idle.c)
+#        scripts/power-log.sh soak [SECONDS]    (default 300, v47+: DPLL3 stopping, a checksum every 2 s)
 #        scripts/power-log.sh fetch             (after the last phase and a replug)
 #        scripts/power-log.sh summary DIR
 # One boot, alternating phases, so battery and temperature are the same for both sides:
@@ -31,6 +33,8 @@
 # (the kernel's is for 0.975 V: too short a wait would wake CORE under voltage), checksums before and after.
 # dpll: DPLL3 locked, automatic, automatic with checksums and the lights, locked. Automatic without advisory 1.85's
 # workaround 2 can corrupt RAM or crash: rescue image only, the eMMC is unbound first.
+# dpll3, soak: the same with the kernel's workaround 2 (enable, stops and refused of the dpll3_idle module). Checksums
+# after every phase; the switch goes off again at the end. The eMMC is unbound first here too.
 # The gauge is read every 2 s into RAM. The summary drops the first 10 s of each phase.
 # Stops if the panel's supply (vmmc2) is still on after the blank, and notes it again after each
 # phase: fb0/blank reads 1 even when the panel is lit (see scripts/panel-check.sh).
@@ -53,7 +57,7 @@ summary() {
             m = I[n] / N[n]; d = Q[n] / N[n] - m * m; if (d < 0) d = 0
             printf "%-9s %5d %8.1f %6.1f %7.3f %7.0f %7.0f%%\n", n, N[n], m, sqrt(d), V[n] / N[n], P[n] / N[n], R[n] }
     }' "$1/log.txt"
-    grep -e '^checksums' -e 'WRONG' -e '^DONE' -e '^cable' -e '^ERR' -e '^PANEL' -e '^CMT_EN' -e '^LINE' -e '^SET' -e '^SKIP' -e '^GFX' -e '^EMMC' -e '^DPLL' -e '^SUPPLIES' -e '^TWL' -e '^VOLT' -e '^CKE' "$1/log.txt" || true
+    grep -e '^checksums' -e 'WRONG' -e '^DONE' -e '^cable' -e '^ERR' -e '^PANEL' -e '^CMT_EN' -e '^LINE' -e '^SET' -e '^SKIP' -e '^GFX' -e '^EMMC' -e '^DPLL' -e '^SUPPLIES' -e '^TWL' -e '^VOLT' -e '^CKE' -e '^STOPS' "$1/log.txt" || true
 }
 case ${1:-} in
 start) M=start; S=${2:-120}; T=$((S * 17 / 2 + 60)) ;;
@@ -67,6 +71,8 @@ amp) M=amp; S=${2:-20}; T=$((S * 4 + 25)) ;;
 volt) M=volt; S=${2:-20}; T=$((S * 4 + 25)) ;;
 cke) M=cke; S=${2:-20}; T=$((S * 3 + 20)) ;;
 dpll) M=dpll; S=${2:-20}; T=$((S * 4 + 25)) ;;
+dpll3) M=dpll3; S=${2:-20}; T=$((S * 4 + 25)) ;;
+soak) M=soak; S=${2:-300}; T=$((S + 25)) ;;
 fetch)
     OUT=build/hw/power-$(date +%Y%m%d-%H%M%S); mkdir -p "$OUT"
     on_phone 'cat /tmp/power.log; echo "== dmesg"; dmesg' >"$OUT/log.txt"
@@ -74,7 +80,7 @@ fetch)
     grep -i -e 'Oops' -e 'eocz' -e 'mismatch' -e 'WARNING' -e 'omap_wdt' "$OUT/log.txt" || true
     echo "in $OUT"; exit ;;
 summary) summary "$2"; exit ;;
-*) sed -n '2,38p' "$0"; exit 2 ;;
+*) sed -n '2,41p' "$0"; exit 2 ;;
 esac
 case $S in ''|*[!0-9]*) echo "SECONDS must be a number" >&2; exit 2 ;; esac
 { echo "SECS=$S MODE=$M"; cat <<'PHONE'; } | on_phone 'cat >/tmp/power.sh; rm -f /tmp/power.log; setsid sh /tmp/power.sh </dev/null >/tmp/power.log 2>&1 &'
@@ -280,6 +286,25 @@ if [ $MODE = dpll ]; then
     echo 1 >$L; phase autosums 7 $SECS hash; echo 0 >$L
     m 48004d30 0x8; echo "DPLL3 locked: $(m 48004d30)"; hash
     phase locked2 7 $SECS :
+    echo "checksums $N, wrong $BAD"; echo "DONE at $(now): plug the cable in"; exit
+fi
+if [ $MODE = dpll3 ] || [ $MODE = soak ]; then
+    K=/sys/module/dpll3_idle/parameters
+    [ -e $K/enable ] || { echo "ERR no dpll3_idle, needs v47"; exit; }
+    grep -q mmcblk /proc/mounts && { echo "ERR eMMC mounted, stop"; exit; }
+    [ -e /sys/bus/platform/drivers/omap_hsmmc/480b4000.mmc ] && echo 480b4000.mmc >/sys/bus/platform/drivers/omap_hsmmc/unbind
+    trap 'echo 0 >$K/enable' EXIT    # also when the cable comes back early
+    stops() { echo "STOPS $1: enable $(cat $K/enable) stops $(cat $K/stops) refused $(cat $K/refused) M2 $(m 48004d40) auto $(m 48004d30) refresh $(m 6d0000a4) $(m 6d0000d4)"; }
+    hash; stops start
+    if [ $MODE = soak ]; then
+        echo 1 >$K/enable; phase soak 7 $SECS hash; stops soak
+    else
+        for k in 1 2; do
+            echo 0 >$K/enable; phase locked$k 7 $SECS :; hash; stops locked$k
+            echo 1 >$K/enable; phase stop$k 7 $SECS :; hash; stops stop$k
+        done
+    fi
+    echo 0 >$K/enable; hash; stops end
     echo "checksums $N, wrong $BAD"; echo "DONE at $(now): plug the cable in"; exit
 fi
 if [ $MODE = rest ]; then

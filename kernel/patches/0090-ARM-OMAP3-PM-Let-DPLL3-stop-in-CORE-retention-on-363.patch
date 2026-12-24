@@ -1,0 +1,261 @@
+From 2b1c7411dffb17992940a524aa2e7fbe44461497 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Thu, 24 Dec 2026 10:58:11 +0100
+Subject: [PATCH 90/92] ARM: OMAP3: PM: Let DPLL3 stop in CORE retention on
+ 3630
+
+DPLL3 is kept locked because of DM3730 advisory 1.85 (SPRZ319). This also
+keeps the oscillator running in CORE retention, which costs about 4.5 mA
+on the Nokia N9.
+
+Add TI's workaround 2: DPLL3 may be in automatic mode around the
+transition if L3 runs at the rate of OPP50 and VDD2 is at the voltage of
+OPP100. Both are always at OPP100 here, so double DPLL3's M2 divider
+right before the WFI and restore it right after. Do this only while no
+clock that depends on L3's rate or bandwidth is on and SmartReflex does
+not control VDD2, otherwise keep DPLL3 locked.
+
+This is off by default. Enable it with dpll3_idle.enable=1 or in
+/sys/module/dpll3_idle/parameters.
+---
+ arch/arm/mach-omap2/Makefile     |   2 +-
+ arch/arm/mach-omap2/dpll3-idle.c | 146 +++++++++++++++++++++++++++++++
+ arch/arm/mach-omap2/pm.h         |   4 +
+ arch/arm/mach-omap2/pm34xx.c     |  15 +++-
+ 4 files changed, 163 insertions(+), 4 deletions(-)
+ create mode 100644 arch/arm/mach-omap2/dpll3-idle.c
+
+diff --git a/arch/arm/mach-omap2/Makefile b/arch/arm/mach-omap2/Makefile
+index 8c1a022a011..4a1577e49c9 100644
+--- a/arch/arm/mach-omap2/Makefile
++++ b/arch/arm/mach-omap2/Makefile
+@@ -82,7 +82,7 @@ obj-$(CONFIG_SOC_OMAP5)			+= $(omap-4-5-pm-common)
+ 
+ ifeq ($(CONFIG_PM),y)
+ obj-$(CONFIG_ARCH_OMAP2)		+= sleep24xx.o
+-obj-$(CONFIG_ARCH_OMAP3)		+= pm34xx.o sleep34xx.o
++obj-$(CONFIG_ARCH_OMAP3)		+= pm34xx.o sleep34xx.o dpll3-idle.o
+ omap-4-5-pm-common			+= pm44xx.o
+ obj-$(CONFIG_ARCH_OMAP4)		+= $(omap-4-5-pm-common)
+ obj-$(CONFIG_SOC_OMAP5)			+= $(omap-4-5-pm-common)
+diff --git a/arch/arm/mach-omap2/dpll3-idle.c b/arch/arm/mach-omap2/dpll3-idle.c
+new file mode 100644
+index 00000000000..f0101cbc72a
+--- /dev/null
++++ b/arch/arm/mach-omap2/dpll3-idle.c
+@@ -0,0 +1,146 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Let DPLL3 stop while CORE is in retention on 3630
++ *
++ * DM3730 advisory 1.85 (SPRZ319), workaround 2: DPLL3 may be in automatic mode
++ * around a CORE voltage transition if L3 runs at the rate of OPP50 with VDD2 at
++ * the voltage of OPP100 and SmartReflex is off. L3 and VDD2 are always at
++ * OPP100 here, so it is enough to double DPLL3's M2 divider right before the
++ * WFI and to restore it right after. In all other cases DPLL3 stays locked
++ * (workaround 1, see omap3630_deny_dpll3_autoidle()).
++ *
++ * The clock framework does not learn of the lower rate, so nothing that runs
++ * from CORE, or needs the bandwidth, may be active: this is checked every time.
++ */
++
++#include <linux/clk.h>
++#include <linux/kernel.h>
++#include <linux/moduleparam.h>
++
++#include "soc.h"
++#include "cm3xxx.h"
++#include "pm.h"
++#include "prcm-common.h"
++#include "prm3xxx.h"
++#include "sdrc.h"
++#include "sram.h"
++
++#define CORE_M2_MASK		(0x1f << 27)	/* CM_CLKSEL1_PLL */
++#define AUTO_CORE_DPLL_MASK	0x7		/* CM_AUTOIDLE_PLL */
++#define AUTO_CORE_DPLL_STOP	0x1
++#define VC_CMD_ON_SHIFT		24		/* PRM_VC_CMD_VAL_1 */
++#define VSEL_1V1375		0x2b		/* OPP100, 0.6 V + 12.5 mV steps */
++#define VP2_CONFIG_OFFSET	0x00d0		/* PRM_VP2_CONFIG */
++#define VP_ENABLE		BIT(0)		/* set by SmartReflex */
++#define SDRC_HALF_RATE_MAX	100000000	/* OPP50 */
++#define CLK_STABLE_LOOPS	225		/* as Linux 4.1 for an MPU at 1.2 GHz */
++
++static bool enable;
++module_param(enable, bool, 0644);
++MODULE_PARM_DESC(enable, "let DPLL3 stop in CORE retention");
++static ulong stops;
++module_param(stops, ulong, 0444);
++MODULE_PARM_DESC(stops, "retentions entered with DPLL3 allowed to stop");
++static ulong refused;
++module_param(refused, ulong, 0444);
++MODULE_PARM_DESC(refused, "retentions entered with DPLL3 kept locked while enabled");
++
++static bool usable;
++static u32 rfr_full[2], rfr_half[2];	/* SDRC_RFR_CTRL for each chip select */
++
++static bool omap3_core_clocks_off(void)
++{
++	return !(omap2_cm_read_mod_reg(CORE_MOD, CM_FCLKEN1) |
++		 omap2_cm_read_mod_reg(CORE_MOD, OMAP3430ES2_CM_FCLKEN3) |
++		 (omap2_cm_read_mod_reg(CORE_MOD, CM_ICLKEN1) &
++		  OMAP3430_EN_HSOTGUSB_MASK) |
++		 omap2_cm_read_mod_reg(OMAP3430ES2_SGX_MOD, CM_FCLKEN) |
++		 omap2_cm_read_mod_reg(OMAP3430_DSS_MOD, CM_FCLKEN) |
++		 omap2_cm_read_mod_reg(OMAP3430_CAM_MOD, CM_FCLKEN) |
++		 omap2_cm_read_mod_reg(OMAP3430_IVA2_MOD, CM_FCLKEN) |
++		 omap2_cm_read_mod_reg(OMAP3430ES2_USBHOST_MOD, CM_FCLKEN) |
++		 (omap2_cm_read_mod_reg(OMAP3430_PER_MOD, CM_FCLKEN) &
++		  (OMAP3430_EN_MCBSP2_MASK | OMAP3430_EN_MCBSP3_MASK |
++		   OMAP3430_EN_MCBSP4_MASK)));
++}
++
++static bool omap3_vdd2_at_opp100(void)
++{
++	u32 cmd = omap2_prm_read_mod_reg(OMAP3430_GR_MOD,
++					 OMAP3_PRM_VC_CMD_VAL_1_OFFSET);
++	u32 vp = omap2_prm_read_mod_reg(OMAP3430_GR_MOD, VP2_CONFIG_OFFSET);
++
++	return (cmd >> VC_CMD_ON_SHIFT) >= VSEL_1V1375 && !(vp & VP_ENABLE);
++}
++
++static u32 omap3_core_m2(void)
++{
++	return omap2_cm_read_mod_reg(PLL_MOD, CM_CLKSEL1) & CORE_M2_MASK;
++}
++
++/**
++ * omap3_dpll3_idle_enter - let DPLL3 stop in the CORE retention that follows
++ *
++ * Call with interrupts off, right before the WFI. If this returns true,
++ * omap3_dpll3_idle_exit() must follow the WFI, also if CORE did not retain.
++ */
++bool omap3_dpll3_idle_enter(void)
++{
++	if (!enable || !usable)
++		return false;
++
++	if (omap3_core_m2() != 1 << __ffs(CORE_M2_MASK) ||
++	    !omap3_core_clocks_off() || !omap3_vdd2_at_opp100()) {
++		refused++;
++		return false;
++	}
++
++	_omap3_sram_core_dpll_m2(2, rfr_half[0], CLK_STABLE_LOOPS, 0, rfr_half[1]);
++	omap2_cm_rmw_mod_reg_bits(AUTO_CORE_DPLL_MASK, AUTO_CORE_DPLL_STOP,
++				  PLL_MOD, CM_AUTOIDLE);
++	stops++;
++
++	return true;
++}
++
++/**
++ * omap3_dpll3_idle_exit - lock DPLL3 again and restore the rate of L3
++ *
++ * The code that follows the WFI has already waited for DPLL3 to lock.
++ */
++void omap3_dpll3_idle_exit(void)
++{
++	omap2_cm_rmw_mod_reg_bits(AUTO_CORE_DPLL_MASK, 0, PLL_MOD, CM_AUTOIDLE);
++	/* the write must take effect before the clock changes */
++	omap2_cm_read_mod_reg(PLL_MOD, CM_AUTOIDLE);
++	_omap3_sram_core_dpll_m2(1, rfr_full[0], CLK_STABLE_LOOPS, 1, rfr_full[1]);
++}
++
++void __init omap3_dpll3_idle_init(void)
++{
++	struct clk *clk = clk_get(NULL, "sdrc_ick");
++	unsigned long rate;
++	int i;
++
++	if (IS_ERR(clk))
++		return;
++	rate = clk_get_rate(clk) / 2;
++	clk_put(clk);
++
++	rfr_full[0] = sdrc_read_reg(SDRC_RFR_CTRL_0);
++	rfr_full[1] = sdrc_read_reg(SDRC_RFR_CTRL_1);
++	for (i = 0; i < 2; i++) {
++		rfr_half[i] = omap3_sdrc_rfr_half(rfr_full[i]);
++		if (!rfr_half[i])
++			rfr_full[i] = 0;
++		else if (rfr_full[i] >> SDRC_RFR_ARCV_SHIFT < SDRC_RFR_ARCV_MIN)
++			return;
++	}
++
++	usable = _omap3_sram_core_dpll_m2 && rfr_half[0] &&
++		 omap3_core_m2() == 1 << __ffs(CORE_M2_MASK) &&
++		 rate >= MIN_SDRC_DLL_LOCK_FREQ && rate <= SDRC_HALF_RATE_MAX;
++	pr_info("PM: DPLL3 stop in CORE retention %spossible: SDRC %lu Hz, refresh %08x %08x -> %08x %08x\n",
++		usable ? "" : "not ", rate, rfr_full[0], rfr_full[1],
++		rfr_half[0], rfr_half[1]);
++}
+diff --git a/arch/arm/mach-omap2/pm.h b/arch/arm/mach-omap2/pm.h
+index f97ff93f2fb..708886e7ad1 100644
+--- a/arch/arm/mach-omap2/pm.h
++++ b/arch/arm/mach-omap2/pm.h
+@@ -62,6 +62,10 @@ extern struct am33xx_pm_sram_addr am43xx_pm_sram;
+ 
+ extern void omap3_save_scratchpad_contents(void);
+ 
++extern void omap3_dpll3_idle_init(void);
++extern bool omap3_dpll3_idle_enter(void);
++extern void omap3_dpll3_idle_exit(void);
++
+ #define PM_RTA_ERRATUM_i608		(1 << 0)
+ #define PM_SDRC_WAKEUP_ERRATUM_i583	(1 << 1)
+ #define PM_PER_MEMORIES_ERRATUM_i582	(1 << 2)
+diff --git a/arch/arm/mach-omap2/pm34xx.c b/arch/arm/mach-omap2/pm34xx.c
+index d38cb3e433c..baf04a9afd5 100644
+--- a/arch/arm/mach-omap2/pm34xx.c
++++ b/arch/arm/mach-omap2/pm34xx.c
+@@ -189,6 +189,7 @@ __cpuidle void omap_sram_idle(bool rcuidle)
+ 	int per_next_state = PWRDM_POWER_ON;
+ 	int core_next_state = PWRDM_POWER_ON;
+ 	u32 sdrc_pwr = 0;
++	bool dpll3_may_stop = false;
+ 	int error;
+ 
+ 	mpu_next_state = pwrdm_read_next_pwrst(mpu_pwrdm);
+@@ -257,6 +258,10 @@ __cpuidle void omap_sram_idle(bool rcuidle)
+ 	if (save_state)
+ 		omap34xx_save_context(omap3_arm_context);
+ 
++	/* Last before and first after the WFI: the SDRAM is slower in between */
++	if (core_next_state == PWRDM_POWER_RET && !save_state)
++		dpll3_may_stop = omap3_dpll3_idle_enter();
++
+ 	if (rcuidle)
+ 		ct_cpuidle_enter();
+ 
+@@ -268,6 +273,9 @@ __cpuidle void omap_sram_idle(bool rcuidle)
+ 	if (rcuidle)
+ 		ct_cpuidle_exit();
+ 
++	if (dpll3_may_stop)
++		omap3_dpll3_idle_exit();
++
+ 	/* Restore normal SDRC POWER settings */
+ 	if (cpu_is_omap3430() && omap_rev() >= OMAP3430_REV_ES3_0 &&
+ 	    (omap_type() == OMAP2_DEVICE_TYPE_EMU ||
+@@ -474,9 +482,8 @@ static void __init omap3_pm_check_pmic(void)
+  * DM3730 advisory 1.85 (SPRZ319), all 3630 revisions: with DPLL3 in automatic
+  * mode, a wakeup that comes while it goes to bypass can release the SDRC from
+  * idle before DPLL3 has locked again, so that the SDRAM runs from a clock that
+- * is too slow for its DLL. Keep DPLL3 locked (workaround 1). Workaround 2 would
+- * let it stop in CORE retention, but needs L3 at OPP50 and VDD2 at the voltage
+- * of OPP100 around every transition.
++ * is too slow for its DLL. Keep DPLL3 locked (workaround 1); dpll3-idle.c can
++ * let it stop in CORE retention (workaround 2).
+  *
+  * This takes a count that omap2_clk_enable_autoidle_all() does not drop.
+  */
+@@ -486,6 +493,8 @@ static void __init omap3630_deny_dpll3_autoidle(void)
+ 
+ 	if (IS_ERR(clk) || omap2_clk_deny_idle(clk))
+ 		pr_err("PM: cannot keep DPLL3 locked, CORE retention is not safe\n");
++	else
++		omap3_dpll3_idle_init();
+ 	if (!IS_ERR(clk))
+ 		clk_put(clk);
+ }

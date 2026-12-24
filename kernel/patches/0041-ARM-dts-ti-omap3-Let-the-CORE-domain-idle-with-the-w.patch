@@ -1,7 +1,7 @@
 From fdc62263bc04e10c93a89dae4d6c0d8dcb1a1a54 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Sun, 20 Dec 2026 00:04:02 +0100
-Subject: [PATCH 41/90] ARM: dts: ti: omap3: Let the CORE domain idle with the
+Subject: [PATCH 41/92] ARM: dts: ti: omap3: Let the CORE domain idle with the
  watchdog running
 
 The OMAP3 watchdog is in no-idle mode for as long as it runs, because of

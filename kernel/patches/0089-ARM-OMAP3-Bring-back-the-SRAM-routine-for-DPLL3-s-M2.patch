@@ -1,0 +1,301 @@
+From 2cf42857d843c816581192b3bd35e0688e7b5da1 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Thu, 24 Dec 2026 10:58:11 +0100
+Subject: [PATCH 89/92] ARM: OMAP3: Bring back the SRAM routine for DPLL3's M2
+ divider
+
+DPLL3's M2 divider sets the rate of CORE, L3 and the SDRAM controller, so
+it can only change from SRAM, with the SDRAM in self-refresh. The code
+for this went away together with the OMAP3 board files, its only users.
+
+Bring back the version of Linux 4.1 without the parts for rates that are
+too low for the SDRC's DLL, and take the refresh rate from registers: the
+code in SRAM is read-only now. Program the refresh rate of both chip
+selects, and add a helper to compute it for half the rate.
+
+The next patch uses this to let DPLL3 stop in CORE retention on 3630.
+---
+ arch/arm/mach-omap2/Makefile   |   1 +
+ arch/arm/mach-omap2/sdrc.h     |  24 +++++
+ arch/arm/mach-omap2/sram.c     |   5 +
+ arch/arm/mach-omap2/sram.h     |   6 ++
+ arch/arm/mach-omap2/sram34xx.S | 186 +++++++++++++++++++++++++++++++++
+ 5 files changed, 222 insertions(+)
+ create mode 100644 arch/arm/mach-omap2/sram34xx.S
+
+diff --git a/arch/arm/mach-omap2/Makefile b/arch/arm/mach-omap2/Makefile
+index daf21127c82..8c1a022a011 100644
+--- a/arch/arm/mach-omap2/Makefile
++++ b/arch/arm/mach-omap2/Makefile
+@@ -52,6 +52,7 @@ obj-$(CONFIG_SOC_DRA7XX)		+= $(omap5-dra7-common-y)
+ # Functions loaded to SRAM
+ obj-$(CONFIG_SOC_OMAP2420)		+= sram242x.o
+ obj-$(CONFIG_SOC_OMAP2430)		+= sram243x.o
++obj-$(CONFIG_ARCH_OMAP3)		+= sram34xx.o
+ 
+ # Restart code (OMAP4/5 currently in omap4-common.c)
+ obj-$(CONFIG_SOC_OMAP2420)		+= omap2-restart.o
+diff --git a/arch/arm/mach-omap2/sdrc.h b/arch/arm/mach-omap2/sdrc.h
+index 45b35422b58..2b3412dbd3f 100644
+--- a/arch/arm/mach-omap2/sdrc.h
++++ b/arch/arm/mach-omap2/sdrc.h
+@@ -82,6 +82,30 @@ static inline void __init omap2_sdrc_init(struct omap_sdrc_params *sdrc_cs0,
+ 
+ void omap2_sms_restore_context(void);
+ 
++/* SDRC_RFR_CTRL: refresh every ARCV + 50 SDRC clocks while ARE is not 0 */
++#define SDRC_RFR_ARCV_SHIFT	8
++#define SDRC_RFR_ARCV_MIN	150	/* below this omap3_sdrc_rfr_half() is not valid */
++#define SDRC_RFR_ARE_MASK	0x3
++
++/**
++ * omap3_sdrc_rfr_half - the same refresh interval at half the SDRC clock
++ * @rfr: SDRC_RFR_CTRL at the present clock
++ *
++ * Rounds to the shorter interval. Returns 0 for a chip select without
++ * autorefresh, which is not in use.
++ */
++static inline u32 omap3_sdrc_rfr_half(u32 rfr)
++{
++	u32 arcv = (rfr >> SDRC_RFR_ARCV_SHIFT) & 0xffff;
++
++	if (!(rfr & SDRC_RFR_ARE_MASK))
++		return 0;
++
++	arcv = (arcv + 50) / 2 - 50;
++
++	return arcv << SDRC_RFR_ARCV_SHIFT | (rfr & 0xff);
++}
++
+ struct memory_timings {
+ 	u32 m_type;		/* ddr = 1, sdr = 0 */
+ 	u32 dll_mode;		/* use lock mode = 1, unlock mode = 0 */
+diff --git a/arch/arm/mach-omap2/sram.c b/arch/arm/mach-omap2/sram.c
+index 898b011ae8d..ac26ae4c904 100644
+--- a/arch/arm/mach-omap2/sram.c
++++ b/arch/arm/mach-omap2/sram.c
+@@ -291,10 +291,15 @@ static inline int omap243x_sram_init(void)
+ 
+ #ifdef CONFIG_ARCH_OMAP3
+ 
++/* DPLL3's M2 divider and the SDRC's refresh rate, see sram34xx.S */
++u32 (*_omap3_sram_core_dpll_m2)(u32 m2, u32 rfr0, u32 loops, u32 inc, u32 rfr1);
++
+ void omap3_sram_restore_context(void)
+ {
+ 	omap_sram_reset();
+ 
++	_omap3_sram_core_dpll_m2 = omap_sram_push(omap3_sram_core_dpll_m2,
++						  omap3_sram_core_dpll_m2_sz);
+ 	omap_push_sram_idle();
+ }
+ 
+diff --git a/arch/arm/mach-omap2/sram.h b/arch/arm/mach-omap2/sram.h
+index a1d72e014e6..b3e5c16feb9 100644
+--- a/arch/arm/mach-omap2/sram.h
++++ b/arch/arm/mach-omap2/sram.h
+@@ -13,6 +13,12 @@ extern u32 omap2_set_prcm(u32 dpll_ctrl_val, u32 sdrc_rfr_val, int bypass);
+ 
+ extern void omap3_sram_restore_context(void);
+ 
++extern u32 omap3_sram_core_dpll_m2(u32 m2, u32 rfr0, u32 loops, u32 inc,
++				   u32 rfr1);
++extern unsigned long omap3_sram_core_dpll_m2_sz;
++extern u32 (*_omap3_sram_core_dpll_m2)(u32 m2, u32 rfr0, u32 loops, u32 inc,
++				       u32 rfr1);
++
+ extern int __init omap_sram_init(void);
+ 
+ extern void *omap_sram_push(void *funcp, unsigned long size);
+diff --git a/arch/arm/mach-omap2/sram34xx.S b/arch/arm/mach-omap2/sram34xx.S
+new file mode 100644
+index 00000000000..410a2f21de6
+--- /dev/null
++++ b/arch/arm/mach-omap2/sram34xx.S
+@@ -0,0 +1,186 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++/*
++ * OMAP3 functions that need to be run in internal SRAM
++ *
++ * Copyright (C) 2004, 2007, 2008 Texas Instruments, Inc.
++ * Copyright (C) 2008 Nokia Corporation
++ *
++ * Rajendra Nayak <rnayak@ti.com>
++ * Richard Woodruff <r-woodruff2@ti.com>
++ * Paul Walmsley
++ *
++ * From Linux 4.1, reduced to what dpll3-idle.c needs: the SDRC's DLL stays in
++ * lock mode, and the AC timings stay those of the higher rate, which only last
++ * longer at the lower one.
++ */
++#include <linux/linkage.h>
++
++#include <asm/assembler.h>
++
++#include "soc.h"
++#include "iomap.h"
++#include "sdrc.h"
++#include "cm3xxx.h"
++
++/*
++ * This file needs be built unconditionally as ARM to interoperate correctly
++ * with non-Thumb-2-capable firmware.
++ */
++	.arm
++
++	.text
++
++/* SDRC_DLLA_CTRL bit settings */
++#define DLLIDLE_MASK			0x4
++
++/* SDRC_DLLA_STATUS bit settings */
++#define LOCKSTATUS_MASK			0x4
++
++/* SDRC_POWER bit settings */
++#define SRFRONIDLEREQ_MASK		0x40
++
++/* CM_IDLEST1_CORE bit settings */
++#define ST_SDRC_MASK			0x2
++
++/* CM_ICLKEN1_CORE bit settings */
++#define EN_SDRC_MASK			0x2
++
++/* CM_CLKSEL1_PLL bit settings */
++#define CORE_DPLL_CLKOUT_DIV_SHIFT	0x1b
++
++/*
++ * omap3_sram_core_dpll_m2 - change DPLL3's M2 divider, with the SDRAM in
++ * self-refresh meanwhile
++ *
++ *  r0 = new M2 divider
++ *  r1 = new SDRC_RFR_CTRL_0
++ *  r2 = MPU loops to wait for the clock to become stable
++ *  r3 = 1 if this raises the SDRC's rate, else 0
++ *  [sp] = new SDRC_RFR_CTRL_1, 0 to leave it alone
++ *
++ * Call with interrupts off.
++ *
++ * Richard Woodruff notes that any changes to this code must be carefully
++ * audited and tested to ensure that they don't cause a TLB miss while
++ * the SDRAM is inaccessible.  Such a situation will crash the system
++ * since it will cause the ARM MMU to attempt to walk the page tables.
++ * These crashes may be intermittent.
++ */
++	.align	3
++ENTRY(omap3_sram_core_dpll_m2)
++	stmfd	sp!, {r1-r12, lr}	@ store regs to stack
++	ldr	r6, [sp, #52]		@ new SDRC_RFR_CTRL_1
++
++	mrc	p15, 0, r8, c1, c0, 0	@ read ctrl register
++	bic	r10, r8, #0x800		@ clear Z-bit, disable branch prediction
++	mcr	p15, 0, r10, c1, c0, 0	@ write ctrl register
++	dsb				@ flush buffered writes to interconnect
++	isb				@ prevent speculative exec past here
++	cmp	r3, #1			@ if increasing SDRC clk rate,
++	bleq	configure_sdrc		@ program the refresh rate early
++	bl	lock_dll		@ set the intended DLL state
++	bl	sdram_in_selfrefresh	@ put SDRAM in self refresh, idle SDRC
++	bl	configure_core_dpll	@ change the DPLL3 M2 divider
++	mov	r12, r2
++	bl	wait_clk_stable		@ wait for SDRC to stabilize
++	bl	enable_sdrc		@ take SDRC out of idle
++	bl	wait_dll_lock		@ wait for the DLL to lock
++	cmp	r3, #1			@ if decreasing SDRC clk rate,
++	blne	configure_sdrc		@ program the refresh rate now
++
++	mcr	p15, 0, r8, c1, c0, 0	@ restore ctrl register
++	isb				@ prevent speculative exec past here
++	mov	r0, #0			@ return value
++	ldmfd	sp!, {r1-r12, pc}	@ restore regs and return
++lock_dll:
++	ldr	r11, omap3_sdrc_dlla_ctrl
++	ldr	r12, [r11]
++	bic	r12, r12, #DLLIDLE_MASK
++	str	r12, [r11]		@ (no OCP barrier needed)
++	bx	lr
++sdram_in_selfrefresh:
++	ldr	r11, omap3_sdrc_power	@ read the SDRC_POWER register
++	ldr	r12, [r11]		@ read the contents of SDRC_POWER
++	mov	r9, r12			@ keep a copy of SDRC_POWER bits
++	orr	r12, r12, #SRFRONIDLEREQ_MASK	@ enable self refresh on idle
++	str	r12, [r11]		@ write back to SDRC_POWER register
++	ldr	r12, [r11]		@ posted-write barrier for SDRC
++idle_sdrc:
++	ldr	r11, omap3_cm_iclken1_core	@ read the CM_ICLKEN1_CORE reg
++	ldr	r12, [r11]
++	bic	r12, r12, #EN_SDRC_MASK		@ disable iclk bit for SDRC
++	str	r12, [r11]
++wait_sdrc_idle:
++	ldr	r11, omap3_cm_idlest1_core
++	ldr	r12, [r11]
++	and	r12, r12, #ST_SDRC_MASK		@ check for SDRC idle
++	cmp	r12, #ST_SDRC_MASK
++	bne	wait_sdrc_idle
++	bx	lr
++configure_core_dpll:
++	ldr	r11, omap3_cm_clksel1_pll
++	ldr	r12, [r11]
++	ldr	r10, core_m2_mask_val	@ modify m2 for core dpll
++	and	r12, r12, r10
++	orr	r12, r12, r0, lsl #CORE_DPLL_CLKOUT_DIV_SHIFT
++	str	r12, [r11]
++	ldr	r12, [r11]		@ posted-write barrier for CM
++	bx	lr
++wait_clk_stable:
++	subs	r12, r12, #1
++	bne	wait_clk_stable
++	bx	lr
++enable_sdrc:
++	ldr	r11, omap3_cm_iclken1_core
++	ldr	r12, [r11]
++	orr	r12, r12, #EN_SDRC_MASK		@ enable iclk bit for SDRC
++	str	r12, [r11]
++wait_sdrc_idle1:
++	ldr	r11, omap3_cm_idlest1_core
++	ldr	r12, [r11]
++	and	r12, r12, #ST_SDRC_MASK
++	cmp	r12, #0
++	bne	wait_sdrc_idle1
++restore_sdrc_power_val:
++	ldr	r11, omap3_sdrc_power
++	str	r9, [r11]		@ restore SDRC_POWER, no barrier needed
++	bx	lr
++wait_dll_lock:
++	ldr	r11, omap3_sdrc_dlla_status
++	ldr	r12, [r11]
++	and	r12, r12, #LOCKSTATUS_MASK
++	cmp	r12, #LOCKSTATUS_MASK
++	bne	wait_dll_lock
++	bx	lr
++configure_sdrc:
++	ldr	r11, omap3_sdrc_rfr_ctrl_0	@ fetch addr from SRAM
++	str	r1, [r11]			@ new SDRC_RFR_CTRL_0
++	cmp	r6, #0
++	ldrne	r11, omap3_sdrc_rfr_ctrl_1
++	strne	r6, [r11]			@ new SDRC_RFR_CTRL_1
++	ldr	r12, [r11]		@ posted-write barrier for SDRC
++	bx	lr
++
++	.align
++omap3_sdrc_power:
++	.word OMAP34XX_SDRC_REGADDR(SDRC_POWER)
++omap3_cm_clksel1_pll:
++	.word OMAP34XX_CM_REGADDR(PLL_MOD, CM_CLKSEL1)
++omap3_cm_idlest1_core:
++	.word OMAP34XX_CM_REGADDR(CORE_MOD, CM_IDLEST)
++omap3_cm_iclken1_core:
++	.word OMAP34XX_CM_REGADDR(CORE_MOD, CM_ICLKEN1)
++omap3_sdrc_rfr_ctrl_0:
++	.word OMAP34XX_SDRC_REGADDR(SDRC_RFR_CTRL_0)
++omap3_sdrc_rfr_ctrl_1:
++	.word OMAP34XX_SDRC_REGADDR(SDRC_RFR_CTRL_1)
++omap3_sdrc_dlla_status:
++	.word OMAP34XX_SDRC_REGADDR(SDRC_DLLA_STATUS)
++omap3_sdrc_dlla_ctrl:
++	.word OMAP34XX_SDRC_REGADDR(SDRC_DLLA_CTRL)
++core_m2_mask_val:
++	.word 0x07FFFFFF
++ENDPROC(omap3_sram_core_dpll_m2)
++
++ENTRY(omap3_sram_core_dpll_m2_sz)
++	.word	. - omap3_sram_core_dpll_m2

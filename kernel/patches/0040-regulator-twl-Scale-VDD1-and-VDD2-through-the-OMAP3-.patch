@@ -1,7 +1,7 @@
 From 049ea3c850d3e5b4b6923bc144c43a028942ad02 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Sat, 19 Dec 2026 23:20:12 +0100
-Subject: [PATCH 40/90] regulator: twl: Scale VDD1 and VDD2 through the OMAP3
+Subject: [PATCH 40/92] regulator: twl: Scale VDD1 and VDD2 through the OMAP3
  voltage controller
 
 cpufreq on OMAP3 sets VDD1 by writing VDD1_VSEL of the TWL4030 over I2C.
