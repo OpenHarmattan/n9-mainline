@@ -1,5 +1,6 @@
 /* Linked with --wrap for open, ioctl, mmap, munmap and malloc. Reads and writes are real: the
  * library's descriptor is one end of a socket pair. Buffer layout as in cs_hsi_data_enable(). */
+#include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <stdarg.h>
@@ -11,6 +12,8 @@
 
 uint8_t fake_page[4096] __attribute__((aligned(4096)));
 int fake_modem = -1;
+int fake_refuse;
+unsigned int fake_opens;
 unsigned int fake_configs;
 static int fake_fd = -1;
 static unsigned int rx_slot;
@@ -27,6 +30,11 @@ int __wrap_open(const char *path, int flags, ...)
 
 	if (strcmp(path, CS_DEV_FILE_NAME))
 		return __real_open(path, flags, 0600);
+	if (fake_refuse) {
+		errno = ENODEV;
+		return -1;
+	}
+	fake_opens++;
 	if (socketpair(AF_UNIX, SOCK_SEQPACKET, 0, sv))
 		return -1;
 	if (fake_modem >= 0)

@@ -6,6 +6,8 @@
 
 extern uint8_t fake_page[4096];		/* the page the driver shares */
 extern int fake_modem;			/* the modem's end: commands as the driver sees them */
+extern int fake_refuse;			/* open() fails, as while the modem restarts */
+extern unsigned int fake_opens;
 extern unsigned int fake_configs;	/* CS_CONFIG_BUFS calls */
 
 #define FAKE_CFG ((struct cs_mmap_config_block *)fake_page)
