@@ -151,38 +151,40 @@ class Calls(unittest.TestCase):
         self.assertNotIn("voicecall", " ".join(self.lines))
 
 
-def node(number, name, media, card):
+def node(number, name, media, card, device=0):
     return {"id": number, "type": "PipeWire:Interface:Node", "info": {"props": {
-        "node.name": name, "media.class": media, "alsa.card_name": card}}}
+        "node.name": name, "media.class": media, "alsa.card_name": card, "card.profile.device": device}}}
 
 
 def device(route, volume=1.0):
-    enum = [{"index": 0, "direction": "Input", "name": "[In] Mic", "description": "Microphone", "devices": [1]},
-            {"index": 1, "direction": "Output", "name": "[Out] Earpiece", "description": "Earpiece", "devices": [0]},
-            {"index": 2, "direction": "Output", "name": "[Out] Speaker", "description": "Speaker", "devices": [0]}]
+    """As seen on the N9: each output has a card profile and a sink of its own."""
+    enum = [{"index": 0, "direction": "Output", "name": "[Out] Earpiece", "profiles": [2], "devices": [0]},
+            {"index": 1, "direction": "Input", "name": "[In] Mic", "profiles": [2, 1], "devices": [1]},
+            {"index": 2, "direction": "Output", "name": "[Out] Speaker", "profiles": [1], "devices": [2]}]
     now = [dict(r, device=r["devices"][0], props={"mute": False, "channelVolumes": [volume] * 2})
            for r in enum if r["name"] in ("[In] Mic", f"[Out] {route}")]
     return {"id": 41, "type": "PipeWire:Interface:Device", "info": {
         "props": {"alsa.card_name": "n9-twl5031"}, "params": {"EnumRoute": enum, "Route": now}}}
 
 
-BUILT_IN = [node(50, "alsa_output.twl", "Audio/Sink", "n9-twl5031"),
-            node(51, "alsa_input.twl", "Audio/Source", "n9-twl5031")]
+def built_in(route):
+    return [node(50, f"alsa_output.{route}", "Audio/Sink", "n9-twl5031", {"Earpiece": 0, "Speaker": 2}[route]),
+            node(51, "alsa_input.twl", "Audio/Source", "n9-twl5031", 1)]
 
 
 class Dump(unittest.TestCase):
     def test_nodes_and_route(self):
-        state = callaudio.parse([device("Speaker", 0.064)] + BUILT_IN)
-        self.assertEqual(state["earpiece"], "alsa_output.twl")
+        state = callaudio.parse([device("Speaker", 0.064)] + built_in("Speaker"))
+        self.assertEqual(state["earpiece"], "alsa_output.Speaker")
         self.assertEqual(state["mic"], "alsa_input.twl")
         self.assertIsNone(state["headphones"])
         self.assertEqual(state["route"], "Speaker")
         self.assertEqual(state["volume"], 0.064)
         self.assertEqual(state["device"], 41)
-        self.assertEqual(state["routes"], {"Earpiece": (1, 0), "Speaker": (2, 0)})
+        self.assertEqual(state["routes"], {"Earpiece": (0, 0, 2), "Speaker": (2, 2, 1)})
 
     def test_headphones_and_others(self):
-        state = callaudio.parse([device("Earpiece")] + BUILT_IN + [
+        state = callaudio.parse([device("Earpiece")] + built_in("Earpiece") + [
             node(60, "alsa_output.dac33", "Audio/Sink", "n9-dac33"),
             node(61, "bluez_output.x", "Audio/Sink", None),
             {"id": 1, "type": "PipeWire:Interface:Core", "info": None}])
@@ -196,23 +198,29 @@ class Dump(unittest.TestCase):
 
 
 class FakePipeWire(callaudio.Audio):
-    """PipeWire's side: WirePlumber sets its own volume when a route becomes active."""
+    """PipeWire's side: only a profile brings the other output, its sink comes a little later,
+    and WirePlumber sets its own volume when a route becomes active."""
 
-    def __init__(self, works=True):
+    def __init__(self, works=True, sink_comes=True):
         super().__init__(lambda text: None, sleep=lambda seconds: None)
-        self.works, self.current, self.volume, self.sent = works, "Speaker", 0.3, []
+        self.works, self.sink_comes = works, sink_comes
+        self.current, self.sink, self.volume, self.sent = "Speaker", "Speaker", 0.3, []
 
     def _dump(self):
-        return [device(self.current, self.volume)] + BUILT_IN
+        dump = [device(self.current, self.volume)] + built_in(self.sink)
+        if self.sink_comes:
+            self.sink = self.current
+        return dump
 
-    def _set_param(self, number, value):
-        self.sent.append((number, value))
+    def _set_param(self, number, kind, value):
+        self.sent.append((number, kind, value))
         if not self.works:
             return
-        name = {1: "Earpiece", 2: "Speaker"}[value["index"]]
-        if name != self.current:
-            self.current, self.volume = name, 0.064
-        elif "props" in value:
+        if kind == "Profile":
+            name = {1: "Speaker", 2: "Earpiece"}[value["index"]]
+            if name != self.current:
+                self.current, self.volume = name, 0.064
+        elif {0: "Earpiece", 2: "Speaker"}[value["index"]] == self.current and "props" in value:
             self.volume = value["props"]["channelVolumes"][0]
 
 
@@ -221,14 +229,17 @@ class Routes(unittest.TestCase):
         audio = FakePipeWire()
         self.assertTrue(audio.set_route("Earpiece"))
         self.assertEqual((audio.route(), audio.volume), ("Earpiece", 1.0))
-        self.assertTrue(all(number == 41 and value["save"] is False for number, value in audio.sent))
+        self.assertTrue(all(number == 41 and value["save"] is False for number, _, value in audio.sent))
 
     def test_speaker_keeps_its_own_volume(self):
         audio = FakePipeWire()
         audio.set_route("Earpiece")
         audio.sent.clear()
         self.assertTrue(audio.set_route("Speaker"))
-        self.assertFalse(any("props" in value for _, value in audio.sent))
+        self.assertFalse(any("props" in value for _, _, value in audio.sent))
+
+    def test_waits_for_the_sink(self):
+        self.assertFalse(FakePipeWire(sink_comes=False).set_route("Earpiece"))
 
     def test_failure_is_reported(self):
         self.assertFalse(FakePipeWire(works=False).set_route("Earpiece"))

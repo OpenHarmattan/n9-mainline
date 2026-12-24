@@ -98,21 +98,23 @@ class CallAudio:
 def parse(objects):
     """What matters in the output of pw-dump."""
     state = {"earpiece": None, "headphones": None, "mic": None, "device": None, "route": None,
-             "volume": None, "routes": {}}
+             "volume": None, "routes": {}, "sink_device": None}
     for obj in objects:
         info = obj.get("info") or {}
         props = info.get("props") or {}
         kind, card, media = obj["type"].rpartition(":")[2], props.get("alsa.card_name"), props.get("media.class")
         if kind == "Node" and media == "Audio/Sink" and card in (BUILT_IN, HEADPHONES):
             state["earpiece" if card == BUILT_IN else "headphones"] = props.get("node.name")
+            if card == BUILT_IN:
+                state["sink_device"] = props.get("card.profile.device")
         elif kind == "Node" and media == "Audio/Source" and card == BUILT_IN:
             state["mic"] = props.get("node.name")
         elif kind == "Device" and card == BUILT_IN:
             state["device"] = obj["id"]
             params = info.get("params") or {}
             for route in params.get("EnumRoute") or []:
-                if route["direction"] == "Output" and route.get("devices"):
-                    state["routes"][_short(route)] = (route["index"], route["devices"][0])
+                if route["direction"] == "Output" and route.get("devices") and route.get("profiles"):
+                    state["routes"][_short(route)] = (route["index"], route["devices"][0], route["profiles"][0])
             for route in params.get("Route") or []:
                 if route["direction"] == "Output":
                     state["route"] = _short(route)
@@ -132,7 +134,8 @@ class Audio:
         self.pipe, self.seen, self.seen_at = None, None, 0
 
     def set_route(self, name):
-        """True once the built-in card uses this output. The earpiece gets full software volume,
+        """True once the built-in card uses this output. Speaker and earpiece exclude each other in
+        the UCM file, so each has a card profile with a sink of its own. The earpiece gets full software volume,
         its level is in the UCM file. WirePlumber sets a volume of its own right after a change,
         so it counts only when seen twice. The speaker keeps what WirePlumber restores."""
         good = 0
@@ -140,15 +143,18 @@ class Audio:
             state = self._state(fresh=True)
             if name not in state["routes"]:
                 return False
-            index, device = state["routes"][name]
-            value = {"index": index, "device": device, "save": False}
+            index, device, profile = state["routes"][name]
             if state["route"] != name:
                 good = 0
                 if look % 4 == 0:
-                    self._set_param(state["device"], value)
+                    self._set_param(state["device"], "Profile", {"index": profile, "save": False})
+            elif state["sink_device"] != device:
+                good = 0        # its sink is not there yet
             elif name == "Earpiece" and state["volume"] < 0.99:
                 good = 0
-                self._set_param(state["device"], dict(value, props={"mute": False, "channelVolumes": [1.0, 1.0]}))
+                self._set_param(state["device"], "Route", {
+                    "index": index, "device": device, "save": False,
+                    "props": {"mute": False, "channelVolumes": [1.0, 1.0]}})
             else:
                 good += 1
                 if good == 2:
@@ -225,9 +231,9 @@ class Audio:
     def _dump(self):
         return json.loads(self._run(["pw-dump"]))
 
-    def _set_param(self, number, value):
+    def _set_param(self, number, kind, value):
         try:
-            self._run(["pw-cli", "set-param", str(number), "Route", json.dumps(value)])
+            self._run(["pw-cli", "set-param", str(number), kind, json.dumps(value)])
         except (OSError, subprocess.SubprocessError) as err:
             self.log(f"set-param failed ({type(err).__name__})")
 
