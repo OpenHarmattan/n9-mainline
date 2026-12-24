@@ -1,0 +1,2 @@
+# The modem's speech link. n9-callpipe opens it as user n9, who is in the group audio.
+KERNEL=="cmt_speech", GROUP="audio", MODE="0660"

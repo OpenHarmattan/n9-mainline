@@ -1,0 +1,29 @@
+Nothing sets rx_offsets and tx_offsets of the driver state, but two paths use
+them: a downlink frame in the swapped sample layout (also the one for a modem
+without a preference), and the answer to the modem's TEST_RAMP_PING, which
+every ramp test gets. They read and write at a random address.
+
+Take the offsets from the shared page when the buffers are set up, and let the
+descriptors point to the swap buffer from the start if the layout needs it.
+
+diff --git a/cmtspeech_nokiamodem.c b/cmtspeech_nokiamodem.c
+index 698572a..a4c6511 100644
+--- a/cmtspeech_nokiamodem.c
++++ b/cmtspeech_nokiamodem.c
+@@ -760,8 +760,16 @@ static int priv_setup_driver_bufconfig_v2api(cmtspeech_nokiamodem_t *priv)
+ 	TRACE_IO(DEBUG_PREFIX "mmap_cfg: txbuf #%u = %u",
+ 		 i, mmap_cfg->tx_offsets[i]);
+ 
++      for(i = 0; i < DL_SLOTS; i++)
++	priv->d.rx_offsets[i] = mmap_cfg->rx_offsets[i];
++
++      for(i = 0; i < UL_SLOTS; i++)
++	priv->d.tx_offsets[i] = mmap_cfg->tx_offsets[i];
++
+       priv_initialize_rx_buffer_descriptors_mmap(priv, desc_flags);
+       priv_initialize_tx_buffer_descriptors_mmap(priv, desc_flags);
++      /* with the swapped layout, frames are handed out from dlswapbuf */
++      priv_update_dl_buffer_descriptors(priv);
+ 
+       priv->d.tstamp_rx_ctrl_offset =
+ 	offsetof(struct cs_mmap_config_block, tstamp_rx_ctrl);

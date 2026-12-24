@@ -1,6 +1,6 @@
 #!/bin/sh
 # Phase 1b: build the Debian 13 (trixie) armhf rootfs and install it as the N9's NFS root.
-# Run on the host as the normal user: scripts/build-rootfs.sh [build|install|modules|firmware|packages|ofono|all]
+# Run on the host as the normal user: scripts/build-rootfs.sh [build|install|modules|firmware|packages|ofono|callaudio|all]
 # (default all)
 #   build    mmdebstrap -> build/rootfs/trixie-armhf.tar (root-owned files, so this runs in a
 #            privileged root container; the host's qemu binfmt (flag F) runs the armhf hooks)
@@ -19,6 +19,9 @@
 #            (chroot; the host's qemu binfmt runs armhf). For packages added after the build.
 #   ofono    install the patched daemon, build/ofono/ofonod (scripts/build-ofono.sh), as
 #            /usr/local/sbin/ofonod and make ofono.service use it. Debian's own file stays.
+#            install runs it too (a missing build is only a warning there).
+#   callaudio install call sound: build/callaudio/n9-callpipe (scripts/build-callaudio.sh) as
+#            /usr/local/libexec/n9-callpipe, and the udev rule for /dev/cmt_speech.
 #            install runs it too (a missing build is only a warning there).
 # The host side of NFS (directory, export, nfs-server) is host/n9-nfs-setup.sh, run with sudo.
 set -eu
@@ -148,6 +151,15 @@ if [ "$STEP" = inner-ofono ]; then
     exit 0
 fi
 
+if [ "$STEP" = inner-callaudio ]; then
+    [ -x /target/sbin/init ] || { echo "$NFSROOT holds no rootfs (run install first)" >&2; exit 1; }
+    install -D -m 755 -o root -g root build/callaudio/n9-callpipe /target/usr/local/libexec/n9-callpipe
+    r=etc/udev/rules.d/73-n9-cmt-speech.rules
+    install -D -m 644 -o root -g root "rootfs/overlay/$r" "/target/$r"
+    echo "callaudio: $(sha256sum /target/usr/local/libexec/n9-callpipe)"
+    exit 0
+fi
+
 if [ "$STEP" = inner-install ]; then
     if [ -n "$(ls -A /target)" ]; then
         [ "${FORCE:-0}" = 1 ] || { echo "$NFSROOT is not empty (FORCE=1 wipes it)" >&2; exit 1; }
@@ -174,7 +186,9 @@ install) [ -d "$NFSROOT" ] || { echo "$NFSROOT missing: run sudo host/n9-nfs-set
          if [ -s "$FWTAR" ]; then "$0" firmware
          else echo "WARNING: no $FWTAR: no Bluetooth firmware (FWTAR=... $0 firmware)" >&2; fi
          if [ -s build/ofono/ofonod ]; then "$0" ofono
-         else echo "WARNING: no build/ofono/ofonod: Debian's oFono resets the modem (scripts/build-ofono.sh, $0 ofono)" >&2; fi ;;
+         else echo "WARNING: no build/ofono/ofonod: Debian's oFono resets the modem (scripts/build-ofono.sh, $0 ofono)" >&2; fi
+         if [ -s build/callaudio/n9-callpipe ]; then "$0" callaudio
+         else echo "WARNING: no build/callaudio/n9-callpipe: calls stay silent (scripts/build-callaudio.sh, $0 callaudio)" >&2; fi ;;
 firmware) [ -s "$FWTAR" ] || { echo "$FWTAR missing (set FWTAR)" >&2; exit 1; }
          [ -d "$NFSROOT" ] || { echo "$NFSROOT missing: run sudo host/n9-nfs-setup.sh" >&2; exit 1; }
          in_root_container -v "$NFSROOT:/target" n9-build env NFSROOT="$NFSROOT" FWTAR="$FWTAR" scripts/build-rootfs.sh inner-firmware
@@ -185,8 +199,10 @@ packages) [ -d "$NFSROOT" ] || { echo "$NFSROOT missing: run sudo host/n9-nfs-se
          in_root_container -v "$NFSROOT:/target" n9-build env NFSROOT="$NFSROOT" scripts/build-rootfs.sh inner-packages ;;
 ofono)   [ -s build/ofono/ofonod ] || { echo "no build/ofono/ofonod (run scripts/build-ofono.sh)" >&2; exit 1; }
          in_root_container -v "$NFSROOT:/target" n9-build env NFSROOT="$NFSROOT" scripts/build-rootfs.sh inner-ofono ;;
+callaudio) [ -s build/callaudio/n9-callpipe ] || { echo "no build/callaudio/n9-callpipe (run scripts/build-callaudio.sh)" >&2; exit 1; }
+         in_root_container -v "$NFSROOT:/target" n9-build env NFSROOT="$NFSROOT" scripts/build-rootfs.sh inner-callaudio ;;
 all)     "$0" build && "$0" install ;;
 modules) [ -d build/modules/lib/modules ] || { echo "no build/modules (run scripts/dev.sh scripts/build-kernel.sh)" >&2; exit 1; }
          in_root_container -v "$NFSROOT:/target" n9-build env NFSROOT="$NFSROOT" scripts/build-rootfs.sh inner-modules ;;
-*)       echo "usage: $0 [build|install|modules|firmware|packages|ofono|all]" >&2; exit 1 ;;
+*)       echo "usage: $0 [build|install|modules|firmware|packages|ofono|callaudio|all]" >&2; exit 1 ;;
 esac

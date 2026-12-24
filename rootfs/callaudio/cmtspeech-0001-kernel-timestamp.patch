@@ -1,0 +1,20 @@
+The kernel writes the time of a control message as struct cs_timestamp, two
+__u32. The library copies a struct timespec from there, which is 16 bytes with
+64-bit time (Debian's armhf), so both fields come out wrong.
+
+diff --git a/cmtspeech_nokiamodem.c b/cmtspeech_nokiamodem.c
+index 86d6888..698572a 100644
+--- a/cmtspeech_nokiamodem.c
++++ b/cmtspeech_nokiamodem.c
+@@ -1224,8 +1224,9 @@ static int handle_inbound_control_message(cmtspeech_nokiamodem_t *priv, const cm
+ 	case CMTSPEECH_TIMING_CONFIG_NTF:
+ 	  {
+ 	    /* note: copy the kernel timestamp for the message */
+-	    struct timespec *s = (struct timespec *)(priv->d.buf + priv->d.tstamp_rx_ctrl_offset); 
+-	    memcpy(&cmtevent.msg.timing_config_ntf.tstamp, s, sizeof(*s));
++	    struct cs_timestamp *s = (struct cs_timestamp *)(priv->d.buf + priv->d.tstamp_rx_ctrl_offset);
++	    cmtevent.msg.timing_config_ntf.tstamp.tv_sec = s->tv_sec;
++	    cmtevent.msg.timing_config_ntf.tstamp.tv_nsec = s->tv_nsec;
+ 	  }
+ 	  break;
+ 
