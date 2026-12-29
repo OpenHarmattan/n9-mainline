@@ -1,0 +1,16 @@
+[org.onboard]
+use-system-defaults=false
+layout='/usr/share/onboard/layouts/Small.onboard'
+theme='/usr/share/onboard/themes/DarkRoom.theme'
+show-status-icon=false
+start-minimized=true
+show-tooltips=false
+
+[org.onboard.window]
+docking-enabled=true
+docking-shrink-workarea=true
+docking-edge='bottom'
+
+[org.onboard.window.portrait]
+dock-height=270
+dock-expand=true

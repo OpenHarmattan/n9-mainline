@@ -1,0 +1,13 @@
+#!/bin/sh
+# X client of n9-desktop.service. Its own D-Bus session bus, so that everything ends with it.
+if [ "${1:-}" != inner ]; then
+    exec dbus-run-session -- "$0" inner
+fi
+export XDG_CONFIG_DIRS=/usr/local/share/n9-desktop:/etc:/etc/xdg:/usr/share
+export NO_AT_BRIDGE=1
+# OLED: dark after 60 s without touch.
+xset s off
+xset dpms 60 60 60
+xsetroot -solid black
+onboard &
+exec startlxqt

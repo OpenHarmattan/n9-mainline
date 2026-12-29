@@ -1,6 +1,6 @@
 #!/bin/sh
 # Phase 1b: build the Debian 13 (trixie) armhf rootfs and install it as the N9's NFS root.
-# Run on the host as the normal user: scripts/build-rootfs.sh [build|install|modules|firmware|packages|ofono|callaudio|all]
+# Run on the host as the normal user: scripts/build-rootfs.sh [build|install|modules|firmware|packages|ofono|callaudio|desktop|all]
 # (default all)
 #   build    mmdebstrap -> build/rootfs/trixie-armhf.tar (root-owned files, so this runs in a
 #            privileged root container; the host's qemu binfmt (flag F) runs the armhf hooks)
@@ -24,6 +24,9 @@
 #            /usr/local/libexec/n9-callpipe, the service n9-callaudio (it starts with oFono), the
 #            udev rule for /dev/cmt_speech, the UCM file with the earpiece and WirePlumber's rules.
 #            install runs it too (a missing build is only a warning there).
+#   desktop  temporary LXQt test desktop: archive $NFSROOT once to build/rootfs/nfsroot-before-desktop.tar.zst,
+#            then add $DESKTOP_PACKAGES and rootfs/desktop/. Not part of all. Not while the phone runs from
+#            $NFSROOT. Undo: empty $NFSROOT and unpack the archive (as root, tar --numeric-owner -xp).
 # The host side of NFS (directory, export, nfs-server) is host/n9-nfs-setup.sh, run with sudo.
 set -eu
 cd "$(dirname "$0")/.."
@@ -34,6 +37,9 @@ FWTAR=${FWTAR:-firmware/n9-20261216-200141/firmware-stock.tar.gz}
 NVS=build/wifi/wl127x-nvs.bin
 # Wi-Fi: firmware (wl127x-fw-5-sr.bin, non-free-firmware) and tools; also in the build's --include.
 PACKAGES="firmware-ti-connectivity iw wpasupplicant iperf3 alsa-utils alsa-ucm-conf python3-evdev ofono python3-dbus python3-gi"
+DESKTOP_PACKAGES="lxqt-core openbox qterminal pcmanfm-qt onboard xserver-xorg-core xserver-xorg-input-libinput
+xserver-xorg-legacy xinit x11-xserver-utils xinput x11-utils kbd breeze-icon-theme fonts-dejavu-core lxqt-themes"
+BEFORE=build/rootfs/nfsroot-before-desktop.tar.zst
 PACKAGES_CSV=$(echo "$PACKAGES" | tr ' ' ,)
 
 # Extra docker args first (the install step mounts $NFSROOT; build must not, or docker would
@@ -141,6 +147,29 @@ if [ "$STEP" = inner-packages ]; then
     exit $rc
 fi
 
+if [ "$STEP" = inner-desktop ]; then
+    [ -x /target/sbin/init ] || { echo "$NFSROOT holds no rootfs (run install first)" >&2; exit 1; }
+    cp -p /target/etc/resolv.conf /tmp/resolv.conf.n9
+    # Put the root back in order however this ends.
+    trap 'rm -f /target/usr/sbin/policy-rc.d; umount /target/dev /target/proc; cp -p /tmp/resolv.conf.n9 /target/etc/resolv.conf' EXIT
+    cp /etc/resolv.conf /target/etc/resolv.conf
+    mount -t proc proc /target/proc
+    mount --bind /dev /target/dev
+    printf '#!/bin/sh\nexit 101\n' >/target/usr/sbin/policy-rc.d
+    chmod 755 /target/usr/sbin/policy-rc.d
+    chroot /target apt-get update
+    # shellcheck disable=SC2086  # a word list
+    DEBIAN_FRONTEND=noninteractive chroot /target apt-get install -y --no-install-recommends $DESKTOP_PACKAGES
+    (cd rootfs/desktop && find . -type f) | while read -r f; do
+        mode=644; [ -x "rootfs/desktop/$f" ] && mode=755
+        install -D -m "$mode" -o root -g root "rootfs/desktop/$f" "/target/$f"
+    done
+    chroot /target glib-compile-schemas /usr/share/glib-2.0/schemas
+    chroot /target usermod -aG video,input n9
+    chroot /target systemctl disable ofono.service dundee.service ofono-fcc-unlock.service
+    exit 0
+fi
+
 if [ "$STEP" = inner-ofono ]; then
     [ -x /target/sbin/init ] || { echo "$NFSROOT holds no rootfs (run install first)" >&2; exit 1; }
     install -m 755 -o root -g root build/ofono/ofonod /target/usr/local/sbin/ofonod
@@ -210,8 +239,18 @@ ofono)   [ -s build/ofono/ofonod ] || { echo "no build/ofono/ofonod (run scripts
          in_root_container -v "$NFSROOT:/target" n9-build env NFSROOT="$NFSROOT" scripts/build-rootfs.sh inner-ofono ;;
 callaudio) [ -s build/callaudio/n9-callpipe ] || { echo "no build/callaudio/n9-callpipe (run scripts/build-callaudio.sh)" >&2; exit 1; }
          in_root_container -v "$NFSROOT:/target" n9-build env NFSROOT="$NFSROOT" scripts/build-rootfs.sh inner-callaudio ;;
+desktop) [ -d "$NFSROOT" ] || { echo "$NFSROOT missing: run sudo host/n9-nfs-setup.sh" >&2; exit 1; }
+         if [ ! -e "$BEFORE" ]; then
+             # tar's exit status is lost in the pipe, so it reports success through a file.
+             rm -f "$BEFORE.ok"
+             { in_root_container -v "$NFSROOT:/target:ro" n9-build tar -C /target --numeric-owner -cpf - . && : >"$BEFORE.ok"; } |
+                 zstd -q -T0 -f -o "$BEFORE.tmp"
+             [ -e "$BEFORE.ok" ] || { echo "archiving $NFSROOT failed" >&2; exit 1; }
+             rm -f "$BEFORE.ok"; mv "$BEFORE.tmp" "$BEFORE"
+         fi
+         in_root_container -v "$NFSROOT:/target" n9-build env NFSROOT="$NFSROOT" scripts/build-rootfs.sh inner-desktop ;;
 all)     "$0" build && "$0" install ;;
 modules) [ -d build/modules/lib/modules ] || { echo "no build/modules (run scripts/dev.sh scripts/build-kernel.sh)" >&2; exit 1; }
          in_root_container -v "$NFSROOT:/target" n9-build env NFSROOT="$NFSROOT" scripts/build-rootfs.sh inner-modules ;;
-*)       echo "usage: $0 [build|install|modules|firmware|packages|ofono|callaudio|all]" >&2; exit 1 ;;
+*)       echo "usage: $0 [build|install|modules|firmware|packages|ofono|callaudio|desktop|all]" >&2; exit 1 ;;
 esac

@@ -1,0 +1,4 @@
+#!/bin/sh
+# Show or hide the on-screen keyboard (panel button).
+exec dbus-send --session --type=method_call --dest=org.onboard.Onboard \
+    /org/onboard/Onboard/Keyboard org.onboard.Onboard.Keyboard.ToggleVisible

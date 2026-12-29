@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=lxqt-xscreensaver-autostart (off on the N9)
+Exec=true
+Hidden=true

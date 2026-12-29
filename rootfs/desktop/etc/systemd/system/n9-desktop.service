@@ -1,0 +1,24 @@
+# Temporary LXQt desktop on the built-in screen. Started by hand, never at boot (no [Install]):
+#   systemctl start n9-desktop ; systemctl stop n9-desktop
+[Unit]
+Description=LXQt test desktop
+After=systemd-user-sessions.service systemd-logind.service
+Conflicts=getty@tty7.service
+
+[Service]
+User=n9
+WorkingDirectory=~
+PAMName=login
+Environment=XDG_SESSION_TYPE=x11 XDG_SESSION_CLASS=user
+TTYPath=/dev/tty7
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal
+TTYReset=yes
+TTYVHangup=yes
+UtmpIdentifier=tty7
+UtmpMode=user
+ExecStart=/usr/bin/xinit /usr/local/libexec/n9-desktop-session -- /usr/bin/Xorg :0 vt7 -keeptty -nolisten tcp
+ExecStopPost=+/usr/bin/chvt 1
+Restart=no
+TimeoutStopSec=10

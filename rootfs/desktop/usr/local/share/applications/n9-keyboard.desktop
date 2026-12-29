@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Keyboard
+Exec=/usr/local/bin/n9-keyboard
+Icon=input-keyboard
+Categories=Utility;
