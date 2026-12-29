@@ -124,7 +124,9 @@ the Harmattan interface back on Qt 6.
 
 ## Thanks
 
-- [zsavajji](https://github.com/zsavajji/rm696_mainline_port), whose N9 port was the main reference
+- [zsavajji](https://github.com/zsavajji/rm696_mainline_port), whose N9 port was the main reference. Several
+  patches here build on its findings, and some on commits from its
+  [kernel tree](https://github.com/zsavajji/linux_mainline_rm696); each patch says so in its description
 - Sebastian Matkovich, for the N950 charging work in Maemo Leste
 - [Pali Rohár and contributors](https://github.com/pali/0xFFFF), for the 0xFFFF flasher
 - Everyone who brought the N900, N950 and N9 to mainline Linux
