@@ -4,7 +4,45 @@ Moved from `docs/HANDOFF.md` on 2026-12-29, wording unchanged.
 
 ## v55, DPLL3 stop with the MPU OFF, drivers after OFF (2026-12-29)
 
-**Built and tested on the PC only, not booted yet.** v54 + 4 patches, for the likely causes of the extra current of v54:
+v54 + 4 patches, for the likely causes of the extra current of v54. Rescue image (build `ffa4aff7cb03ae3f`), eMMC
+unbound, modem off. Debian has not run v55.
+
+### On the phone: CORE OFF ends at once, because of the OFF signal to the TWL
+
+- **Something wakes the phone right after nearly every CORE OFF.** Of 231 entries, 220 ended with the timer not due yet (often
+  50-200 ms left), no pending interrupt and no wake-up status, always after 9.6 ms. That is about `PRM_VOLTSETUP2` (312 cycles
+  of 32 kHz, 9.5 ms). The governor then usually picks CORE OFF again. Idles with CORE in retention last until the timer, up to
+  220 ms (`build/hw/power-20261229-193645/`, also `-193027/`; both with the `trace` option of `power-log.sh off`).
+- **The cause is `AUTO_OFF` in `PRM_VOLTCTRL`,** which with `SEL_OFF` asserts `sys_off_mode`, the TWL's sleep input. A
+  diagnostic kernel (v55d: v55 + switches, branch `n9-v55d`, not for main) left out one part of the OFF setup at a time, 6 s
+  each (`offwake-20261229-194315/`):
+
+  | Left out for CORE OFF | Entries | Median asleep | Woke before the timer |
+  |---|---|---|---|
+  | nothing (two phases) | 75, 66 | 9.6 ms | 72, 64 |
+  | PER waking up with WKUP (advisory 1.45) | 47 | 9.6 ms | 46 |
+  | pad wake-ups | 88 | 9.6 ms | 84 |
+  | USBHOST and DSS wake-ups | 92 | 9.6 ms | 88 |
+  | **`AUTO_OFF` (retention's setting instead)** | 24 | **198 ms** | **0** |
+  | all four | 24 | 178 ms | 0 |
+
+  Why the signal wakes the SoC is not known. Likely: we load no sleep and wake-up scripts into the TWL, and the reference port
+  and stock do.
+- **So no current measured with OFF so far, v54's included, is that of a phone resting in OFF.** v55d took only 3 samples per
+  phase and had no phase without OFF, so it says nothing about a saving either.
+- **Current, v55, cable out, same boot, two phases each:** one CORE OFF per phase: 12.3 / 13.7 mA against 14.5 / 14.5 with only
+  the DPLL3 stop, so the MPU OFF part no longer costs power (v54: 3 mA more) (`power-20261229-191158/`). No limit: 23.2 / 17.5
+  against 14.8 / 14.6 (`-191603/`), with samples from 12 to 77 mA.
+- **DPLL3 now stops with the MPU OFF:** 139 and 144 times in the phases with one CORE OFF, v54 3 and 6.
+- **Not the cause of the extra current:** the I2C resume takes 0.03 ms at most after OFF (the wait is gone), the secure RAM save
+  0.03 ms, sometimes about 7 ms.
+- **No errors:** 1,721 CORE OFF entries on v55 and 415 on v55d, no wrong checksum, no failed secure RAM save, no reset.
+- **The CPU keeps its rate over MPU OFF:** `CM_CLKSEL1_PLL_MPU`, `CM_CLKSEL2_PLL_MPU` and `CM_CLKEN_PLL_MPU` are the same before
+  and after 17-21 entries at 300, 600 and 800 MHz (v55d, cable in, `offwake-20261229-194315/rate-off.txt`).
+- Not tested on v55: wake-up by keys, RTC and USB from OFF, the modem link after OFF, 1 GHz.
+
+### The patches
+
 
 - **DPLL3 may stop in C6 too** (MPU OFF, CORE in retention). The TRM (SPRUGN4, 26.5) says that the ROM programs DPLL3 and
   the SDRC from the scratchpad after an MPU **and CORE** wake-up. It does not say what happens after MPU OFF alone, so
@@ -17,8 +55,8 @@ Moved from `docs/HANDOFF.md` on 2026-12-29, wording unchanged.
 - **SSI:** the stale status after a context loss is cleared before the interrupts are enabled. The reference port got one
   word from the modem that was never sent after each OFF. Not covered: a loss while no interrupt was enabled.
 
-To watch on the phone: after C6 the SRAM routine waits for the SDRC's DLL without a limit, and without the restart that
-the wake-up from retention does first. After CORE OFF the same path worked 2,919 times.
+After C6 the SRAM routine waits for the SDRC's DLL without a limit, and without the restart that the wake-up from retention
+does first. It never hung in the runs above.
 
 ### How the drivers in CORE and PER come back after OFF
 

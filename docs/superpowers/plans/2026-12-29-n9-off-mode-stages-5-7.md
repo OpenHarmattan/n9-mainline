@@ -46,10 +46,10 @@
 
 ### Task 2: v55 on the phone (owner present)
 
-- [ ] **Step 1:** Boot check as for v54: no new warnings, I2C chips all probe, switches at 0.
-- [ ] **Step 2:** `power-log.sh off 20 1`, then `off 30 4000000000`. Pass: as v54, and the idle entries per phase are written down. Compare "OFF minus DPLL3 stop" with v54: about +3 mA with one entry per phase (C6), +7.0 and +21.4 mA without a limit. After a change of the CPU rate, read `CM_CLKSEL1_PLL_MPU` before and after an OFF entry.
-- [ ] **Step 3:** If OFF still draws more, find out what runs in those phases before Task 3: count interrupts and idle entries per state for each phase, and time the first I2C transfer after an OFF entry.
-- [ ] **Step 4:** Docs, commit.
+- [x] **Step 1:** Boot check as for v54: no new warnings, I2C chips all probe, switches at 0.
+- [x] **Step 2:** `power-log.sh off 20 1`, then `off 30 4000000000`. Pass: as v54, and the idle entries per phase are written down. Compare "OFF minus DPLL3 stop" with v54: about +3 mA with one entry per phase (C6), +7.0 and +21.4 mA without a limit. After a change of the CPU rate, read `CM_CLKSEL1_PLL_MPU` before and after an OFF entry.
+- [x] **Step 3:** If OFF still draws more, find out what runs in those phases before Task 3: count interrupts and idle entries per state for each phase, and time the first I2C transfer after an OFF entry.
+- [x] **Step 4:** Docs, commit.
 
 ### Task 3: v56, wake-up time and idle states (PC)
 

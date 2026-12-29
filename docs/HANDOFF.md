@@ -6,7 +6,7 @@ decisions in [decisions.md](decisions.md). Everything older is in [history.md](h
 **Last updated: 2026-12-29.** Baseline: Linux v7.4 + 97 patches, kernel version **v50** (branch `n9-v50` in
 `external/linux`, image `build/zImage-n9-v50`, rescue image `build/zImage-n9-v50-rescue`). `main` has **v54**, 110
 patches, merged on 2026-12-29 (OFF is off by default); it has not run Debian yet. Work in progress: **v55**, 114 patches, on
-branch `n9-off-mode-2`, built but not booted.
+branch `n9-off-mode-2`, run in rescue only.
 
 ## Start here: OFF mode
 
@@ -20,9 +20,11 @@ branch `n9-off-mode-2`, built but not booted.
   stop. OFF needs both `pm_debug/enable_off_mode` and a number in `pm_debug/core_off_budget`, which are 0 at boot. Debian has
   run neither v53 nor v54.
 - **In progress:** [the plan for stages 5 to 7](superpowers/plans/2026-12-29-n9-off-mode-stages-5-7.md), approved by the
-  owner on 2026-12-29. Task 1 is done: v55 lets DPLL3 stop in C6, removes the I2C wait after each CORE OFF and fixes the SSI
-  after OFF ([power.md](hardware/power.md)). **Next: Task 2, v55 on the phone, with the owner present.** Compare with v54
-  only within one boot. **Task 5, Nokia's TWL scripts, needs the owner's explicit OK.**
+  owner on 2026-12-29. Tasks 1 and 2 are done: v55 ran in rescue without an error, and its MPU OFF no longer costs power.
+  **CORE OFF still does, and the reason is found: the OFF signal to the TWL (`AUTO_OFF`) wakes the phone after 9.6 ms, nearly
+  every time.** Without that signal CORE OFF lasts until the timer ([power.md](hardware/power.md)). Task 3 (v56: shorter
+  wake-up, Nokia's idle latencies) does not fix that. Task 5, Nokia's TWL scripts, may, and **needs the owner's explicit
+  OK.** Without it: measure CORE OFF without the signal, or with the OFF voltage sent over I2C4 (`SEL_OFF` 0).
 - **Test on the side:** boot Debian once with v54 and OFF disabled. Its modules are not installed there yet.
 - **Kernel branches** in `external/linux`: `n9-off` is the working branch, equal to `n9-v55`. Images
   `build/zImage-n9-v55[-rescue]`, modules `build/modules-v55`; the same for v52 to v54.

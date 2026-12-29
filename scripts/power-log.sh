@@ -14,7 +14,7 @@
 #        scripts/power-log.sh dpll3 [SECONDS]   (default 20, v47+: DPLL3 locked, stopping, locked, stopping by dpll3-idle.c)
 #        scripts/power-log.sh soak [SECONDS]    (default 300, v47+: DPLL3 stopping, a checksum every 2 s)
 #        scripts/power-log.sh mpuoff [SECONDS]  (default 20, v53+: MPU held at retention, OFF, retention, OFF, OFF with checksums)
-#        scripts/power-log.sh off [SECONDS] [BUDGET]  (default 20 1, v54+: DPLL3 stop, CORE and PER OFF, twice each)
+#        scripts/power-log.sh off [SECONDS] [BUDGET] [trace]  (default 20 1, v54+: DPLL3 stop, CORE and PER OFF, twice each)
 #        scripts/power-log.sh fetch             (after the last phase and a replug)
 #        scripts/power-log.sh summary DIR
 # One boot, alternating phases, so battery and temperature are the same for both sides:
@@ -41,6 +41,8 @@
 # The OFF lines count the OFF entries since boot. The switch goes back to 0 at the end; the eMMC is unbound here too.
 # off: BUDGET is how many CORE OFF entries the kernel may make in each off phase (4000000000 for no limit). DPLL3 may
 # stop in all phases, so only OFF differs. A checksum after every phase; new kernel messages are marked KMSG.
+# With "trace", each phase also records how long the parts of an idle take (kprobes) and which interrupts came; fetch
+# saves that as trace-*.txt. The probes cost some time themselves, so do not compare the currents with a run without.
 # The gauge is read every 2 s into RAM. The summary drops the first 10 s of each phase.
 # Stops if the panel's supply (vmmc2) is still on after the blank, and notes it again after each
 # phase: fb0/blank reads 1 even when the panel is lit (see scripts/panel-check.sh).
@@ -81,10 +83,11 @@ dpll) M=dpll; S=${2:-20}; T=$((S * 4 + 25)) ;;
 dpll3) M=dpll3; S=${2:-20}; T=$((S * 4 + 25)) ;;
 soak) M=soak; S=${2:-300}; T=$((S + 25)) ;;
 mpuoff) M=mpuoff; S=${2:-20}; T=$((S * 5 + 25)) ;;
-off) M=off; S=${2:-20}; T=$((S * 4 + 30)); BUDGET=${3:-1} ;;
+off) M=off; S=${2:-20}; T=$((S * 4 + 30)); BUDGET=${3:-1}; TRACE=${4:-} ;;
 fetch)
     OUT=build/hw/power-$(date +%Y%m%d-%H%M%S); mkdir -p "$OUT"
     on_phone 'cat /tmp/power.log; echo "== dmesg"; dmesg' >"$OUT/log.txt"
+    for f in $(on_phone 'cd /tmp; ls trace-*.txt 2>/dev/null'); do on_phone "cat /tmp/$f" >"$OUT/$f"; done
     summary "$OUT" | tee "$OUT/summary.txt"
     grep -i -e 'Oops' -e 'eocz' -e 'mismatch' -e 'WARNING' -e 'omap_wdt' "$OUT/log.txt" || true
     echo "in $OUT"; exit ;;
@@ -93,9 +96,10 @@ summary) summary "$2"; exit ;;
 esac
 case $S in ''|*[!0-9]*) echo "SECONDS must be a number" >&2; exit 2 ;; esac
 case ${BUDGET:=0} in *[!0-9]*) echo "BUDGET must be a number" >&2; exit 2 ;; esac
-{ echo "SECS=$S MODE=$M BUDGET=$BUDGET"; cat <<'PHONE'; } | on_phone 'for c in /proc/[0-9]*/cmdline; do [ "$(tr "\0" " " <$c)" = "sh /tmp/power.sh " ] && r=1; done 2>/dev/null    # no pgrep there
+case ${TRACE:=} in ''|trace) ;; *) echo "only \"trace\" may follow BUDGET" >&2; exit 2 ;; esac
+{ echo "SECS=$S MODE=$M BUDGET=$BUDGET TRACE=$TRACE"; cat <<'PHONE'; } | on_phone 'for c in /proc/[0-9]*/cmdline; do [ "$(tr "\0" " " <$c)" = "sh /tmp/power.sh " ] && r=1; done 2>/dev/null    # no pgrep there
     [ -n "${r:-}" ] && { echo "ERR an earlier run is still waiting or measuring: reboot, or kill it on the phone" >&2; exit 1; }
-    cat >/tmp/power.sh; rm -f /tmp/power.log; setsid sh /tmp/power.sh </dev/null >/tmp/power.log 2>&1 &'
+    cat >/tmp/power.sh; rm -f /tmp/power.log /tmp/trace-*.txt; setsid sh /tmp/power.sh </dev/null >/tmp/power.log 2>&1 &'
 C=/sys/devices/system/cpu/cpu0/cpuidle; D=/sys/kernel/debug/pm_debug
 B=$(echo /sys/class/power_supply/bq27*)
 now() { cut -d' ' -f1 /proc/uptime; }
@@ -356,6 +360,29 @@ fi
 if [ $MODE = off ]; then
     [ -e /sys/bus/platform/drivers/omap_hsmmc/480b4000.mmc ] && echo 480b4000.mmc >/sys/bus/platform/drivers/omap_hsmmc/unbind
     count() { sed -n "s/^$1_pwrdm.*,OFF:\([0-9]*\),RET:\([0-9]*\),.*/\1 ret \2/p" $D/count; }
+    TR=/sys/kernel/tracing
+    if [ -n "$TRACE" ]; then
+        [ -e $TR/kprobe_events ] || mount -t tracefs tracefs $TR
+        echo 0 >$TR/tracing_on; echo 0 >$TR/events/enable; echo >$TR/kprobe_events
+        for f in omap3_enter_idle_bm omap3_save_secure_ram _enable_sysc omap_i2c_runtime_resume; do
+            echo "p:$f $f" >>$TR/kprobe_events; echo "r:${f}_ret $f" >>$TR/kprobe_events; done
+        # Wake-up status (WKUP, CORE 1 and 3, PER, PRCM interrupt), pending interrupts, and the clockevent timer (GPT1:
+        # it interrupts when the counter passes ffffffff, 32768 steps a second). Virtual addresses: physical + b2000000.
+        W=
+        for a in wkup=306cb0 core1=306ab0 core3=306ab8 per=3070b0 prcm=306818 irq0=200098 irq1=2000b8 irq2=2000d8 gpt=318028 gptst=318018; do
+            W="$W ${a%=*}=@0xfa${a#*=}:x32"; done
+        for f in omap3_dpll3_idle_enter omap3_dpll3_idle_exit; do echo "p:$f $f$W" >>$TR/kprobe_events; done
+        echo 4096 >$TR/buffer_size_kb; echo 1 >$TR/events/kprobes/enable
+        echo 1 >$TR/events/irq/irq_handler_entry/enable
+        [ "$(grep -c . $TR/kprobe_events)" = 10 ] || echo "ERR not all probes set"
+    fi
+    trace() {    # start or stop, phase
+        [ -n "$TRACE" ] || return 0
+        case $1 in
+        start) echo >$TR/trace; { echo "== interrupts before"; cat /proc/interrupts; grep . $C/state*/time; } >/tmp/trace-$2.txt; echo 1 >$TR/tracing_on ;;
+        stop) echo 0 >$TR/tracing_on; { echo "== interrupts after"; cat /proc/interrupts; grep . $C/state*/time; echo "== trace"; cat $TR/trace; } >>/tmp/trace-$2.txt ;;
+        esac
+    }
     kmsg() { l=$(dmesg | wc -l); dmesg | tail -n $((l - KL)) | sed 's/^/KMSG /'; KL=$l; }
     offs() {
         echo "OFF $1: switch $(cat $D/enable_off_mode) budget left $(cat $D/core_off_budget) MPU $(count mpu) CORE $(count core) PER $(count per) secure RAM saves $(cat $D/secure_ram_saves) failed $(cat $D/secure_ram_save_fails) last $(cat $D/secure_ram_save_ret)"
@@ -366,8 +393,8 @@ if [ $MODE = off ]; then
     KL=$(dmesg | wc -l); hash; offs start; LEFT=1
     echo 1 >$K/enable
     for k in 1 2; do
-        echo 0 >$D/enable_off_mode; phase stop$k 7 $SECS :; hash; offs stop$k
-        echo $BUDGET >$D/core_off_budget; echo 1 >$D/enable_off_mode; phase off$k 7 $SECS :
+        echo 0 >$D/enable_off_mode; trace start stop$k; phase stop$k 7 $SECS :; trace stop stop$k; hash; offs stop$k
+        echo $BUDGET >$D/core_off_budget; echo 1 >$D/enable_off_mode; trace start off$k; phase off$k 7 $SECS :; trace stop off$k
         n=$(cat $D/core_off_budget); echo 0 >$D/core_off_budget; hash; echo "OFF off$k used $((BUDGET - n)) of $BUDGET"; offs off$k
     done
     echo 0 >$D/enable_off_mode; echo 0 >$K/enable; LEFT=; hash; offs end
