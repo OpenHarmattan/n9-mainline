@@ -37,6 +37,7 @@ RAMP = 100          # link: test frames
 TALK = 60           # call-sound: seconds, or until the other side hangs up
 TALK_MIN = 15
 FRAMES = (45, 55)   # call-sound: speech frames a second, each way. 50 is right
+LOST = 10           # call-sound: percent of the sound that may be dropped or replaced by silence, each way
 FILL_MS = 100       # call-sound: sound waiting for the earpiece, at most
 
 
@@ -444,6 +445,11 @@ class Tool:
             self.log(f"{way}: {rate:.1f} frames a second")
             if not FRAMES[0] <= rate <= FRAMES[1]:
                 wrong.append(f"{way} rate")
+            lost = sum(b[f"{way}_{kind}"] - a[f"{way}_{kind}"] for kind in ("dropped", "silent"))
+            lost = 100 * lost / max(b[way] - a[way], 1)
+            self.log(f"{way}: {lost:.0f} % lost")
+            if lost > LOST:
+                wrong.append(f"{way} sound lost")
         fill = max(row["fill_ms"] for _t, row in sound)
         self.log(f"waiting sound: at most {fill} ms")
         if fill > FILL_MS:

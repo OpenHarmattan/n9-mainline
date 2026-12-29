@@ -491,6 +491,22 @@ class CallSound(Base):
             with self.subTest(why):
                 self.assertFalse(self.call(rows(**args)))
 
+    def test_lost_sound(self):
+        """Headphones, 2026-12-29: 50 frames a second at the modem, nearly all dropped before the output."""
+        def losing(key, share):
+            out = []
+            for t, text in rows():
+                if text.startswith("{"):
+                    row = json.loads(text)
+                    row[key] = int(row["dl"] * share)
+                    text = json.dumps(row)
+                out.append((t, text))
+            return out
+        for key in ("dl_dropped", "dl_silent", "ul_dropped", "ul_silent"):
+            with self.subTest(key):
+                self.assertFalse(self.call(losing(key, 0.8)))
+                self.assertTrue(self.call(losing(key, 0.05)))
+
     def test_uplink_alone_can_fail(self):
         journal = [(t, text.replace('"ul": ', '"ul": 0, "x": ')) for t, text in rows()]
         self.assertFalse(self.call(journal))
