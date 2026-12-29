@@ -17,8 +17,9 @@ decisions in [decisions.md](decisions.md). Everything older is in [history.md](h
   v54 with CORE and PER OFF. Approved by the owner. Tasks 1 to 3 are done: v53 lets MPU and NEON go OFF in idle while
   `pm_debug/enable_off_mode` is 1. **It passes on the phone in rescue** (1607 entries, [power.md](hardware/power.md)); Debian
   has not run v53. Tasks 4 and 5 are done on the PC: v54 has CORE and PER OFF, and
-  `scripts/power-log.sh off` tests it. **v54 has not run on the phone.** CORE OFF needs both `enable_off_mode` and a number
-  in `pm_debug/core_off_budget`, which are 0 at boot. Next is Task 6, with the owner present. One fresh reviewer at the end.
+  `scripts/power-log.sh off` tests it. **CORE OFF works in rescue** (221 entries, no error), but it has
+  not shown a saving yet. It needs both `enable_off_mode` and a number in `pm_debug/core_off_budget`, which are 0 at boot.
+  Next is Task 6 from step 5 on, with the owner present. One fresh reviewer at the end.
 - **Kernel branches** in `external/linux`: `n9-off` is the working branch, equal to `n9-v54`. Images
   `build/zImage-n9-v54[-rescue]`, modules `build/modules-v54`; the same for v52 and v53.
   `zImage-n9-v52-storm-rescue` is v52 before its interrupt fix: do not use it. Debian runs v52 with the modules already installed.

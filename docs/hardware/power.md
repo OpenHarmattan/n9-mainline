@@ -2,6 +2,28 @@
 
 Moved from `docs/HANDOFF.md` on 2026-12-29, wording unchanged.
 
+## v54, CORE and PER OFF in idle (2026-12-29, tests not finished)
+
+Off by default. It needs `pm_debug/enable_off_mode` at 1 and a number of entries in `pm_debug/core_off_budget`; both are 0
+at boot. Rescue image (build `d420ac8fe9aadd82`), eMMC unbound, SIM in, modem off.
+
+- **221 CORE and PER OFF entries, all woke up, no wrong checksum, no failed secure RAM save, no reset, no new kernel
+  message.** `power-log.sh off 20` with a budget of 1, 10 and 100 per phase: `build/hw/power-20261229-174917/`,
+  `power-20261229-175346/`, `power-20261229-175611/`. M2, both refresh registers, `SDRC_POWER` and the CKE pads are the
+  same before and after. One more entry woke up before CORE reached OFF, which went well too.
+- **No saving shown yet.** The budget runs out early in each phase and the summary drops the first 10 s, so the averages
+  are those of MPU OFF with DPLL3 locked (16-17 mA). The few samples while CORE did go OFF read 12-53 mA, against 13-14 mA
+  in the phases with only the DPLL3 stop. A run without a limit has to show if OFF costs more than it saves at this stage.
+- With OFF disabled, `power-log.sh dpll3`: locked 19.0 / 18.8, stopping 16.3 / 16.2 mA, on average 0.8 mA above v52
+  (`power-20261229-174527/`). **On the boot before, the same image drew 22.5 / 22.2 and 19.7 / 20.2 mA**
+  (`power-20261229-174153/`). That one followed a power-off, the other a reboot; the cause is not known. Compare currents
+  only within one boot.
+- With the cable in CORE does not sleep, also with the gadget unbound: the interface clock of the USB controller stays on
+  (`build/hw/v54-cable-20261229-174550/`). SGX, CAM and IVA2 go OFF at once; DSS and USBHOST go OFF with the MPU and read
+  ON while it runs.
+- `SDRC_POWER` can read 0x49 instead of 0x09 after MPU OFF: the self-refresh bit that is set before each WFI is cleared
+  only by the wake-up from retention.
+
 ## v53, MPU OFF in idle (2026-12-29)
 
 Off by default: `echo 1 >/sys/kernel/debug/pm_debug/enable_off_mode` turns it on. Only MPU and NEON go OFF; CORE and PER
