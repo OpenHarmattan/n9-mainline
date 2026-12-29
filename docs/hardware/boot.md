@@ -15,6 +15,11 @@ Log `build/hw/reboot-20261229-160554/`.
   that is never rescued. It is not known whether v50 and older hang like this too: they never had so many boots in a row.
 - **Forced panic passes:** sysrq-c, NOLO again and the image loaded 13 s after the command, console log kept in
   pstore. Log `build/hw/panic-20261229-162828/`.
+- **The hang did not come back in 22 more boots.** Diagnostic image `build/zImage-n9-v51d-rescue`
+  (`cdb126b5a22e12d2`): v51 with `omap_wdt.early_enable=1 watchdog.handle_boot_enabled=0 consoleblank=600`, so the
+  OMAP watchdog runs from 1.3 s until rcS feeds it. sysrq-b and 20 of 20 orderly reboots back in NOLO after 3-6 s,
+  log `build/hw/hang-20261229-162959/`. In all, 1 hang in 34 boots of v51 and v51d. The cause is still unknown, and
+  the changed command line may hide it. `build/hang-hunt.sh` (not in git) repeats the test and saves a hung boot's log.
 - Not tested: `systemctl reboot` from Debian.
 
 ## Summary
