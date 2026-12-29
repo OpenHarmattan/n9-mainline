@@ -1,0 +1,118 @@
+From 2be07dfdadd6eab35f3c17c2b4ce7f94c71dd32d Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Tue, 29 Dec 2026 18:49:31 +0100
+Subject: [PATCH 111/114] ARM: OMAP3: PM: Let DPLL3 stop with the MPU OFF as
+ well
+
+With OFF mode on, cpuidle picks C6, MPU OFF with CORE in retention, where
+it picked C5 before. DPLL3 was allowed to stop in C5, but stayed locked in
+C6. So OFF mode kept the oscillator running for a large part of the idle
+time.
+
+Let DPLL3 stop in both. After MPU OFF the CPU wakes up through the ROM
+code. TI documents that it programs DPLL3 and the SDRC from the scratchpad
+after an MPU and CORE wake-up (AM/DM37x TRM, SPRUGN4, 26.5), but not what
+it does if only the MPU was OFF. Be prepared for both: save the scratchpad
+at the lower rate and with DPLL3 locked, as for CORE OFF, and save it again
+after the wake-up.
+
+The rm696 port of Linux 6.18 also lets DPLL3 stop in every CORE state below
+ON.
+
+Link: https://github.com/zsavajji/linux_mainline_rm696
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ arch/arm/mach-omap2/dpll3-idle.c | 15 +++++++++------
+ arch/arm/mach-omap2/pm.h         |  2 +-
+ arch/arm/mach-omap2/pm34xx.c     | 11 ++++++-----
+ 3 files changed, 16 insertions(+), 12 deletions(-)
+
+diff --git a/arch/arm/mach-omap2/dpll3-idle.c b/arch/arm/mach-omap2/dpll3-idle.c
+index 795c8d1395f..df382d580d2 100644
+--- a/arch/arm/mach-omap2/dpll3-idle.c
++++ b/arch/arm/mach-omap2/dpll3-idle.c
+@@ -14,7 +14,8 @@
+  *
+  * CORE OFF is allowed only this way, as DPLL3 may not stay locked over it
+  * (advisory 1.84). The ROM code sets up DPLL3 and the SDRC from the scratchpad
+- * after OFF, so save it at the lower rate, with DPLL3 still locked.
++ * after CORE OFF, so save it at the lower rate, with DPLL3 still locked. TI does
++ * not say what it does with them after an MPU OFF alone, so do the same there.
+  */
+ 
+ #include <linux/clk.h>
+@@ -97,15 +98,17 @@ bool omap3_dpll3_idle_possible(void)
+ 
+ /**
+  * omap3_dpll3_idle_enter - let DPLL3 stop in the CORE idle that follows
+- * @off: CORE goes OFF, not to retention. Ignores the "enable" parameter.
++ * @core_off: CORE goes OFF, not to retention. Ignores the "enable" parameter.
++ * @mpu_off: the MPU goes OFF, so it wakes up through the ROM code
+  *
+  * Call with interrupts off, right before the WFI. If this returns true,
+  * omap3_dpll3_idle_exit() must follow the WFI, also if CORE did not sleep.
+- * After CORE OFF, restore the SRAM before that.
++ * After CORE OFF, restore the SRAM before that. With @core_off or @mpu_off, save
++ * the scratchpad again afterwards: it describes the lower rate.
+  */
+-bool omap3_dpll3_idle_enter(bool off)
++bool omap3_dpll3_idle_enter(bool core_off, bool mpu_off)
+ {
+-	if (!usable || !(off || enable))
++	if (!usable || !(core_off || enable))
+ 		return false;
+ 
+ 	if (!omap3_dpll3_idle_possible()) {
+@@ -114,7 +117,7 @@ bool omap3_dpll3_idle_enter(bool off)
+ 	}
+ 
+ 	_omap3_sram_core_dpll_m2(2, rfr_half[0], CLK_STABLE_LOOPS, 0, rfr_half[1]);
+-	if (off)
++	if (core_off || mpu_off)
+ 		omap3_save_scratchpad_contents();
+ 	omap2_cm_rmw_mod_reg_bits(AUTO_CORE_DPLL_MASK, AUTO_CORE_DPLL_STOP,
+ 				  PLL_MOD, CM_AUTOIDLE);
+diff --git a/arch/arm/mach-omap2/pm.h b/arch/arm/mach-omap2/pm.h
+index 1a9c2aaee2b..ef633fab20d 100644
+--- a/arch/arm/mach-omap2/pm.h
++++ b/arch/arm/mach-omap2/pm.h
+@@ -67,7 +67,7 @@ extern void omap3_save_scratchpad_contents(void);
+ 
+ extern void omap3_dpll3_idle_init(void);
+ extern bool omap3_dpll3_idle_possible(void);
+-extern bool omap3_dpll3_idle_enter(bool off);
++extern bool omap3_dpll3_idle_enter(bool core_off, bool mpu_off);
+ extern void omap3_dpll3_idle_exit(void);
+ 
+ #define PM_RTA_ERRATUM_i608		(1 << 0)
+diff --git a/arch/arm/mach-omap2/pm34xx.c b/arch/arm/mach-omap2/pm34xx.c
+index e426931c308..b30da3458c7 100644
+--- a/arch/arm/mach-omap2/pm34xx.c
++++ b/arch/arm/mach-omap2/pm34xx.c
+@@ -503,11 +503,11 @@ __cpuidle void omap_sram_idle(bool rcuidle)
+ 		omap34xx_save_context(omap3_arm_context);
+ 
+ 	/* Last before and first after the WFI: the SDRAM is slower in between */
+-	if (core_next_state == PWRDM_POWER_RET && !save_state)
+-		dpll3_may_stop = omap3_dpll3_idle_enter(false);
++	if (core_next_state == PWRDM_POWER_RET)
++		dpll3_may_stop = omap3_dpll3_idle_enter(false, save_state);
+ 
+ 	if (core_next_state == PWRDM_POWER_OFF && cpu_is_omap3630()) {
+-		dpll3_may_stop = omap3_dpll3_idle_enter(true);
++		dpll3_may_stop = omap3_dpll3_idle_enter(true, save_state);
+ 		if (!dpll3_may_stop) {
+ 			core_next_state = PWRDM_POWER_RET;
+ 			omap3_core_off_to_ret(per_next_state);
+@@ -561,8 +561,9 @@ __cpuidle void omap_sram_idle(bool rcuidle)
+ 	if (dpll3_may_stop && core_was_off)
+ 		omap3_dpll3_idle_exit();
+ 
+-	/* The scratchpad has the lower rate now, and MPU OFF uses it as well */
+-	if (dpll3_may_stop && core_next_state == PWRDM_POWER_OFF)
++	/* The scratchpad has the lower rate now, wrong for an OFF without it */
++	if (dpll3_may_stop &&
++	    (save_state || core_next_state == PWRDM_POWER_OFF))
+ 		omap3_save_scratchpad_contents();
+ 
+ 	if (per_wkdep)

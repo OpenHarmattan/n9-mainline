@@ -1,0 +1,52 @@
+From 843b6f972824f464c4c8ddf2268b6f7b6ecd94cb Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Tue, 29 Dec 2026 18:48:50 +0100
+Subject: [PATCH 109/114] ARM: OMAP3: hwmod: Do not wait for RESETDONE of the
+ I2C
+
+After CORE OFF the I2C modules come back reset, and they set RESETDONE
+only after I2C_EN is set (AM/DM37x TRM, SPRUGN4). The driver does that
+after the hwmod code has enabled the module, so _enable_sysc() waits for
+its whole timeout of 10000 loops, with interrupts off, at the first access
+to each bus after each CORE OFF. The rm696 port of Linux 6.18 measured
+14 ms on a Nokia N9.
+
+Remove SYSS_HAS_RESET_STATUS. The reset at boot does not need it:
+omap_i2c_reset() sets I2C_EN and polls RESETDONE itself. Nothing else reads
+the flag for the I2C.
+
+Based on the rm696 port, which found the cause.
+
+Link: https://github.com/zsavajji/linux_mainline_rm696
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ arch/arm/mach-omap2/omap_hwmod_3xxx_data.c | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm/mach-omap2/omap_hwmod_3xxx_data.c b/arch/arm/mach-omap2/omap_hwmod_3xxx_data.c
+index d84c9407989..0e2e314bbfc 100644
+--- a/arch/arm/mach-omap2/omap_hwmod_3xxx_data.c
++++ b/arch/arm/mach-omap2/omap_hwmod_3xxx_data.c
+@@ -280,14 +280,20 @@ static struct omap_hwmod omap3xxx_timer11_hwmod = {
+ 	.flags		= HWMOD_SET_DEFAULT_CLOCKACT,
+ };
+ 
+-/* I2C common */
++/*
++ * I2C common
++ *
++ * No SYSS_HAS_RESET_STATUS: RESETDONE is set only once the driver has set
++ * I2C_EN, so after OFF the hwmod code would wait for it in vain.
++ * omap_i2c_reset() enables the module and waits for RESETDONE itself.
++ */
+ static struct omap_hwmod_class_sysconfig i2c_sysc = {
+ 	.rev_offs	= 0x00,
+ 	.sysc_offs	= 0x20,
+ 	.syss_offs	= 0x10,
+ 	.sysc_flags	= (SYSC_HAS_CLOCKACTIVITY | SYSC_HAS_SIDLEMODE |
+ 			   SYSC_HAS_ENAWAKEUP | SYSC_HAS_SOFTRESET |
+-			   SYSC_HAS_AUTOIDLE | SYSS_HAS_RESET_STATUS),
++			   SYSC_HAS_AUTOIDLE),
+ 	.idlemodes	= (SIDLE_FORCE | SIDLE_NO | SIDLE_SMART),
+ 	.sysc_fields    = &omap_hwmod_sysc_type1,
+ };

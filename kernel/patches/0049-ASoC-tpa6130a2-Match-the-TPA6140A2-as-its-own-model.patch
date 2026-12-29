@@ -1,7 +1,7 @@
 From bcff047d8a986a0264794bcbdb047661eca517bf Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Mon, 21 Dec 2026 18:50:47 +0100
-Subject: [PATCH 049/110] ASoC: tpa6130a2: Match the TPA6140A2 as its own model
+Subject: [PATCH 049/114] ASoC: tpa6130a2: Match the TPA6140A2 as its own model
 
 The OF match entries do not identify the model, so TPA6140A2 is treated
 as TPA6130A2. This selects the wrong volume register layout and supply

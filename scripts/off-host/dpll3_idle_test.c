@@ -22,7 +22,7 @@ typedef unsigned long ulong;
 
 enum { CORE_MOD, PLL_MOD, OMAP3430ES2_SGX_MOD, OMAP3430_DSS_MOD, OMAP3430_CAM_MOD, OMAP3430_IVA2_MOD,
 	OMAP3430ES2_USBHOST_MOD, OMAP3430_PER_MOD, OMAP3430_GR_MOD, MODS };
-enum { CM_FCLKEN, CM_FCLKEN1 = CM_FCLKEN, OMAP3430ES2_CM_FCLKEN3, CM_ICLKEN1, CM_CLKSEL1, CM_AUTOIDLE,
+enum { CM_FCLKEN, CM_FCLKEN1 = CM_FCLKEN, OMAP3430ES2_CM_FCLKEN3, CM_ICLKEN1, CM_CLKSEL1, CM_AUTOIDLE, CM_IDLEST,
 	OMAP3_PRM_VC_CMD_VAL_1_OFFSET, REGS };
 #define OMAP3430_EN_HSOTGUSB_MASK	(1 << 4)
 #define OMAP3430_EN_MCBSP2_MASK		(1 << 0)
@@ -46,7 +46,18 @@ static void logf_(const char *f, ...)
 	va_end(a);
 }
 
-static u32 omap2_cm_read_mod_reg(s16 mod, u16 reg) { return cm[mod][reg]; }
+static int polls_to_lock;	/* reads of CM_IDLEST_CKGEN until DPLL3 is locked */
+#define cpu_relax()	do { } while (0)
+static u32 omap2_cm_read_mod_reg(s16 mod, u16 reg)
+{
+	if (mod == PLL_MOD && reg == CM_IDLEST) {
+		if (!polls_to_lock)
+			return 0x21;
+		polls_to_lock--;
+		return 0x20;
+	}
+	return cm[mod][reg];
+}
 static u32 omap2_prm_read_mod_reg(s16 mod, u16 reg)
 {
 	(void)mod;
@@ -62,6 +73,8 @@ static u32 sdrc_read_reg(u16 reg) { return rfr[reg == SDRC_RFR_CTRL_1]; }
 static u32 m2_routine(u32 m2, u32 rfr0, u32 loops, u32 inc, u32 rfr1)
 {
 	(void)loops;
+	if (polls_to_lock)
+		logf_("NOT LOCKED:");
 	cm[PLL_MOD][CM_CLKSEL1] = (cm[PLL_MOD][CM_CLKSEL1] & 0x07ffffff) | m2 << 27;
 	rfr[0] = rfr0;
 	rfr[1] = rfr1;
@@ -105,6 +118,7 @@ static void reset(void)
 	vp2_config = 0;
 	rfr[0] = rfr[1] = FULL;
 	log_[0] = 0;
+	polls_to_lock = 0;
 	enable = false;
 }
 
@@ -119,7 +133,8 @@ static void broken(const char *what)
 
 	expect("possible() changes nothing", "");
 	enable = true;
-	entered = omap3_dpll3_idle_enter(true) | omap3_dpll3_idle_enter(false);
+	entered = omap3_dpll3_idle_enter(true, true) | omap3_dpll3_idle_enter(false, false) |
+		  omap3_dpll3_idle_enter(false, true);
 	if (possible || entered) {
 		printf("FAIL: %s: possible %d entered %d\n", what, possible, entered);
 		bad = 1;
@@ -149,7 +164,7 @@ int main(void)
 	/* OFF: the ROM must find the low rate and a locked DPLL3 in the scratchpad. "enable" does not matter. */
 	CHECK(omap3_dpll3_idle_possible());
 	expect("possible()", "");
-	CHECK(omap3_dpll3_idle_enter(true));
+	CHECK(omap3_dpll3_idle_enter(true, true));
 	expect("enter(true)", LOW "scratchpad(m2=2,auto=0,low);auto=1;");
 	CHECK(cm[PLL_MOD][CM_AUTOIDLE] == (1 << 3 | 1));
 	omap3_dpll3_idle_exit();
@@ -157,13 +172,23 @@ int main(void)
 	CHECK(cm[PLL_MOD][CM_CLKSEL1] == (1 << 27 | 0x1234));
 
 	/* Retention: as in v47 */
-	CHECK(!omap3_dpll3_idle_enter(false));
+	CHECK(!omap3_dpll3_idle_enter(false, false));
+	CHECK(!omap3_dpll3_idle_enter(false, true));
 	expect("enter(false), not enabled", "");
 	enable = true;
-	CHECK(omap3_dpll3_idle_enter(false));
+	CHECK(omap3_dpll3_idle_enter(false, false));
 	expect("enter(false)", LOW "auto=1;");
 	omap3_dpll3_idle_exit();
 	expect("exit()", EXIT);
+
+	/* MPU OFF, CORE in retention: the CPU comes back through the ROM, which may use the scratchpad */
+	CHECK(omap3_dpll3_idle_enter(false, true));
+	expect("enter(false, true)", LOW "scratchpad(m2=2,auto=0,low);auto=1;");
+	/* and nothing has waited for DPLL3 yet: M2 must not change before it is locked */
+	polls_to_lock = 3;
+	omap3_dpll3_idle_exit();
+	expect("exit() with DPLL3 not locked yet", EXIT);
+	CHECK(!polls_to_lock);
 
 	for (i = 0; i < sizeof(busy) / sizeof(busy[0]); i++) {
 		reset();

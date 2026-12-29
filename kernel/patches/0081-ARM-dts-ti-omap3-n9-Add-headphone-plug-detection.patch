@@ -1,7 +1,7 @@
 From dc7c1eb3678cc80989d145f755f697a93640a00d Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 23 Dec 2026 18:49:34 +0100
-Subject: [PATCH 081/110] ARM: dts: ti: omap3-n9: Add headphone plug detection
+Subject: [PATCH 081/114] ARM: dts: ti: omap3-n9: Add headphone plug detection
 
 GPIO 0 of the TWL5031 is high while a plug is in the AV socket. Its
 pull-up is already enabled for the N950 and N9.

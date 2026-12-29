@@ -1,7 +1,7 @@
 From 9fc7d5c9cf69065add3e89ed7ab458a99c788b4c Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 23 Dec 2026 20:10:36 +0100
-Subject: [PATCH 085/110] HSI: omap_ssi_port: Don't write the divisor of a
+Subject: [PATCH 085/114] HSI: omap_ssi_port: Don't write the divisor of a
  suspended port
 
 The clock notifier writes the new TX divisor to the port on every rate

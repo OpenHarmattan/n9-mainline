@@ -1,0 +1,55 @@
+From 2cf9675a0a25b7bd9527eb7d447d40a91d67bdd6 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Tue, 29 Dec 2026 18:49:06 +0100
+Subject: [PATCH 110/114] ARM: OMAP3: PM: Wait for DPLL3 to lock before L3 gets
+ faster
+
+omap3_dpll3_idle_exit() relies on wait_dpll3_lock in sleep34xx.S. After an
+MPU OFF the CPU comes back through the ROM code and does not run that loop.
+So wait here too, before the SRAM routine changes the M2 divider.
+
+After retention DPLL3 is already locked, and this costs one register read.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ arch/arm/mach-omap2/dpll3-idle.c | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm/mach-omap2/dpll3-idle.c b/arch/arm/mach-omap2/dpll3-idle.c
+index a8ca6428c90..795c8d1395f 100644
+--- a/arch/arm/mach-omap2/dpll3-idle.c
++++ b/arch/arm/mach-omap2/dpll3-idle.c
+@@ -20,6 +20,7 @@
+ #include <linux/clk.h>
+ #include <linux/kernel.h>
+ #include <linux/moduleparam.h>
++#include <linux/processor.h>
+ 
+ #include "soc.h"
+ #include "cm3xxx.h"
+@@ -32,6 +33,7 @@
+ #define CORE_M2_MASK		(0x1f << 27)	/* CM_CLKSEL1_PLL */
+ #define AUTO_CORE_DPLL_MASK	0x7		/* CM_AUTOIDLE_PLL */
+ #define AUTO_CORE_DPLL_STOP	0x1
++#define ST_CORE_CLK		BIT(0)		/* CM_IDLEST_CKGEN: DPLL3 is locked */
+ #define VC_CMD_ON_SHIFT		24		/* PRM_VC_CMD_VAL_1 */
+ #define VSEL_1V1375		0x2b		/* OPP100, 0.6 V + 12.5 mV steps */
+ #define VP2_CONFIG_OFFSET	0x00d0		/* PRM_VP2_CONFIG */
+@@ -124,13 +126,16 @@ bool omap3_dpll3_idle_enter(bool off)
+ /**
+  * omap3_dpll3_idle_exit - lock DPLL3 again and restore the rate of L3
+  *
+- * The code that follows the WFI has already waited for DPLL3 to lock.
++ * After retention, the code that follows the WFI has already waited for DPLL3
++ * to lock. After MPU OFF, the CPU comes back through the ROM code instead.
+  */
+ void omap3_dpll3_idle_exit(void)
+ {
+ 	omap2_cm_rmw_mod_reg_bits(AUTO_CORE_DPLL_MASK, 0, PLL_MOD, CM_AUTOIDLE);
+ 	/* the write must take effect before the clock changes */
+ 	omap2_cm_read_mod_reg(PLL_MOD, CM_AUTOIDLE);
++	while (!(omap2_cm_read_mod_reg(PLL_MOD, CM_IDLEST) & ST_CORE_CLK))
++		cpu_relax();
+ 	_omap3_sram_core_dpll_m2(1, rfr_full[0], CLK_STABLE_LOOPS, 1, rfr_full[1]);
+ }
+ 

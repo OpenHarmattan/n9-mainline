@@ -1,7 +1,7 @@
-From 965612af45c20ec23e061afd096907bfbe21759a Mon Sep 17 00:00:00 2001
+From dfbb74885ae361f449cdb7a32708b0947fbf170e Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 29 Dec 2026 17:35:09 +0100
-Subject: [PATCH 110/110] LOCAL: ARM: OMAP3: PM: Limit CORE OFF for tests
+Subject: [PATCH 114/114] LOCAL: ARM: OMAP3: PM: Limit CORE OFF for tests
 
 CORE OFF is new on the Nokia N9. Let pm_debug/core_off_budget set how many
 entries may follow. It is 0 at boot, so that pm_debug/enable_off_mode alone
@@ -40,7 +40,7 @@ index 0da8233bd7e..be812ab4c70 100644
  				   &omap3_secure_ram_saves);
  		debugfs_create_u32("secure_ram_save_fails", 0444, d,
 diff --git a/arch/arm/mach-omap2/pm.h b/arch/arm/mach-omap2/pm.h
-index 1a9c2aaee2b..9fb2f551739 100644
+index ef633fab20d..11d8c114a49 100644
 --- a/arch/arm/mach-omap2/pm.h
 +++ b/arch/arm/mach-omap2/pm.h
 @@ -29,6 +29,7 @@ static inline int omap4_idle_init(void)
@@ -52,7 +52,7 @@ index 1a9c2aaee2b..9fb2f551739 100644
  extern u32 omap3_secure_ram_save_ret;
  extern void omap3_pm_off_mode_enable(int);
 diff --git a/arch/arm/mach-omap2/pm34xx.c b/arch/arm/mach-omap2/pm34xx.c
-index e426931c308..ef7047c184e 100644
+index b30da3458c7..592738477f1 100644
 --- a/arch/arm/mach-omap2/pm34xx.c
 +++ b/arch/arm/mach-omap2/pm34xx.c
 @@ -331,6 +331,9 @@ static void omap34xx_save_context(u32 *save)
@@ -85,7 +85,7 @@ index e426931c308..ef7047c184e 100644
  	if (rcuidle)
  		ct_cpuidle_enter();
  
-@@ -696,6 +705,8 @@ void omap3_pm_off_mode_enable(int enable)
+@@ -697,6 +706,8 @@ void omap3_pm_off_mode_enable(int enable)
  			pwrst->next_state = state;
  		}
  		omap_set_pwrdm_state(pwrst->pwrdm, pwrst->next_state);

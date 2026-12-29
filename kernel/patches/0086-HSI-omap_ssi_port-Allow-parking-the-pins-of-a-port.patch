@@ -1,7 +1,7 @@
 From aabe0d9d1517af0a17739c70826c826d89224ee7 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 23 Dec 2026 20:48:33 +0100
-Subject: [PATCH 086/110] HSI: omap_ssi_port: Allow parking the pins of a port
+Subject: [PATCH 086/114] HSI: omap_ssi_port: Allow parking the pins of a port
 
 The data and flag lines keep the level of the last transmitted bit. If
 the peer is switched off while they are high, they feed it through its

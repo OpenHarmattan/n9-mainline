@@ -1,0 +1,47 @@
+From f1d1587c3d2d40a345344c7a3d6b22019b5464a0 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Tue, 29 Dec 2026 18:48:50 +0100
+Subject: [PATCH 108/114] HSI: omap_ssi_port: Clear the stale status after a
+ context loss
+
+When CORE comes back from OFF, SSI_MPU_STATUS claims data on every
+channel, a break and an error, while the buffers are empty. Restoring
+SSI_MPU_ENABLE turns that into an interrupt, and the client gets a word
+that the modem never sent.
+
+A port that lost its context no longer has the saved SSI_MPU_ENABLE. Clear
+the status in that case before enabling the interrupts, as ssi_flush()
+does. If no interrupt was enabled at suspend, the loss cannot be seen this
+way, and nothing changes.
+
+The cause was found, and the status measured, by the rm696 port of Linux
+6.18 on a Nokia N9.
+
+Link: https://github.com/zsavajji/linux_mainline_rm696
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/hsi/controllers/omap_ssi_port.c | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/drivers/hsi/controllers/omap_ssi_port.c b/drivers/hsi/controllers/omap_ssi_port.c
+index d097775bdb3..d707e191277 100644
+--- a/drivers/hsi/controllers/omap_ssi_port.c
++++ b/drivers/hsi/controllers/omap_ssi_port.c
+@@ -1329,6 +1329,17 @@ static int ssi_restore_port_ctx(struct omap_ssi_port *omap_port)
+ 	struct omap_ssi_controller *omap_ssi = hsi_controller_drvdata(ssi);
+ 	void __iomem	*base;
+ 
++	/*
++	 * After a context loss the status claims data on every channel, with
++	 * nothing in the buffers. Clear all but the DATAACCEPT bits, which are
++	 * right, before it becomes an interrupt.
++	 */
++	if (omap_port->sys_mpu_enable &&
++	    omap_port->sys_mpu_enable !=
++	    readl(omap_ssi->sys + SSI_MPU_ENABLE_REG(port->num, 0)))
++		writel_relaxed(0xffffff00, omap_ssi->sys +
++			       SSI_MPU_STATUS_REG(port->num, 0));
++
+ 	writel_relaxed(omap_port->sys_mpu_enable,
+ 			omap_ssi->sys + SSI_MPU_ENABLE_REG(port->num, 0));
+ 

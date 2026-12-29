@@ -1,7 +1,7 @@
 From 5f2a0de00cdd98078dbfdcf465bbf51e05f9fad0 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Mon, 21 Dec 2026 18:51:23 +0100
-Subject: [PATCH 052/110] ASoC: dt-bindings: Add TI TLV320DAC33
+Subject: [PATCH 052/114] ASoC: dt-bindings: Add TI TLV320DAC33
 
 Describe the I2C stereo DAC, its three supply inputs, optional reset
 GPIO and FIFO interrupt, and its single digital audio interface.

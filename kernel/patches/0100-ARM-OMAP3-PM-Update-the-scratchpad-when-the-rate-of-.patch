@@ -1,7 +1,7 @@
 From b5e07024ee6a4829d0f8c7743316f0b9f7e97732 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 29 Dec 2026 15:37:06 +0100
-Subject: [PATCH 100/110] ARM: OMAP3: PM: Update the scratchpad when the rate
+Subject: [PATCH 100/114] ARM: OMAP3: PM: Update the scratchpad when the rate
  of DPLL1 changes
 
 After OFF the ROM code locks DPLL1 with the settings in the scratchpad,

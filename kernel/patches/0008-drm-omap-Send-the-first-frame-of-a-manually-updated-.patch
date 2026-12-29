@@ -1,7 +1,7 @@
 From ee4b2beaf341807dc90e6ffb11619328e40e2d66 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 07:42:02 +0100
-Subject: [PATCH 008/110] drm/omap: Send the first frame of a manually updated
+Subject: [PATCH 008/114] drm/omap: Send the first frame of a manually updated
  display on OMAP3
 
 On OMAP3, omap_atomic_commit_tail() commits the planes before the modeset

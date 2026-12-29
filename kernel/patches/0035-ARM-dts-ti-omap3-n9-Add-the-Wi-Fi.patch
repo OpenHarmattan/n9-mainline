@@ -1,7 +1,7 @@
 From 24b9cc89c1407fcb8cb8798350d737bfbdc122fd Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Sat, 19 Dec 2026 12:28:17 +0100
-Subject: [PATCH 035/110] ARM: dts: ti: omap3-n9: Add the Wi-Fi
+Subject: [PATCH 035/114] ARM: dts: ti: omap3-n9: Add the Wi-Fi
 
 The Nokia N9 has a TI WL1271 Wi-Fi chip on MMC3, used as SDIO. MMC3's
 pads are mode 3 of mcspi1_cs1/cs2 and of the eMMC's dat4-7, which the
