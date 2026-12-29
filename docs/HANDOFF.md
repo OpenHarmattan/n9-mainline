@@ -1267,7 +1267,7 @@ fix the vblank wait, and blank + poweroff.
 - **2026-12-29 (newest, replaces steps 1 and 2 below).** Phone on v49.
   - Call 2 passed twice (the other side hung up). The microphone is accepted by the owner ("relatively understandable", quality still poor). `n9-callpipe` now sends only the left microphone, the right one is 15-28 dB weaker above 2500 Hz, with +30 dB.
   - **Echo, open:** the other side's voice comes back after 1.3 s (uplink peak -19 dBFS for a downlink peak of -2). Idea: turn the microphone down while only the other side talks. The owner has not said whether it bothers.
-  - **Call 3 (headphones) must be repeated.** Routing was right but the headphones were silent: McBSP2 takes 640 frames ahead and the call's blocks are 512, so the output underran all the time. Fixed with `api.alsa.headroom = 1024` in `81-n9-audio.conf`, checked on the phone with silence, not yet in a call. `call-sound` now fails if more than 10 % of the sound is lost.
+  - **Call 3 (headphones) passed** (`build/hw/modem-20261229-114653-call-sound/`, 4 % of the sound lost including both changes; owner: works). Before, the routing was right but the headphones were silent: McBSP2 takes 640 frames ahead and the call's blocks are 512, so the output underran all the time. Fixed with `api.alsa.headroom = 1024` in `81-n9-audio.conf`, no underruns in that call. `call-sound` now fails if more than 10 % of the sound is lost.
   - The accelerometer of this phone is broken: ignore st-accel errors.
 - **Resume here.**
   0. Start `NOLO_WAIT=14400 build/reference/wait-nolo.sh build/zImage-n9-v49` in the background before any modem test. Without it a reset ends in Harmattan; sometimes the loader does not show on USB and it ends there anyway, then the owner restarts the phone.
