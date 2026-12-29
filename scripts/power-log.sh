@@ -14,6 +14,7 @@
 #        scripts/power-log.sh dpll3 [SECONDS]   (default 20, v47+: DPLL3 locked, stopping, locked, stopping by dpll3-idle.c)
 #        scripts/power-log.sh soak [SECONDS]    (default 300, v47+: DPLL3 stopping, a checksum every 2 s)
 #        scripts/power-log.sh mpuoff [SECONDS]  (default 20, v53+: MPU held at retention, OFF, retention, OFF, OFF with checksums)
+#        scripts/power-log.sh off [SECONDS] [BUDGET]  (default 20 1, v54+: DPLL3 stop, CORE and PER OFF, twice each)
 #        scripts/power-log.sh fetch             (after the last phase and a replug)
 #        scripts/power-log.sh summary DIR
 # One boot, alternating phases, so battery and temperature are the same for both sides:
@@ -38,11 +39,13 @@
 # after every phase; the switch goes off again at the end. The eMMC is unbound first here too.
 # mpuoff: pm_debug/enable_off_mode 0 and 1, DPLL3 locked. A checksum after every phase, and every 2 s in the last one.
 # The OFF lines count the OFF entries since boot. The switch goes back to 0 at the end; the eMMC is unbound here too.
+# off: BUDGET is how many CORE OFF entries the kernel may make in each off phase (4000000000 for no limit). DPLL3 may
+# stop in all phases, so only OFF differs. A checksum after every phase; new kernel messages are marked KMSG.
 # The gauge is read every 2 s into RAM. The summary drops the first 10 s of each phase.
 # Stops if the panel's supply (vmmc2) is still on after the blank, and notes it again after each
 # phase: fb0/blank reads 1 even when the panel is lit (see scripts/panel-check.sh).
-# Run-time changes only. Only mpuoff writes pm_debug/enable_off_mode: never do that on a kernel before v53, where
-# parts of OFF mode are missing (v52 refuses it). Never changes the cpuidle governor.
+# Run-time changes only. Only mpuoff and off write pm_debug/enable_off_mode: never do that on a kernel before v53,
+# where parts of OFF mode are missing (v52 refuses it). Never changes the cpuidle governor.
 # shellcheck disable=SC2016  # single-quoted text is meant to expand on the phone
 set -eu
 cd "$(dirname "$0")/.."
@@ -61,7 +64,7 @@ summary() {
             m = I[n] / N[n]; d = Q[n] / N[n] - m * m; if (d < 0) d = 0
             printf "%-9s %5d %8.1f %6.1f %7.3f %7.0f %7.0f%%\n", n, N[n], m, sqrt(d), V[n] / N[n], P[n] / N[n], R[n] }
     }' "$1/log.txt"
-    grep -e '^checksums' -e 'WRONG' -e '^DONE' -e '^cable' -e '^ERR' -e '^PANEL' -e '^CMT_EN' -e '^LINE' -e '^SET' -e '^SKIP' -e '^GFX' -e '^EMMC' -e '^DPLL' -e '^SUPPLIES' -e '^TWL' -e '^VOLT' -e '^CKE' -e '^STOPS' -e '^OFF' "$1/log.txt" || true
+    grep -e '^checksums' -e 'WRONG' -e '^DONE' -e '^cable' -e '^ERR' -e '^PANEL' -e '^CMT_EN' -e '^LINE' -e '^SET' -e '^SKIP' -e '^GFX' -e '^EMMC' -e '^DPLL' -e '^SUPPLIES' -e '^TWL' -e '^VOLT' -e '^CKE' -e '^STOPS' -e '^OFF' -e '^DOMAINS' -e '^KMSG' "$1/log.txt" || true
 }
 case ${1:-} in
 start) M=start; S=${2:-120}; T=$((S * 17 / 2 + 60)) ;;
@@ -78,6 +81,7 @@ dpll) M=dpll; S=${2:-20}; T=$((S * 4 + 25)) ;;
 dpll3) M=dpll3; S=${2:-20}; T=$((S * 4 + 25)) ;;
 soak) M=soak; S=${2:-300}; T=$((S + 25)) ;;
 mpuoff) M=mpuoff; S=${2:-20}; T=$((S * 5 + 25)) ;;
+off) M=off; S=${2:-20}; T=$((S * 4 + 30)); BUDGET=${3:-1} ;;
 fetch)
     OUT=build/hw/power-$(date +%Y%m%d-%H%M%S); mkdir -p "$OUT"
     on_phone 'cat /tmp/power.log; echo "== dmesg"; dmesg' >"$OUT/log.txt"
@@ -85,10 +89,11 @@ fetch)
     grep -i -e 'Oops' -e 'eocz' -e 'mismatch' -e 'WARNING' -e 'omap_wdt' "$OUT/log.txt" || true
     echo "in $OUT"; exit ;;
 summary) summary "$2"; exit ;;
-*) sed -n '2,45p' "$0"; exit 2 ;;
+*) sed -n '2,48p' "$0"; exit 2 ;;
 esac
 case $S in ''|*[!0-9]*) echo "SECONDS must be a number" >&2; exit 2 ;; esac
-{ echo "SECS=$S MODE=$M"; cat <<'PHONE'; } | on_phone 'cat >/tmp/power.sh; rm -f /tmp/power.log; setsid sh /tmp/power.sh </dev/null >/tmp/power.log 2>&1 &'
+case ${BUDGET:=0} in *[!0-9]*) echo "BUDGET must be a number" >&2; exit 2 ;; esac
+{ echo "SECS=$S MODE=$M BUDGET=$BUDGET"; cat <<'PHONE'; } | on_phone 'cat >/tmp/power.sh; rm -f /tmp/power.log; setsid sh /tmp/power.sh </dev/null >/tmp/power.log 2>&1 &'
 C=/sys/devices/system/cpu/cpu0/cpuidle; D=/sys/kernel/debug/pm_debug
 B=$(echo /sys/class/power_supply/bq27*)
 now() { cut -d' ' -f1 /proc/uptime; }
@@ -151,6 +156,15 @@ gfx() {    # 0/1: SGX off, CAM retention; 3/3: both on but idle. A software wake
 }
 uname -rv
 [ -r "$B/current_now" ] || echo "ERR no gauge"
+if [ $MODE = off ]; then    # before "panel supply off" too
+    K=/sys/module/dpll3_idle/parameters
+    [ -e $D/core_off_budget ] && [ -e $K/enable ] || { echo "ERR no core_off_budget, needs v54"; exit; }
+    grep -q mmcblk /proc/mounts && { echo "ERR eMMC mounted, stop"; exit; }
+    trap 'echo 0 >$D/core_off_budget; echo 0 >$D/enable_off_mode; echo 0 >$K/enable' EXIT    # also when the cable comes back early
+    echo 0 >$D/core_off_budget
+    { echo 1 >$D/enable_off_mode; } 2>/dev/null && [ "$(cat $D/enable_off_mode)" = 1 ] || { echo "ERR kernel refuses OFF mode"; exit; }
+    echo 0 >$D/enable_off_mode
+fi
 if [ $MODE = mpuoff ]; then    # before "panel supply off", so that a refusal comes with the cable still in
     # only v52 and later have this counter; older kernels would take the 1 and go OFF without the groundwork
     [ -e $D/secure_ram_save_fails ] || { echo "ERR kernel before v53, stop"; exit; }
@@ -331,6 +345,26 @@ if [ $MODE = mpuoff ]; then
     done
     phase mpusums 7 $SECS hash; offs mpusums
     echo 0 >$D/enable_off_mode; hash; offs end
+    echo "checksums $N, wrong $BAD"; echo "DONE at $(now): plug the cable in"; exit
+fi
+if [ $MODE = off ]; then
+    [ -e /sys/bus/platform/drivers/omap_hsmmc/480b4000.mmc ] && echo 480b4000.mmc >/sys/bus/platform/drivers/omap_hsmmc/unbind
+    count() { sed -n "s/^$1_pwrdm.*,OFF:\([0-9]*\),RET:\([0-9]*\),.*/\1 ret \2/p" $D/count; }
+    kmsg() { l=$(dmesg | wc -l); dmesg | tail -n $((l - KL)) | sed 's/^/KMSG /'; KL=$l; }
+    offs() {
+        echo "OFF $1: switch $(cat $D/enable_off_mode) budget left $(cat $D/core_off_budget) MPU $(count mpu) CORE $(count core) PER $(count per) secure RAM saves $(cat $D/secure_ram_saves) failed $(cat $D/secure_ram_save_fails) last $(cat $D/secure_ram_save_ret)"
+        echo "DOMAINS $1: $(sed -n 's/^\(cam\|dss\|iva2\|sgx\|usbhost\)_pwrdm (\([A-Z]*\)),OFF:\([0-9]*\),.*/\1 \2 off \3;/p' $D/count | tr '\n' ' ')"
+        echo "STOPS $1: enable $(cat $K/enable) stops $(cat $K/stops) refused $(cat $K/refused) M2 $(m 48004d40) auto $(m 48004d30) refresh $(m 6d0000a4) $(m 6d0000d4) SDRC_POWER $(m 6d000070) CKE $(m 48002260) $(m 48002264)"
+        kmsg
+    }
+    KL=$(dmesg | wc -l); hash; offs start
+    echo 1 >$K/enable
+    for k in 1 2; do
+        echo 0 >$D/enable_off_mode; phase stop$k 7 $SECS :; hash; offs stop$k
+        echo $BUDGET >$D/core_off_budget; echo 1 >$D/enable_off_mode; phase off$k 7 $SECS :
+        n=$(cat $D/core_off_budget); echo 0 >$D/core_off_budget; hash; echo "OFF off$k used $((BUDGET - n)) of $BUDGET"; offs off$k
+    done
+    echo 0 >$D/enable_off_mode; echo 0 >$K/enable; hash; offs end
     echo "checksums $N, wrong $BAD"; echo "DONE at $(now): plug the cable in"; exit
 fi
 if [ $MODE = rest ]; then
