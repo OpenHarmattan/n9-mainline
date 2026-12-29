@@ -2,6 +2,21 @@
 
 Moved from `docs/HANDOFF.md` on 2026-12-29, wording unchanged. Phases 0, 1a and 1b.
 
+## Safe reboot, v51 (2026-12-29)
+
+Rescue image `build/zImage-n9-v51-rescue` (`4521c409a9b177dd`), global software reset with the SDRAM in self-refresh.
+Log `build/hw/reboot-20261229-160554/`.
+
+- **Reset: 9 of 9 came back in NOLO's USB mode**, sysrq-b after 3 s, 8 orderly reboots after 5-6 s. No Harmattan.
+- **Boot hang, cause unknown:** after the 8th orderly reboot NOLO took the image, but the kernel never came up on
+  USB, and no watchdog reset the phone in 13 minutes. The owner restarted it with the power key; that boot had no
+  pstore records. The test stopped there, so 10 reboots in a row are **not** passed.
+- Both watchdog drivers stop their watchdog at probe (OMAP: 1.3 s) and rcS starts them at 4.35 s, so a hang before
+  that is never rescued. It is not known whether v50 and older hang like this too: they never had so many boots in a row.
+- **Forced panic passes:** sysrq-c, NOLO again and the image loaded 13 s after the command, console log kept in
+  pstore. Log `build/hw/panic-20261229-162828/`.
+- Not tested: `systemctl reboot` from Debian.
+
 ## Summary
 
 **Phase 1b is done: Debian 13 armhf runs on the N9 over NFS (milestone 1 reached).**
