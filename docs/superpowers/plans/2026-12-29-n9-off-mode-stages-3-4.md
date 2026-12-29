@@ -57,9 +57,9 @@
 
 **Files:** modify `scripts/power-log.sh`
 
-- [ ] **Step 1:** Add mode `mpuoff [SECONDS]`: as `dpll3`, phases `ret1 mpuoff1 ret2 mpuoff2`, `enable_off_mode` 0 or 1, checksum after each phase and every 2 s inside one extra phase `mpusums`. Print a line `OFF <phase>:` with the MPU, CORE and PER counts from `pm_debug/count`, and both `secure_ram_save*` counters. An `EXIT` trap writes 0.
-- [ ] **Step 2:** It refuses kernels where writing 1 fails, and a mounted eMMC. Correct the header: the "never write" rule holds for kernels before v53.
-- [ ] **Step 3:** ShellCheck is clean. Commit.
+- [x] **Step 1:** Add mode `mpuoff [SECONDS]`: as `dpll3`, phases `ret1 mpuoff1 ret2 mpuoff2`, `enable_off_mode` 0 or 1, checksum after each phase and every 2 s inside one extra phase `mpusums`. Print a line `OFF <phase>:` with the MPU, CORE and PER counts from `pm_debug/count`, and both `secure_ram_save*` counters. An `EXIT` trap writes 0.
+- [x] **Step 2:** It refuses kernels where writing 1 fails, and a mounted eMMC. Correct the header: the "never write" rule holds for kernels before v53.
+- [x] **Step 3:** ShellCheck is clean. Commit.
 
 ### Task 3: v53 on the phone (owner present)
 

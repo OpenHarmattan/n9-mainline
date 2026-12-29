@@ -14,9 +14,9 @@ decisions in [decisions.md](decisions.md). Everything older is in [history.md](h
   v52 adds the groundwork but still refuses OFF. Both ran on the phone: [boot.md](hardware/boot.md),
   [power.md](hardware/power.md).
 - **Next:** [the plan for stages 3 and 4](superpowers/plans/2026-12-29-n9-off-mode-stages-3-4.md): v53 with MPU OFF, then
-  v54 with CORE and PER OFF. Approved by the owner. Task 1 is done: v53 lets MPU and NEON go OFF in idle, only while
-  `pm_debug/enable_off_mode` is 1. **It is built and passes the PC tests, but has not run on the phone.** Next is Task 2,
-  the test mode in `power-log.sh`, then Task 3 with the owner present. One fresh reviewer at the end.
+  v54 with CORE and PER OFF. Approved by the owner. Tasks 1 and 2 are done: v53 lets MPU and NEON go OFF in idle, only while
+  `pm_debug/enable_off_mode` is 1, and `scripts/power-log.sh mpuoff` tests it. **Both pass on the PC, but v53 has not run
+  on the phone.** Next is Task 3, with the owner present. One fresh reviewer at the end.
 - **Kernel branches** in `external/linux`: `n9-off` is the working branch, equal to `n9-v53`. Images
   `build/zImage-n9-v53[-rescue]`, modules `build/modules-v53`; the same for v52, the last one
   tested. `zImage-n9-v52-storm-rescue` is v52 before its interrupt fix: do not use it. Debian runs v52 with the modules already installed.
