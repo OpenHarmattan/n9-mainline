@@ -16,8 +16,13 @@ The kernel refuses OFF. Logs `build/hw/v52-20261229-165018/`, `power-20261229-16
   such a sleep it does not happen. The kernel enabled pad wake-ups long before it requested their interrupt. The fixed
   build (rescue `3411325bb80012f1`, Debian `9b23027f807646d3`) leaves them off until idle: 1 interrupt after the same
   sleep. Which pad it is, is not known: no wake-up event bit was set in the pad registers before the reboot.
-- Not tested yet: touch, keys, Wi-Fi, Bluetooth, sound and modem on Debian, and the fixed build's idle current (only
-  boot code changed).
+- **Debian on the fixed build passes** (`build/hw/v52b-debian-20261229-171024/`, `keys-20261229-171253/`,
+  `audio-20261229-171406/`, `modem-20261229-171214-probe/`): no failed units, touch in all corners and a swipe, volume
+  keys 3/3 each, power key 2/2, two quiet tones clean by ear, Wi-Fi scan 5 networks, Bluetooth scan 2 devices, modem
+  identified and off again (it saw no SIM). v50's modules in the NFS root are v52's: only the vibrator's file differs,
+  with the same source version.
+- Not tested: Wi-Fi association, a Bluetooth connection, vibration, and the fixed build's idle current (only boot code
+  changed). The `pm_wkup` rate is only known from rescue, about 27 a second, below the limit of 100.
 
 ## Older notes
 
