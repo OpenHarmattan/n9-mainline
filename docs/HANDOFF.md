@@ -6,7 +6,7 @@ decisions in [decisions.md](decisions.md). Everything older is in [history.md](h
 **Last updated: 2026-12-29.** Baseline: Linux v7.4 + 97 patches, kernel version **v50** (branch `n9-v50` in
 `external/linux`, image `build/zImage-n9-v50`, rescue image `build/zImage-n9-v50-rescue`). `main` has **v54**, 110
 patches, merged on 2026-12-29 (OFF is off by default); it has not run Debian yet. Work in progress: **v57**, 115 patches, on
-branch `n9-off-mode-2`; v55 ran in rescue only, v57 is built. Do not use v56: its idle table keeps CORE awake.
+branch `n9-off-mode-2`; v55 and v57 ran in rescue only. Do not use v56: its idle table keeps CORE awake.
 
 ## Start here: OFF mode
 
@@ -24,8 +24,8 @@ branch `n9-off-mode-2`; v55 ran in rescue only, v57 is built. Do not use v56: it
   **CORE OFF still does, and the reason is found: the OFF signal to the TWL (`AUTO_OFF`) wakes the phone after 9.6 ms, nearly
   every time.** Without that signal CORE OFF lasts until the timer ([power.md](hardware/power.md)). Task 3 (v57: shorter
   wake-up) does not fix that. Task 5, Nokia's TWL scripts, may, and **needs the owner's explicit
-  OK.** Without the signal CORE OFF saves about
-  1 mA so far (goal: 3). Untried: the OFF voltage sent over I2C4 (`SEL_OFF` 0).
+  OK.** Without the signal CORE OFF saves
+  0.5 to 1 mA so far (goal: 3). Left of Task 4: one CORE OFF per phase and the four wake-ups on v57. Untried: the OFF voltage sent over I2C4 (`SEL_OFF` 0).
 - **Test on the side:** boot Debian once with v54 and OFF disabled. Its modules are not installed there yet.
 - **Kernel branches** in `external/linux`: `n9-off` is the working branch, equal to `n9-v57`. Images
   `build/zImage-n9-v57[-rescue]`, modules `build/modules-v57`; the same for v52 to v56.

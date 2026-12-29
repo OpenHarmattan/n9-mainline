@@ -13,7 +13,14 @@ Moved from `docs/HANDOFF.md` on 2026-12-29, wording unchanged.
   C1 or C2 for a short guess and keeps the tick: over 400 such idles per phase instead of about 30. The kernel's own count
   says that C3 was too shallow in 5,380 of 6,531 cases. Nokia's kernel took the deepest state that the next timer allowed
   whenever CORE and PER were idle, and the reference port copies that (`chip_idle_deepest`).
-- v57 on the phone: not run yet.
+- **v57** = v55 + the start-up time only. Run as v57d (v57 + the switches), OFF signal left out, no limit, 30 s phases, one boot
+  (`v57-20261229-203317/`, `power-20261229-205753/`): CORE OFF 12.6 / 14.1 mA against 13.5 / 14.2 with only the DPLL3 stop, on
+  average **0.5 mA less** (v55d: 1.1). The spread within the OFF phases is 3-5 mA, so the shorter wake-up shows no gain, and the
+  goal of 3 mA is missed. 233 CORE OFF entries, 6 checksums right, no failed save, no reset. Without OFF, CORE is in retention
+  94 / 97 % of the time again.
+- Quiet samples are again 10 mA with OFF and 13 without; peaks up to 26 mA use up the gain. What causes them is not known.
+- Not tested on v57: one CORE OFF per phase, wake-up by RTC, keys and USB, Debian. The voltages are not lowered below retention
+  in any of these runs.
 
 ## v55, DPLL3 stop with the MPU OFF, drivers after OFF (2026-12-29)
 

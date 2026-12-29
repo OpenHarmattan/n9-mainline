@@ -63,7 +63,7 @@
 
 ### Task 4: v56 on the phone (owner present)
 
-- [ ] **Step 1:** Boot check. Read back `PRM_CLKSETUP` and `PRM_VOLTSETUP2`.
+- [x] **Step 1:** Boot check. Read back `PRM_CLKSETUP` and `PRM_VOLTSETUP2`.
 - [ ] **Step 2:** With the switch at 0, `power-log.sh dpll3`: checksums right, and the share of time in retention not lower than on v54. The new latencies change idle for everyone, not only for OFF.
 - [ ] **Step 3:** `power-log.sh off 20 1`, then without a limit. Write down the current and the entries.
 - [ ] **Step 4:** Wake-up by RTC, volume keys, power key and USB, one each, as in v54.
