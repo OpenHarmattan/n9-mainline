@@ -40,5 +40,7 @@ Who decided what, and why. Add new decisions at the end of the table.
 | 2026-12-29 | **The N9 reboots with the global software reset** (v51), with the SDRAM in self-refresh first (SPRZ319 advisory 1.51). The DPLL3 reset runs the TWL's sleep script and left the reference phone dead. | user (design), Claude |
 | 2026-12-29 | **The OMAP watchdog runs during boot** from v52 on, because one boot of v51 hung where nothing could reset it. | user |
 | 2026-12-29 | **OFF mode stages 1 to 4 (v51 to v54) merged into `main`**, with OFF disabled by default, although it still costs power when on. | user |
+| 2026-12-29 | **Nokia's TWL scripts may run on the phone** (v58, RAM boot). Reboot, watchdog reset and power-off were tested first, with OFF disabled. | user |
+| 2026-12-29 | **Nokia's cpuidle table is not used** (v56 only): the `menu` governor then stays in C1 to C3 and CORE stays awake. The generic values stay. | Claude |
 
 The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Phase 1a (the mainline kernel and rescue initramfs) passed its hardware exit checks on 2026-12-16. MyDocs (eMMC p1) was omitted from the backup at the owner's direction.

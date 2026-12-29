@@ -16,9 +16,8 @@ branch `n9-off-mode-2`; v55 to v58 ran in rescue only. Do not use v56: its idle 
   [power.md](hardware/power.md).
 - **Done:** stages 3 and 4, by [this plan](superpowers/plans/2026-12-29-n9-off-mode-stages-3-4.md). v53 lets MPU and NEON
   go OFF in idle, v54 also CORE and PER. **CORE OFF works in rescue:** 2,919 entries in one boot without an error, wake-up
-  by RTC, keys and USB, normal reboot afterwards. **It costs power for now:** 20 to 34 mA against 13 mA with only the DPLL3
-  stop. OFF needs both `pm_debug/enable_off_mode` and a number in `pm_debug/core_off_budget`, which are 0 at boot. Debian has
-  run neither v53 nor v54.
+  by RTC, keys and USB, normal reboot afterwards. OFF needs both `pm_debug/enable_off_mode` and a number in `pm_debug/core_off_budget`, which are 0 at boot. Debian has
+  run none of v53 to v58.
 - **In progress:** [the plan for stages 5 to 7](superpowers/plans/2026-12-29-n9-off-mode-stages-5-7.md), approved by the
   owner on 2026-12-29. All of it so far in rescue, details in [power.md](hardware/power.md):
   - v55: MPU OFF no longer costs power. v57: shorter wake-up (v56, with Nokia's idle table, kept CORE awake: do not use).
@@ -29,7 +28,14 @@ branch `n9-off-mode-2`; v55 to v58 ran in rescue only. Do not use v56: its idle 
     off at once with the signal on, and comparing the PRM and pad registers with stock's.
   - Left of Tasks 4 to 6: the four wake-ups from OFF on v58, `reboot` after OFF, and the acceptance runs.
   - **Once v58 has run, do not `reboot` from v50 or older** (cold DPLL3 reset): the phone could stay dead. Power off first.
-- **Test on the side:** boot Debian once with v54 and OFF disabled. Its modules are not installed there yet.
+- **Before merging `n9-off-mode-2` into `main`** (proposed, the owner decides): boot Debian once with v58 and OFF disabled. v58
+  loads Nokia's TWL scripts and sleep states at every boot, also with OFF disabled, and only the rescue system has run it. Its
+  modules are not installed in Debian yet. Check for new errors against v52, Wi-Fi, Bluetooth, sound, display, and one `reboot`.
+  The branch has not had its final review either.
+- **Diagnostic kernels, not for `main`:** `n9-v55d` to `n9-v58d` are the version plus switches in
+  `/sys/module/pm34xx/parameters/off_skip` (1: PER does not wake with WKUP, 2: no pad wake-ups, 4: no OFF signal), images
+  `build/zImage-n9-v5Xd-rescue`. v58d also prints the TWL's contents (`TWLDUMP`). The tests for them are in the ignored `build/`:
+  `off-wake.sh`, `off-ladder.sh`, `v58-cycle.sh`.
 - **Kernel branches** in `external/linux`: `n9-off` is the working branch, equal to `n9-v58`. Images
   `build/zImage-n9-v58[-rescue]`, modules `build/modules-v58`; the same for v52 to v57.
   `zImage-n9-v52-storm-rescue` is v52 before its interrupt fix: do not use it. Debian runs v52 with the modules already installed.
