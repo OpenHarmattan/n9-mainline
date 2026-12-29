@@ -26,6 +26,8 @@ the uptime test (up 1:01, no reset, SSH answered every minute), and stock Harmat
 
 `.gitignore` keeps `phone-data/`, `backups/`, `firmware/`, `external/` and `build/` out of git.
 
+**2026-12-29:** `scripts/backup-phone.sh` now checks the read status and exact sizes. What follows is about the old version.
+
 The local draft `scripts/backup-phone.sh` was not used for the verified backup. Its remote pipeline can mask a read failure. The completed run used a temporary host-side helper with read-status and exact-size checks.
 
 **Phone / connectivity:**

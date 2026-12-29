@@ -42,7 +42,7 @@ What works is listed in the [README](../README.md#what-works), with test details
 - **Upstream:** nothing is sent until everything on the N9 works (owner, 2026-12-19). The owner then adds
   `Signed-off-by`. The Bluetooth and serial series wait in `kernel/upstream/`, and the steps before sending are
   in [bluetooth.md](hardware/bluetooth.md). Patches 0001 and 0002 also need a check on the
-  N950 (is it an HS chip, and does it want the ROM RNG too?).
+  N950, and whether it wants the ROM RNG of patch 0004 too (if it is an HS chip).
 
 ### Questions for the owner
 
@@ -56,9 +56,10 @@ The full workflow, with recovery and SSH options, is in
 
 ```sh
 scripts/dev.sh scripts/build-kernel.sh        # kernel, modules and initramfs
+cp build/zImage-n9 build/zImage-n9-vN          # keep each version, also -rescue and build/modules
 scripts/build-rootfs.sh modules               # new modules into Debian; phone off
 pgrep -af wait-nolo                           # must print nothing
-scripts/wait-nolo.sh build/zImage-n9-v50      # then plug in the powered-off phone
+scripts/wait-nolo.sh build/zImage-n9-vN       # then plug in the powered-off phone
 ssh -o UserKnownHostsFile=build/reference/known_hosts_debian -o HostKeyAlias=n9-debian root@192.168.2.15
 ```
 
@@ -87,13 +88,12 @@ Wi-Fi passwords. The repository is public.
    partitions.
 2. **The stock kernel stays flashed and we only RAM-boot** (`0xFFFF ... -l -b`) until charging
    works on our kernel. The battery is not removable, so charge in Harmattan. *Charging works
-   since v17 (2026-12-17), but the rule stands until the owner decides otherwise (open
-   question 6); nothing is flashed without that decision.*
+   since v17 (2026-12-17), but the rule stands until the owner decides otherwise (see "Questions for the owner"); nothing is flashed without that decision.*
 3. **Backups before any RAM boot:** all OneNAND partitions (nanddump), eMMC p2/p3 images,
    and usually p1 contents. The owner opted out of p1 (MyDocs) for this phone on 2026-12-16.
    Keep the stock FIASCO
    `DFL61_HARMATTAN_40.2012.21-3.480.04.1_PR_LEGACY_480_ARM_RM-696_PRD_signed.bin` for a
-   full restore. (`scripts/backup-phone.sh` dumps p1 as a raw image too: `devel-su` on
+   full restore. (`scripts/backup-phone.sh` was rewritten on 2026-12-29 and not yet run on a phone. It dumps p1 as a raw image too: `devel-su` on
    Harmattan has uid 0 but no capabilities, so the phone cannot mount p1 read-only to tar it.)
 4. **Disable the `ti,twl4030-bci` charger node** in our DT from the first build. Upstream enables
    it through `twl4030.dtsi`, but the N9's TWL5031 has a different charger block (BCC). The

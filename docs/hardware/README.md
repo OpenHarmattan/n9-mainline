@@ -28,7 +28,7 @@ This table stops at v46a (2026-12-23). Newer results, such as calls and call sou
 
 | Works on hardware | Since |
 |---|---|
-| Modem on, identified and off through oFono, no SIM; off costs no extra current (branch `n9-modem`, not the baseline yet) | v46a, 2026-12-23 (`build/hw/v46a`, `modem-20261223-*`) |
+| Modem on, identified and off through oFono, no SIM; off costs no extra current | v46a, 2026-12-23 (`build/hw/v46a`, `modem-20261223-*`) |
 | Headphone plug detection: sound follows the plug both ways, also mid-song and if plugged in at boot; Bluetooth keeps priority | v45a, 2026-12-23 (`build/hw/v45a`, `jack-20261223-*`) |
 | White notification LED `white:status`: brightness, timer trigger, LP5521 engine breathing, clean stop, module reload | v41, final v41e 2026-12-23 (`build/hw/led-v41e`) |
 | R&D sleep indicators (GPIO 92) off at boot, `debug::sleep` still usable by hand | v41c, 2026-12-22 (`build/hw/led-v41c`) |
@@ -47,14 +47,14 @@ This table stops at v46a (2026-12-23). Newer results, such as calls and call sou
 | Bluetooth: lasting bond with the PC, RFCOMM, OBEX push to the phone, LE scan + connect | v20 (Task 5 session A) |
 | Bluetooth: GATT read over LE, OBEX phone->host, PAN (bnep0, 0 % loss) | v21 (Task 5 session A) |
 | Bluetooth: classic HID keyboard, LE HID keyboard (HoG), A2DP (SBC, clean), HFP signalling (mSBC) | v21 (Task 5 session B) |
-| **Bluetooth Stage 1 complete** (summary under Current state) | v21 |
+| **Bluetooth Stage 1 complete** (summary in [bluetooth.md](bluetooth.md)) | v21 |
 | Bluetooth: automatic recovery from a wedged chip (provoked), unload while wedged in <1 s | v22/v23 (Stage 2 session 1) |
 | Bluetooth: LE `pair` during link setup (Finding 1 fix), BLE clicker (HoG), natural wedge recovered, stress (inquiry, power, 20 MB OBEX both ways, 10 min A2DP) | v24 (Stage 2 session 2) |
 | Bluetooth: wedge during pure A2DP detected (0031) and recovered (0029) in ~5 s | v25 (Stage 2 session 3, again in session 4) |
 | Bluetooth: UART2 without DMA (PIO) at 3.69 Mbaud: A2DP clean by ear, OBEX intact | v25-nodma (session 4; experiment, not the default) |
 | Bluetooth: no UART line errors under load with runtime PM `auto` (suspend race fixed, 100 ms autosuspend) | v26 (Stage 2 session 7) |
 | Bluetooth input devices cannot power the phone off (udev rule, logind watches only the power key) | rootfs, session 7 |
-| **Bluetooth Stage 2 complete** (summary under Current state) | v26 |
+| **Bluetooth Stage 2 complete** (summary in [bluetooth.md](bluetooth.md)) | v26 |
 | Touchscreen (maXTouch, factory NVM settings): taps within ~23 px, swipes, quiet idle IRQ | v29 (`build/hw/touch-20261219-121020`) |
 | Keys: volume up/down (autorepeat, both together), power (powers Debian off) | v32 (`build/hw/keys-20261219-225541`) |
 

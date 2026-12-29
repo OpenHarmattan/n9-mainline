@@ -25,6 +25,7 @@ tried.
 - `kernel/n9.config`: options added to `omap2plus_defconfig`.
 - `initramfs/`: the rescue system. `rootfs/`: files and programs added to Debian.
 - `scripts/`: build, boot and test scripts. Each explains its use at the top; read that before running it.
+- `docker/`: build containers. `tools/`: a small test program for the phone.
 - `host/`: setup for the PC. Ask before changing the owner's PC.
 
 ## Build and test
