@@ -1,7 +1,7 @@
 From f2b0de09c82e083cb5666987958c921b293caba5 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 20:55:58 +0100
-Subject: [PATCH 020/114] power: supply: bq2415x: Clear the LOW_CHG bit of the
+Subject: [PATCH 020/116] power: supply: bq2415x: Clear the LOW_CHG bit of the
  bq24153/6/8
 
 The bq24153, bq24156 and bq24158 have a LOW_CHG bit (register 5, bit 5)

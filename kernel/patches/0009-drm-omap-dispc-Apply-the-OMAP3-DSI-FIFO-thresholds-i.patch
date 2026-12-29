@@ -1,7 +1,7 @@
 From fc9a535c3f0965ce96d4acedab3a62eb922e90ad Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 15:38:52 +0100
-Subject: [PATCH 009/114] drm/omap: dispc: Apply the OMAP3 DSI FIFO thresholds
+Subject: [PATCH 009/116] drm/omap: dispc: Apply the OMAP3 DSI FIFO thresholds
  in stall mode
 
 dispc_ovl_compute_fifo_thresholds() has a branch for manually updated

@@ -1,7 +1,7 @@
 From acda36b01b6f9f52210069f3ccd4f55d736961ff Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 29 Dec 2026 17:33:52 +0100
-Subject: [PATCH 106/114] ARM: OMAP3: PM: Let DPLL3 stop for CORE OFF on 3630
+Subject: [PATCH 106/116] ARM: OMAP3: PM: Let DPLL3 stop for CORE OFF on 3630
 
 DM3730 advisory 1.84 (SPRZ319) rules out CORE OFF with DPLL3 locked, and
 advisory 1.85 allows DPLL3 to stop only with L3 at the rate of OPP50. So

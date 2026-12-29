@@ -1,0 +1,47 @@
+From 0ecb2be3746a5b5751daab53decb2c3317a8257c Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Tue, 29 Dec 2026 20:11:00 +0100
+Subject: [PATCH 112/116] ARM: OMAP3: PM: Set the oscillator start-up time of
+ the Nokia N9 and N950
+
+Without a start-up time from the board, vc.c lets the PRCM wait 10 ms for
+the system clock at every wake-up from CORE retention or OFF.
+
+Nokia's board files for both phones use 113 cycles of the 32 kHz clock,
+which is 3448 us: 3 ms for the oscillator, 200 us for the regulator and
+250 us of margin. The voltage setup time for OFF follows from it and
+becomes Nokia's 97 cycles.
+
+The rm696 port of Linux 6.18 found this and measured that wake-ups from
+CORE retention and OFF get 6.6 ms shorter.
+
+Link: https://github.com/zsavajji/linux_mainline_rm696
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ arch/arm/mach-omap2/pm.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/arch/arm/mach-omap2/pm.c b/arch/arm/mach-omap2/pm.c
+index 700869c9eae..8c14bf179a8 100644
+--- a/arch/arm/mach-omap2/pm.c
++++ b/arch/arm/mach-omap2/pm.c
+@@ -10,6 +10,7 @@
+ #include <linux/init.h>
+ #include <linux/io.h>
+ #include <linux/err.h>
++#include <linux/of.h>
+ #include <linux/pm_opp.h>
+ #include <linux/export.h>
+ #include <linux/suspend.h>
+@@ -61,6 +62,11 @@ void omap_pm_get_oscillator(u32 *tstart, u32 *tshut)
+ 
+ 	*tstart = oscillator.startup_time;
+ 	*tshut = oscillator.shutdown_time;
++
++	/* Nokia's board files: 3 ms oscillator, 200 us regulator, 250 us margin */
++	if (of_machine_is_compatible("nokia,omap3-n9") ||
++	    of_machine_is_compatible("nokia,omap3-n950"))
++		*tstart = 3448;
+ }
+ #endif
+ 

@@ -1,7 +1,7 @@
 From e99621ab0ef2bc63e0e18756ee4cb354bc64a948 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 23 Dec 2026 16:50:29 +0100
-Subject: [PATCH 075/114] iio: light: tsl2772: Wait for a valid measurement
+Subject: [PATCH 075/116] iio: light: tsl2772: Wait for a valid measurement
 
 Every change of a setting restarts the chip. A light reading shortly
 after that logs an error and returns the last value, measured with the

@@ -5,8 +5,8 @@ decisions in [decisions.md](decisions.md). Everything older is in [history.md](h
 
 **Last updated: 2026-12-29.** Baseline: Linux v7.4 + 97 patches, kernel version **v50** (branch `n9-v50` in
 `external/linux`, image `build/zImage-n9-v50`, rescue image `build/zImage-n9-v50-rescue`). `main` has **v54**, 110
-patches, merged on 2026-12-29 (OFF is off by default); it has not run Debian yet. Work in progress: **v55**, 114 patches, on
-branch `n9-off-mode-2`, run in rescue only.
+patches, merged on 2026-12-29 (OFF is off by default); it has not run Debian yet. Work in progress: **v56**, 116 patches, on
+branch `n9-off-mode-2`; v55 ran in rescue only, v56 is built.
 
 ## Start here: OFF mode
 
@@ -27,8 +27,8 @@ branch `n9-off-mode-2`, run in rescue only.
   OK.** Without the signal CORE OFF saves about
   1 mA so far (goal: 3). Untried: the OFF voltage sent over I2C4 (`SEL_OFF` 0).
 - **Test on the side:** boot Debian once with v54 and OFF disabled. Its modules are not installed there yet.
-- **Kernel branches** in `external/linux`: `n9-off` is the working branch, equal to `n9-v55`. Images
-  `build/zImage-n9-v55[-rescue]`, modules `build/modules-v55`; the same for v52 to v54.
+- **Kernel branches** in `external/linux`: `n9-off` is the working branch, equal to `n9-v56`. Images
+  `build/zImage-n9-v56[-rescue]`, modules `build/modules-v56`; the same for v52 to v55.
   `zImage-n9-v52-storm-rescue` is v52 before its interrupt fix: do not use it. Debian runs v52 with the modules already installed.
 - **One boot of v51 in 36 hung** before the initramfs, cause unknown. From v52 on the watchdog runs during boot, so a
   hang should end in a reset with its log in pstore: look there first. `sh build/hang-hunt.sh 20` repeats the test

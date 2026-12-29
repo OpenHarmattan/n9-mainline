@@ -1,0 +1,75 @@
+From aec2637dace214df00d685f8199663e09ada0c4f Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Tue, 29 Dec 2026 20:11:00 +0100
+Subject: [PATCH 113/116] ARM: OMAP3: cpuidle: Use Nokia's latencies on the N9
+
+The generic values for the 3630 are far from what Nokia measured on the
+N9. They let MPU retention (C3) start at 300 us of idle, where Nokia asks
+for 29 ms, and CORE OFF (C7) at 30 ms, where Nokia asks for 99 ms.
+
+Use Nokia's table. The rm696 port of Linux 6.18 found it and uses it too.
+
+Link: https://github.com/zsavajji/linux_mainline_rm696
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ arch/arm/mach-omap2/cpuidle34xx.c | 33 +++++++++++++++++++++++++++++++
+ 1 file changed, 33 insertions(+)
+
+diff --git a/arch/arm/mach-omap2/cpuidle34xx.c b/arch/arm/mach-omap2/cpuidle34xx.c
+index 95506005d91..4d6abb989a2 100644
+--- a/arch/arm/mach-omap2/cpuidle34xx.c
++++ b/arch/arm/mach-omap2/cpuidle34xx.c
+@@ -22,6 +22,7 @@
+ #include <linux/sched.h>
+ #include <linux/cpuidle.h>
+ #include <linux/export.h>
++#include <linux/of.h>
+ #include <linux/cpu_pm.h>
+ #include <asm/cpuidle.h>
+ 
+@@ -375,6 +376,35 @@ static struct cpuidle_driver omap3430_idle_driver = {
+ 	.safe_state_index = 0,
+ };
+ 
++/*
++ * The Nokia N9 as measured by Nokia (rm696_cpuidle_params in their kernel):
++ * latency to enter + to exit, and target residency, in us.
++ */
++static const struct {
++	unsigned int exit_latency;
++	unsigned int target_residency;
++} omap3_n9_idle_params[ARRAY_SIZE(omap3_idle_data)] = {
++	{ 60 + 42, 101 },
++	{ 87 + 59, 183 },
++	{ 185 + 67, 29177 },
++	{ 1928 + 381, 42648 },
++	{ 4624 + 987, 56119 },
++	{ 6391 + 1294, 77616 },
++	{ 14643 + 1175, 99114 },
++};
++
++static void __init omap3_n9_idle_init(void)
++{
++	int i;
++
++	for (i = 0; i < ARRAY_SIZE(omap3_n9_idle_params); i++) {
++		struct cpuidle_state *state = &omap3_idle_driver.states[i];
++
++		state->exit_latency = omap3_n9_idle_params[i].exit_latency;
++		state->target_residency = omap3_n9_idle_params[i].target_residency;
++	}
++}
++
+ /* Public functions */
+ 
+ /**
+@@ -393,6 +423,9 @@ int __init omap3_idle_init(void)
+ 	if (!mpu_pd || !core_pd || !per_pd || !cam_pd)
+ 		return -ENODEV;
+ 
++	if (of_machine_is_compatible("nokia,omap3-n9"))
++		omap3_n9_idle_init();
++
+ 	if (cpu_is_omap3430())
+ 		return cpuidle_register(&omap3430_idle_driver, NULL);
+ 	else

@@ -1,7 +1,7 @@
 From 843b6f972824f464c4c8ddf2268b6f7b6ecd94cb Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 29 Dec 2026 18:48:50 +0100
-Subject: [PATCH 109/114] ARM: OMAP3: hwmod: Do not wait for RESETDONE of the
+Subject: [PATCH 109/116] ARM: OMAP3: hwmod: Do not wait for RESETDONE of the
  I2C
 
 After CORE OFF the I2C modules come back reset, and they set RESETDONE
