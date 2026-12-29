@@ -1,4 +1,4 @@
-From 556994a87242aeb2ff3712fdb848bf5cc4d34773 Mon Sep 17 00:00:00 2001
+From de065195d267c7dc6d95f29868c263b051e09d36 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 29 Dec 2026 15:33:03 +0100
 Subject: [PATCH 096/107] ARM: OMAP3: PRM: Reboot the Nokia N9 with the global
@@ -13,19 +13,36 @@ be possible on the N9.
 Use the global software reset on the N9, as Nokia's 2.6.32 kernel does.
 Other boards keep the DPLL3 reset.
 
-The failure and this fix were found by the rm696 port of Linux 6.18.
+Unlike the DPLL3 reset, this one leaves the SDRC alone, and a reset during
+a read can then hang the SDRAM (advisory 1.51 in SPRZ319, erratum i520).
+Follow TI's workaround: put the SDRAM in self-refresh and idle the SDRC
+before the reset, from code in SRAM.
+
+The dead phone and the use of this reset were found by the rm696 port of
+Linux 6.18.
 
 Link: https://github.com/zsavajji/linux_mainline_rm696
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
- arch/arm/mach-omap2/prm3xxx.c | 25 +++++++++++++++++++------
- 1 file changed, 19 insertions(+), 6 deletions(-)
+ arch/arm/mach-omap2/prm3xxx.c  | 30 ++++++++++++----
+ arch/arm/mach-omap2/sram.c     |  5 +++
+ arch/arm/mach-omap2/sram.h     |  3 ++
+ arch/arm/mach-omap2/sram34xx.S | 64 ++++++++++++++++++++++++++++++++++
+ 4 files changed, 96 insertions(+), 6 deletions(-)
 
 diff --git a/arch/arm/mach-omap2/prm3xxx.c b/arch/arm/mach-omap2/prm3xxx.c
-index 1b5d08f594a..e7f49e16541 100644
+index 1b5d08f594a..05510982b4e 100644
 --- a/arch/arm/mach-omap2/prm3xxx.c
 +++ b/arch/arm/mach-omap2/prm3xxx.c
-@@ -128,16 +128,20 @@ u32 omap3_prm_vcvp_rmw(u32 mask, u32 bits, u8 offset)
+@@ -27,6 +27,7 @@
+ #include "cm3xxx.h"
+ #include "cm-regbits-34xx.h"
+ #include "clock.h"
++#include "sram.h"
+ 
+ static void omap3xxx_prm_read_pending_irqs(unsigned long *events);
+ static void omap3xxx_prm_ocp_barrier(void);
+@@ -128,16 +129,24 @@ u32 omap3_prm_vcvp_rmw(u32 mask, u32 bits, u8 offset)
  	return omap2_prm_rmw_mod_reg_bits(mask, bits, OMAP3430_GR_MOD, offset);
  }
  
@@ -41,17 +58,21 @@ index 1b5d08f594a..e7f49e16541 100644
 - * return value.
 + * recommended way to restart the SoC, considering Errata i520.  Boards
 + * that cannot use it get the global software reset instead, see
-+ * omap3xxx_prm_init().  No return value.
++ * omap3xxx_prm_init(), with the workaround for i520.  No return value.
   */
 -static void omap3xxx_prm_dpll3_reset(void)
 +static void omap3xxx_prm_reset_system(void)
  {
 -	omap2_prm_set_mod_reg_bits(OMAP_RST_DPLL3_MASK, OMAP3430_GR_MOD,
++	if (omap3xxx_prm_reset_bit == OMAP_RST_GS_MASK &&
++	    _omap3_sram_global_reset)
++		_omap3_sram_global_reset();
++
 +	omap2_prm_set_mod_reg_bits(omap3xxx_prm_reset_bit, OMAP3430_GR_MOD,
  				   OMAP2_RM_RSTCTRL);
  	/* OCP barrier */
  	omap2_prm_read_mod_reg(OMAP3430_GR_MOD, OMAP2_RM_RSTCTRL);
-@@ -665,7 +669,7 @@ static struct prm_ll_data omap3xxx_prm_ll_data = {
+@@ -665,7 +674,7 @@ static struct prm_ll_data omap3xxx_prm_ll_data = {
  	.assert_hardreset = &omap2_prm_assert_hardreset,
  	.deassert_hardreset = &omap2_prm_deassert_hardreset,
  	.is_hardreset_asserted = &omap2_prm_is_hardreset_asserted,
@@ -60,7 +81,7 @@ index 1b5d08f594a..e7f49e16541 100644
  	.clear_mod_irqs = &omap3xxx_prm_clear_mod_irqs,
  	.vp_check_txdone = &omap3_prm_vp_check_txdone,
  	.vp_clear_txdone = &omap3_prm_vp_clear_txdone,
-@@ -673,6 +677,15 @@ static struct prm_ll_data omap3xxx_prm_ll_data = {
+@@ -673,6 +682,15 @@ static struct prm_ll_data omap3xxx_prm_ll_data = {
  
  int __init omap3xxx_prm_init(const struct omap_prcm_init_data *data)
  {
@@ -76,3 +97,118 @@ index 1b5d08f594a..e7f49e16541 100644
  	omap2_clk_legacy_provider_init(TI_CLKM_PRM,
  				       prm_base.va + OMAP3430_IVA2_MOD);
  	if (omap3_has_io_wakeup())
+diff --git a/arch/arm/mach-omap2/sram.c b/arch/arm/mach-omap2/sram.c
+index ac26ae4c904..a161398b380 100644
+--- a/arch/arm/mach-omap2/sram.c
++++ b/arch/arm/mach-omap2/sram.c
+@@ -294,12 +294,17 @@ static inline int omap243x_sram_init(void)
+ /* DPLL3's M2 divider and the SDRC's refresh rate, see sram34xx.S */
+ u32 (*_omap3_sram_core_dpll_m2)(u32 m2, u32 rfr0, u32 loops, u32 inc, u32 rfr1);
+ 
++/* The global software reset with the SDRAM in self-refresh, see sram34xx.S */
++void (*_omap3_sram_global_reset)(void);
++
+ void omap3_sram_restore_context(void)
+ {
+ 	omap_sram_reset();
+ 
+ 	_omap3_sram_core_dpll_m2 = omap_sram_push(omap3_sram_core_dpll_m2,
+ 						  omap3_sram_core_dpll_m2_sz);
++	_omap3_sram_global_reset = omap_sram_push(omap3_sram_global_reset,
++						  omap3_sram_global_reset_sz);
+ 	omap_push_sram_idle();
+ }
+ 
+diff --git a/arch/arm/mach-omap2/sram.h b/arch/arm/mach-omap2/sram.h
+index b3e5c16feb9..49763a849fb 100644
+--- a/arch/arm/mach-omap2/sram.h
++++ b/arch/arm/mach-omap2/sram.h
+@@ -16,6 +16,9 @@ extern void omap3_sram_restore_context(void);
+ extern u32 omap3_sram_core_dpll_m2(u32 m2, u32 rfr0, u32 loops, u32 inc,
+ 				   u32 rfr1);
+ extern unsigned long omap3_sram_core_dpll_m2_sz;
++extern void omap3_sram_global_reset(void);
++extern unsigned long omap3_sram_global_reset_sz;
++extern void (*_omap3_sram_global_reset)(void);
+ extern u32 (*_omap3_sram_core_dpll_m2)(u32 m2, u32 rfr0, u32 loops, u32 inc,
+ 				       u32 rfr1);
+ 
+diff --git a/arch/arm/mach-omap2/sram34xx.S b/arch/arm/mach-omap2/sram34xx.S
+index 410a2f21de6..11acf377512 100644
+--- a/arch/arm/mach-omap2/sram34xx.S
++++ b/arch/arm/mach-omap2/sram34xx.S
+@@ -21,6 +21,7 @@
+ #include "iomap.h"
+ #include "sdrc.h"
+ #include "cm3xxx.h"
++#include "prm3xxx.h"
+ 
+ /*
+  * This file needs be built unconditionally as ARM to interoperate correctly
+@@ -184,3 +185,66 @@ ENDPROC(omap3_sram_core_dpll_m2)
+ 
+ ENTRY(omap3_sram_core_dpll_m2_sz)
+ 	.word	. - omap3_sram_core_dpll_m2
++
++/* CM_IDLEST1_CORE polls before the reset is done anyway, some 0.1 s at most */
++#define SDRC_IDLE_POLLS			0x40000
++
++/* PRM_RSTCTRL bit settings */
++#define RST_GS_MASK			0x2
++
++/*
++ * omap3_sram_global_reset - reset the SoC with the global software reset
++ *
++ * This reset does not reach the SDRC. If it comes during a read, the SDRC and
++ * the SDRAM hang afterwards (DM3730 advisory 1.51, SPRZ319; erratum i520), so
++ * put the SDRAM in self-refresh and idle the SDRC first.
++ *
++ * Call with interrupts off. Does not return.
++ */
++	.align	3
++ENTRY(omap3_sram_global_reset)
++	mrc	p15, 0, r0, c1, c0, 0
++	bic	r0, r0, #0x800		@ disable branch prediction
++	mcr	p15, 0, r0, c1, c0, 0
++	dsb				@ flush buffered writes to interconnect
++	isb
++
++	/* Read each register now: no TLB miss may follow without the SDRAM */
++	ldr	r0, reset_prm_rstctrl
++	ldr	r1, [r0]
++	orr	r1, r1, #RST_GS_MASK
++	ldr	r2, reset_cm_idlest1_core
++	ldr	r3, [r2]
++	ldr	r4, reset_cm_iclken1_core
++	ldr	r5, [r4]
++	bic	r5, r5, #EN_SDRC_MASK
++	ldr	r6, reset_sdrc_power
++	ldr	r7, [r6]
++	orr	r7, r7, #SRFRONIDLEREQ_MASK
++	mov	r8, #SDRC_IDLE_POLLS
++
++	str	r7, [r6]		@ enable self refresh on idle
++	ldr	r7, [r6]		@ posted-write barrier for SDRC
++	str	r5, [r4]		@ disable iclk bit for SDRC
++1:	ldr	r3, [r2]
++	tst	r3, #ST_SDRC_MASK
++	bne	2f			@ SDRC is idle
++	subs	r8, r8, #1
++	bne	1b
++2:	str	r1, [r0]
++	ldr	r1, [r0]		@ posted-write barrier for PRM
++3:	b	3b
++
++	.align
++reset_prm_rstctrl:
++	.word OMAP3430_PRM_RSTCTRL
++reset_cm_idlest1_core:
++	.word OMAP34XX_CM_REGADDR(CORE_MOD, CM_IDLEST)
++reset_cm_iclken1_core:
++	.word OMAP34XX_CM_REGADDR(CORE_MOD, CM_ICLKEN1)
++reset_sdrc_power:
++	.word OMAP34XX_SDRC_REGADDR(SDRC_POWER)
++ENDPROC(omap3_sram_global_reset)
++
++ENTRY(omap3_sram_global_reset_sz)
++	.word	. - omap3_sram_global_reset

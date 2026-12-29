@@ -1,4 +1,4 @@
-From 6e2b6762d4000ac2c8f5e9f252182e1a35b30796 Mon Sep 17 00:00:00 2001
+From 773799732a240f09cc5bb17d26166e443d05e0e6 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 29 Dec 2026 15:37:06 +0100
 Subject: [PATCH 099/107] ARM: OMAP3: PM: Restore SDRC_POWER after CORE OFF on

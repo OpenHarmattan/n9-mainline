@@ -1,4 +1,4 @@
-From 0e2e97ded13dc0c54289a7e0be54d07104af8ef4 Mon Sep 17 00:00:00 2001
+From 9a8a791b9086e9c25e65b3585aa77864f10d663e Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 29 Dec 2026 15:37:06 +0100
 Subject: [PATCH 102/107] ARM: OMAP3: PM: Hold GPIO outputs over PER OFF on

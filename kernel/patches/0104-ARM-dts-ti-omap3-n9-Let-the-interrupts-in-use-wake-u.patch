@@ -1,4 +1,4 @@
-From 4fd12ad84c29730b730393f968a6732d81f16788 Mon Sep 17 00:00:00 2001
+From 7118b6cab3e91af4ea14ddee9fcdc0c1a433c1ae Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 29 Dec 2026 15:37:44 +0100
 Subject: [PATCH 104/107] ARM: dts: ti: omap3-n9: Let the interrupts in use

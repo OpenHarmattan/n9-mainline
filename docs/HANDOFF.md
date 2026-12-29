@@ -18,7 +18,9 @@ What works is listed in the [README](../README.md#what-works), with test details
 ## Next steps
 
 1. **Kernel (the focus here):** OFF mode first (Harmattan idles at 3 mA, we at 16-19), see
-   [power.md](hardware/power.md). Then cameras, NFC, GPS, FM radio, TV out and Bluetooth call audio.
+   [power.md](hardware/power.md). Branch `n9-off-mode`, [design](superpowers/specs/2026-12-29-n9-off-mode-design.md),
+   [plan for stages 1 and 2](superpowers/plans/2026-12-29-n9-off-mode-stages-1-2.md). v51 (safe reboot) and v52
+   (groundwork, OFF refused) are built but **not run on the phone yet**: `scripts/reboot-test.sh` with v51 comes first. Then cameras, NFC, GPS, FM radio, TV out and Bluetooth call audio.
 2. **Harmattan on Qt 6:** a friend of the owner is doing the recompilation, so it is not a task here. The GPU moves
    up if that work needs it. Background in [desktop.md](desktop.md).
 

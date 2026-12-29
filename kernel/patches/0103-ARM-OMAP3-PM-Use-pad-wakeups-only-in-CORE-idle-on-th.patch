@@ -1,4 +1,4 @@
-From 7339ab3a419177ffa0d31e62990ffa14d32af2c7 Mon Sep 17 00:00:00 2001
+From 71c53bfe29404640ae7128ddd93d0dc78e58b5c9 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 29 Dec 2026 15:37:44 +0100
 Subject: [PATCH 103/107] ARM: OMAP3: PM: Use pad wakeups only in CORE idle on
@@ -76,10 +76,10 @@ index d599f7caff9..2841b52e8e2 100644
  	omap3_dpll1_notifier_init();
  	return ret;
 diff --git a/arch/arm/mach-omap2/prm3xxx.c b/arch/arm/mach-omap2/prm3xxx.c
-index e7f49e16541..923ccf79150 100644
+index 05510982b4e..e24a3e2fded 100644
 --- a/arch/arm/mach-omap2/prm3xxx.c
 +++ b/arch/arm/mach-omap2/prm3xxx.c
-@@ -426,6 +426,39 @@ static void omap3_prm_reconfigure_io_chain(void)
+@@ -431,6 +431,39 @@ static void omap3_prm_reconfigure_io_chain(void)
  	omap2_prm_read_mod_reg(WKUP_MOD, PM_WKST);
  }
  

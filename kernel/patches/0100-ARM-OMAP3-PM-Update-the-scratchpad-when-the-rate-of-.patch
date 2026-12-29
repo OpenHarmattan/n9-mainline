@@ -1,4 +1,4 @@
-From 3997d9a1cfc4f0086d4ec88041618cebb54f2682 Mon Sep 17 00:00:00 2001
+From a111bf7d3f67022c3c0bed2d31590bac779ec918 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 29 Dec 2026 15:37:06 +0100
 Subject: [PATCH 100/107] ARM: OMAP3: PM: Update the scratchpad when the rate

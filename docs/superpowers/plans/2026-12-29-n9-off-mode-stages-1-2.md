@@ -50,6 +50,7 @@
 
 - [ ] **Step 1:** Write the script. Each round: start `NOLO_WAIT=180 scripts/wait-nolo.sh IMAGE`, wait up to 90 s for SSH to the rescue system, log `/proc/sys/kernel/random/boot_id`, `uname -r` and the reset source (`/sys/class/watchdog/watchdog0/bootstatus`), then run `reboot`. A round is `NOLO` when the waiter loads the image again and the boot ID differs, `HARMATTAN` when USB shows Nokia's 0421 with another product ID, `DEAD` when neither happens in 180 s. Stop at the first `DEAD` or `HARMATTAN`, since only the owner can go on from there. Refuse to start if `pgrep -f wait-nolo` finds one.
 - [ ] **Step 2:** `shellcheck scripts/reboot-test.sh` prints nothing.
+- [ ] **Changed after the review:** the script resets once with sysrq-b before the orderly reboots, because the watchdogs can still save the phone then. The reset runs from SRAM with the SDRAM in self-refresh (advisory 1.51).
 - [ ] **Step 3 (owner present):** `scripts/reboot-test.sh build/zImage-n9-v51-rescue 10`. Pass: 10 rounds, none `DEAD`. Write down how many were `NOLO`: this answers the open item about the USB mode.
 - [ ] **Step 4 (owner present):** Boot v51 Debian and run `systemctl reboot` once. Pass: NOLO or Harmattan without help.
 - [ ] **Step 5 (owner present):** In the rescue system, `echo c >/proc/sysrq-trigger` with a waiter running. Pass: it comes back within 60 s, and the next boot has the panic in `/sys/fs/pstore`.
