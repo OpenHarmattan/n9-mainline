@@ -105,16 +105,16 @@ and possibly Bluetooth keys, firmware and data from your phone.
 
 | Folder | Contents |
 |---|---|
-| `kernel/` | Patches, configuration, base version, and series prepared for upstream |
+| `kernel/` | Patches, configuration, base version, debug patches, and series prepared for upstream |
 | `initramfs/` | The rescue system built into the kernel |
 | `rootfs/` | Files and programs added to Debian |
 | `scripts/` | Build, boot and test scripts |
 | `host/` | Setup files for the PC |
 | `docs/` | Designs, plans and research |
 
-[`docs/HANDOFF.md`](docs/HANDOFF.md) is the raw working log: long and messy, but it has the details and
-measurements behind almost everything. The project was called `n9-refresh` at first, so older notes use
-that name. Much of the code and documentation is written with Claude, an AI assistant, and tested on
+Start with [`docs/HANDOFF.md`](docs/HANDOFF.md) for the current state and next steps, and
+[`docs/hardware/`](docs/hardware/README.md) for what was found out about each part of the phone. The project
+was called `n9-refresh` at first, so older notes may use that name. Much of the code and documentation is written with Claude, an AI assistant, and tested on
 the real phone.
 
 ## Plans

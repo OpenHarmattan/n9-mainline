@@ -1,0 +1,169 @@
+# Idle power
+
+Moved from `docs/HANDOFF.md` on 2026-12-29, wording unchanged.
+
+**Idle power: 19 mA dark with a SIM in and the modem off (v46a, 2026-12-24); the 35-36 mA below were without a SIM.** **35-36 mA dark on v36 (2026-12-20). Chips and unused domains ruled out since.
+Stock idles at 3 mA, 8 mA when held at retention. Parked; see "Parked" below.** Use `scripts/power-log.sh` (modes `panel`, `ret`, `modem`, `chips`, `rest`, `dpll`; each 1.5-3 min unplugged).
+**cpufreq/cpuidle: CORE and PER retention done on v35 (2026-12-20, branch `n9-core-retention`, merged into `main`).**
+Modules identical to v34's. Results:
+- **v35-rescue, cable out** (`build/hw/coreret-20261220-103623/`): idle phase of 29 s: CORE in retention 87 % of the time
+  (281 times), PER 90 %. With a checksum of 4 MB in RAM every 2 s: CORE 78 % (283 times), 13 checksums, 0 wrong.
+  **So CORE does retain with DPLL3 locked; workaround 2 is not needed.** Only 13 checksums: a longer run would say more.
+- PER retains with the cable in, too; CORE stays ON then (musb). Both watchdogs fed, up > 3 min, no kernel errors.
+- **v35 Debian, cable in** (`build/hw/pmstress-20261220-104043/`): voltages match at 300/600/800 MHz, 670 checksums, 0 wrong.
+  The udev rule `72-n9-runtime-pm.rules` is in `/srv/n9-rootfs`; UART3 suspends with it. CORE retention in Debian is
+  not tested (the NFS root needs the cable).
+- **Power measured** (`scripts/power-log.sh`, `build/hw/power-20261220-110610/`, v35-rescue, cable out, fb0 blank = 1
+  (**but the owner saw the display on during the run**, so the figures include the panel),
+  LEDs off, one boot, alternating phases of 2 min, gauge read every 2 s):
+  all states allowed 82.7 / 82.3 / 82.8 mA (CORE in retention 90 %), C4 and deeper disabled 82.6 / 82.6 / 82.6 mA
+  (CORE 0 %); C1 only 153 mA. ~346 mW at 4.19 V. **So C3 saves ~70 mA and CORE retention nothing measurable (< 1 mA).**
+  Gauge not checked against a meter; an offset would shift all phases alike, not the differences.
+- Checksums with CORE retention at 79 %: 105, 0 wrong (with the earlier 13: 118).
+- `wait-nolo.sh` now takes any USB port. It only watched 8-4; the cable went back into 8-5 and the phone booted Harmattan.
+- **Update 2026-12-20 ~11:20 CET: the panel was lit in the run above; with it dark, idle is ~51 mA (~212 mW).**
+  `scripts/power-log.sh panel` (`build/hw/power-20261220-111814/`, v35-rescue, cable out, 25 s phases): dark 59.9 (one
+  4 s bump to 95 mA, cause unknown; otherwise 51), lit 100.0, dark again 50.9 mA. Panel and display path ~49 mA with console text.
+  - Cause (`scripts/panel-check.sh`, `build/hw/panel-*/`): DRM's first connector poll, 10 s after omapdrm binds
+    (~14.5 s after boot), sends one hotplug event; fbdev then commits the mode again and lights the panel, and
+    fb0/blank still reads 1. The scripts blanked before that. Writing 1 works (vmmc2 to 0 users at once) and, after the
+    poll, holds (watched 32 s). `power-log.sh` and `core-ret.sh` now wait for 20 s uptime; check vmmc2's users, not fb0/blank.
+  - A normal boot is not affected for long: consoleblank=60 blanks after the poll.
+  - Retention voltage is set up: PRM_VOLTCTRL 0xA (AUTO_RET), VC command 0x30201E00 (on 1.2 V, retention 0.975 V).
+    Registers only, the rails were not measured.
+  - Repeated dark (`power-log.sh ret`, `build/hw/power-20261220-112055/`): 51.0 / 50.8 mA with CORE retention, 51.7 / 51.5
+    without (6 samples each, sd up to 1.1). So retention saves about 1 mA at most; the conclusion stands.
+- **The modem was on, ~15 mA** (`power-log.sh modem`, `build/hw/power-20261220-112352/`): 51.0 mA as booted, 36.7 / 35.7 mA
+  (~150 mW) with cmt_en (GPIO 23) held low; the step comes within one sample. Not driven by our kernel, the line read high.
+  Patch 0045 holds it low with a GPIO hog (LOCAL now 0046); kernel v36 = v35 + 0045, DT only. **A modem driver must remove the hog.**
+  **Confirmed on v36-rescue** (`build/hw/power-20261220-112940/`): dark 36.1 / 35.1 mA, lit 83.8, CORE retention 93 %, no errors.
+  Supplies in use with the cable out and the panel dark: only VEMMC, vio, VDD1/ABB and the TWL's own (vintana1/2, vintdig,
+  vpll1). The USB, Wi-Fi, panel and VAUX supplies are off.
+  - Do not use the trace option "stacktrace" with return probes: the ARM unwinder oopsed and the console hung.
+- **Chips ruled out, DPLL3 is the lead (2026-12-20 ~11:55 CET, v36-rescue, cable out, 20 s phases, branch `n9-idle-chips`).**
+  - `power-log.sh chips` (`build/hw/power-20261220-114423/`): 35.3-36.2 mA in every phase, with the lines of Bluetooth (wake
+    only; reset, GPIO 26, is in mode 7 with a pull-down, so not driven), GPS, NFC, DAC33, and FM/LED/vibra/TV-out held low one
+    after another. No change needed for them. NOLO leaves most of these lines undriven with the input buffer off, so "in 0" says nothing.
+  - `power-log.sh rest` (`build/hw/power-20261220-115103/`): SGX off and CAM in retention 35.0 / 35.3 mA, both on but idle 36.0,
+    eMMC unbound too 34.7. At most ~1 mA each, within the noise. SGX and CAM never leave "on, inactive" by themselves
+    after boot; a software wake and sleep of their clock domains (CM_CLKSTCTRL 2, 1, 3) makes them go.
+  - VAUX1 and VMMC1 are on until the regulator cleanup ~34 s after boot, then off in the TWL's registers too.
+  - **The oscillator never stops:** with GPIO 92 high the front (white) and back (red) lights show sys_clkreq; they were steady (owner)
+    while CORE was in retention 96 % of the time (45.5 mA with them lit). CM_AUTOIDLE_PLL reads 0x8: DPLL3 is always
+    locked, by our patch 0043 (advisory 1.85, workaround 1). That keeps the oscillator on;
+    the current with DPLL3 stopping is below.
+  - **DPLL3 measured (owner's OK, one-off, `power-log.sh dpll`, `build/hw/power-20261220-115419/`):** locked 34.7 / 35.0 mA,
+    automatic **30.5 mA** (6 samples each), so stopping it saves ~4.5 mA (13 %). 11 checksums, 0 wrong, no crash, over ~40 s:
+    too short to call it safe. The lights were on for the second half but nobody watched them; that phase's mostly 35-36 mA, checksums
+    included, against 45.5 with them steadily lit suggests they were mostly dark, so the oscillator did stop. Not confirmed by eye. Back to locked afterwards. **~30 mA remain unexplained, so DPLL3 is a part, not the main cause.**
+  - A proper fix is workaround 2, as Nokia: DPLL3 automatic only around CORE idle, with L3 at OPP50 and VDD2 at OPP100's voltage
+    (reference: `clkt34xx_dpll3m2.c`, `omap3_l3_idle_enter()`). Never ship automatic mode without it. The `dpll` mode needs the owner's OK each time.
+- **Stock Harmattan: 3 mA (2026-12-20 ~12:08-12:18 CET, `scripts/stock-power.sh`, `build/hw/stock-power-20261220-121803/`).** Cable out, 10 min:
+  - BATTERY_CURRENT (positive = discharging) settled in ~2 min, then 3.5 mA mean with a sample every 2 s (n 106) and 3.0 mA every 10 s
+    (n 31, min 3, max 4), ~4.20 V, ~13 mW. So the sampling costs little, and **~32 mA of our 35-36 mA is real, not a gauge offset**.
+  - Idle states over the last 150 s: C7 98 % of the time, CORE OFF for as long; PER OFF most of the whole uptime; SGX, CAM, DSS and
+    USB host OFF. **Stock's 3 mA is with OFF mode, so this run cannot say how much is OFF itself and how much the TWL's sleep
+    scripts, which OFF triggers.** Answered by the retention run below: OFF is ~5 mA.
+  - Stock's regulators at that moment (kernel state, not the TWL's registers): vmmc1, vmmc2, vaux1, vpll2, vintana1/2, vintdig, vpll1, vio
+    "enabled"; vemmc, vsim, vaux2/3/4, vdac, VUSB* and vsdio off. 3 mA in spite of that, so some may be in a TWL sleep
+    mode (not checked).
+  - Limits: the value is BME's, in whole mA; its gauge plugin has a `_current_gain`, not checked. The coulomb counter did not move (its
+    unit looks like mAh, too coarse). Display files read "enabled" throughout, so they do not prove the panel dark; 3 mA does.
+    Flight mode, Wi-Fi, Bluetooth and the standby screen were as asked, not confirmed in the log. The phone clock was wrong (2011).
+  - Aegis refuses I2C to everyone but BME (EPERM on I2C_RDWR and I2C_SMBUS, also as devel-su root), hence Nokia's `bmedatalogger`.
+    So the TWL's registers cannot be read on stock that way either.
+  - The log also has cpuidle, pm_debug, interrupt and regulator snapshots (start, middle of each phase, end) for comparison.
+  - By the way: BME says the battery is LI4V35, 4350 mV maximum; our kernel charges to 4.20 V.
+- **Stock held at retention: 8.0 mA (2026-12-20 16:25-16:31 CET, `scripts/stock-power.sh ret`, `build/hw/stock-power-20261220-163052/`).**
+  `pm_debug/enable_off_mode` 1 -> 0 -> 1 as root (it reads back, so Aegis allows it), cable out, a sample every 10 s:
+  - OFF 3.2 mA (n 5), retention **8.0 mA** (n 10, every sample 8), OFF again 3.3 mA (n 7). CORE OFF 97-98 % of the time in the OFF phases,
+    CORE in retention 97-98 % in the other. So OFF saves ~5 mA, and stock in the state we reach draws ~27 mA less than we do.
+  - DSS, CAM and USBHOST were in RET then, SGX and IVA2 OFF.
+- **The TWL's sleep settings are not the cause (desk work):** its sleep script and remaps act when the SoC drops nSLEEP1 (sys_off_mode),
+  which needs OFF; sys_clkreq (its third input) never drops while DPLL3 is locked. Our registers (decoded from the `chips` run) differ from
+  Nokia's in VDD1 (sleep: SLEEP, Nokia's OFF) and the LDOs (SLEEP, Nokia's ACTIVE). Nokia's whole table and scripts are in the reference's `twl4030-power.c`
+  (`n9_rconfig`, `n9_scripts`), needed for OFF mode only. With them the N9 must reboot by the global software reset:
+  the reference's phone stayed dead until a battery pull otherwise (its NOTES.md, "CORE OFF").
+- Our registers at idle look clean (`build/hw/coreret-20261220-103623/`): CORE and PER functional clocks 0, IVA2 RET, EMU off.
+- **Half-powered chips, speaker amp, panel reset: ruled out (2026-12-20 ~16:35-16:45 CET, v36-rescue, 20 s phases).**
+  - `power-log.sh supply` (`build/hw/power-20261220-163830/`): as booted 35.8 / 36.3 mA; VAUX1 on 44.0 (the touch chip runs); VMMC2 on too 44.5;
+    both on with touch (GPIO 81) and camera (97) in reset 34.7; both off, resets held 34.2. Group registers read back 0x2e / 0x00, so the writes took
+    (the state and voltage reads in the log are empty, a script flaw). So the supplies cost nothing by themselves and leaving them off is fine.
+  - `power-log.sh amp` (`build/hw/power-20261220-164150/`): TWL GPIO 7 (speaker amp enable) floats on our kernel, an input without a pull. Driven low 36.5,
+    panel reset (GPIO 87) low too 35.0, as booted 36.0 / 35.5 mA. No saving, but the pin should still be driven low once there is an audio driver.
+  - The flash chip (AS3645A) holds its reset values, output off (read over I2C). Full dump with the cable out in the `supply` log: TWL, pads, GPIO, clocks.
+    All DPLLs but DPLL3 (and the MPU's, awake) stopped, no functional clocks, TWL codec and USB PHY off.
+- **6.18 reference, rescue shell, OFF mode off** (`scripts/idle-compare.sh`, `build/hw/idle-6.18.55-n9-reference-ga036c7b31b72-20261220-164746/`): 59-64 mA, CORE and PER
+  never in retention (UART3's clock on, VAUX1 on), so not comparable as it is. Its retention command voltage is the same as ours (0x1E).
+  `idle-compare.sh diff DIR1 DIR2` lists the registers that differ. **End a reference session with `poweroff`, never a reboot into our kernel** (TWL scripts, above).
+- **Retention voltage (`power-log.sh volt`, `build/hw/power-20261220-165406/`, 20 s phases):** RET command 0.975 V 36.0 / 36.0 mA, 1.2 V 38.5,
+  stock's 0.8375 V 35.0 (VOLTSETUP1 raised to 0x110 for it), 3 checksums, 0 wrong. So the drop does happen, and stock's value would save ~1 mA.
+- **SDRAM CKE pads (`power-log.sh cke`, `build/hw/power-20261220-165627/`):** 0x0118 (pull-up) 35.7 / 36.5 mA, 0x0100 (as the reference, after Nokia and
+  SPRZ319F 1.40) 35.8. No saving, 0 of 3 checksums wrong. Worth taking over with OFF mode.
+**Parked (2026-12-20).** Ideas not tried, in the order I would take them:
+  - a known-good to compare with: the 6.18 reference made to retain in the rescue shell (UART3's clock and its CORE blocker), at the same gauge;
+  - our drivers loaded in the rescue image (or v36 Debian with its root off NFS): Harmattan's drivers may put a chip to sleep that nobody does here;
+  - whether the SDRAM really enters self-refresh in retention (omap3_do_wfi asks for it; not verified).
+  Also boot v36 Debian once (DT change only, modules as v35's).
+(b) OFF mode as its own design; worth ~5 mA (measured on stock), so after the retention waste. All warnings below still hold (secure RAM, advisories 1.84/1.85,
+  SDRC, GPIO pads): do not just enable it.
+(c) DPLL3 workaround 2, ~4.5 mA (above).
+  **Done on v47 (2026-12-24), off by default** (`echo 1 >/sys/module/dpll3_idle/parameters/enable`, or `dpll3_idle.enable=1`). [Design](../superpowers/specs/2026-12-24-n9-dpll3-idle-design.md).
+  - `power-log.sh dpll3` (`build/hw/power-20261224-110541-v47-dpll3/`): locked 18.5, stopping 16.0, locked 18.8, stopping 16.2 mA, CORE retention 96-97 %. So 2.5 mA, not the 4.5 of 2026-12-20 (then without a SIM and without the rate change).
+  - `power-log.sh soak` (`build/hw/power-20261224-111352-v47-soak/`): 5 min, 1,989 stops, 133 checksums of 4 MB, 0 wrong.
+  - About 30 % of the retention entries were refused, because a clock was still on; which one is not known (a guess: I2C, from reading the gauge every 2 s).
+  - Both SDRC chip selects are in use (refresh 0x5b701 each). The reference port's switch only programs the first.
+  - With USB plugged in CORE does not retain, so on Debian over NFS `stops` stays 0: there the test only shows that nothing else broke (`build/hw/v47/debian.txt`).
+Background on the patches:
+- **0041, the running OMAP watchdog.** hwmod kept it in no-idle, and then CORE never idles although
+  every status bit looks idle (found by the reference, NOTES.md "CORE retention found: the watchdog"). 0041: ti-sysc,
+  force idle only.
+- v34's clocks decoded: CORE_FCLKEN1 0x16000 = UART1, UART2, I2C2; FCLKEN3 0x6 = temperature sensor (0042) and USB TLL;
+  PER 0x40800 = UART3, UART4. 0044 turns UART1/4 and the USB host off; UART3 gets a 3 s autosuspend (rcS, and udev
+  `72-n9-runtime-pm.rules`, in the live `/srv/n9-rootfs` since 2026-12-20). UART2 stays on while Bluetooth is up.
+- **Memory safety, 0043:** TI's SPRZ319 advisory 1.85 (read in TI's PDF): DPLL3 in automatic mode, as mainline sets
+  it, can release the SDRAM controller before DPLL3 locks on a wake from CORE retention. Harmless only while CORE never
+  idles. **Never boot a kernel with 0041 but without 0043.** Workaround 1 (DPLL3 always locked) is in. CORE
+  retains with it (above). Advisory 1.84 rules it out for OFF and open switch retention, so OFF mode has to solve this again.
+- Later: I2C's 1 s autosuspend (the script sets 0 at run time), PRM_CLKSETUP 10 ms -> 3.45 ms as stock.
+- Kernel tree: `external/linux` is on branch `n9-v36` (= the exported patches); before it `n9-v35c` (= the exported patches; same code as the booted `n9-v35b`,
+  only the messages differ); `n9` is still v34, `n9-v35` a superseded draft.
+First half, for reference:
+First half done on v34 (2026-12-19; v33 before it: `build/hw/pm-20261219-231544/`). Phone off.
+- **v34 needs its own modules** (now in `/srv/n9-rootfs`; same release string). To boot v33 or older, first
+  put its modules back: `build/modules-v33` has v33's, the module step is `scripts/build-rootfs.sh modules`.
+- **VDD1 fixed (patch 0040).** Before it, cpufreq wrote the TWL's VDD1_VSEL over I2C1, while `twl-core`'s
+  SMARTREFLEX_ENABLE gives VDD1 to the SoC's voltage controller, whose "on" level stayed 1.2 V. By the
+  reference's account the TWL then ignores VDD1_VSEL, so **every kernel before v34 may have run 800 MHz at
+  1.2 V instead of 1.325 V all the time** (since cpufreq_dt loaded, v20 or earlier). Not proven: the rail was
+  never measured. Keep it in mind for unexplained crashes on older kernels (the OBEX-push one); no link shown.
+  `scripts/pm-stress.sh` on v34: controller and processor match the OPP at 300/600/800 MHz, 678 checksums
+  with 0 wrong, 446 clock changes. `systemctl reboot` works (NOLO within 9 s, v34 again), although
+  cpufreq goes to its suspend OPP (300 MHz, 1.0125 V) on the way down.
+- **C3 works:** 94 % of 20 s idle in C3, clock mostly 300 MHz. v33 was ~100 % C1 because `omap3_isp` keeps
+  its IOMMU, and so `cam_pwrdm`, on from probe. `CONFIG_VIDEO_OMAP3` is therefore off; **the camera phase
+  must turn it on again and fix that** (the IOMMU attached only while streaming, or runtime PM for the ISP).
+- C4 is never chosen. C5 (CORE retention asked for) 84 times early in boot, but CORE and PER never left ON.
+  Functional clocks still on: UART1-4 (no autosuspend on the ports without a device), I2C2, and the USB
+  host (`usbhshost` + EHCI/OHCI active, nothing attached); musb too, being the link. First candidates:
+  disable the unused UARTs and the USB host in DT. CORE will probably need USB unplugged to show it.
+- CPU sensor 60 degC, as on v33 (62); mainline calls this bandgap unreliable. Power not measured.
+- **OFF mode is off**, because our `twl_power` is plain `ti,twl4030-power`: `enable_off_mode` = 0, so
+  retention is the deepest state. The chip is ES1.2, so erratum i583 does not block CORE OFF in the code.
+  **Do not write 1 to `pm_debug/enable_off_mode`**, nor use a `ti,twl4030-power-idle*` compatible, yet:
+  the reference needed many fixes first, among them the HS secure RAM saved before every CORE OFF
+  into memory below 0x90000000 (mainline: once at boot, kmalloc), SDRC_POWER restored on 3630 too, GPIO
+  pads held over PER OFF (erratum 1.45), L2 AUX restored through the PPA, wake-enabled pads, Nokia's TWL
+  sleep scripts.
+- SmartReflex class 3 is built in, autocomp off by default; leave it off. The reference had to stop
+  it around every voltage change.
+- 1 GHz: mainline allows it only on speed-binned chips, as turbo. Nokia ran every N9 at 1 GHz. Owner's
+  choice, later.
+- Other candidates from the reference, only if measurements ask for them: Nokia's measured C-state
+  latencies (mainline's generic table differs a lot), erratum 1.107 at boot, `&sham` disabled (it kept
+  its interface clock on), the idle fallback `omap3_pm_idle` calling `omap3_do_wfi` from C (crashed the
+  reference on a governor change: **do not change the cpuidle governor at run time**).
+Order: (1) CORE and PER retention (done, v35); (2) OFF mode last, as its own design. Real power figures need USB unplugged (the
+gauge logs to RAM, or over Wi-Fi), since musb holds CORE on while connected.
+Still open from before, when the hotspot or the speaker is out anyway: Wi-Fi during A2DP, idle current at
+20 dBm (1a, "Not measured").
