@@ -4,10 +4,23 @@ Moved from `docs/HANDOFF.md` on 2026-12-29, wording unchanged.
 
 ## v58, Nokia's scripts for the TWL5031 (2026-12-29)
 
-**Built and tested on the PC only, not booted.** v57 + 4 patches: Nokia's sleep, wake-up and warm reset scripts and the sleep
-state of 22 supplies (VDD1, VDD2 and VPLL1 off, the LDOs active), and the regulator driver leaves those states alone. OFF stays
+**The scripts work and every reset is safe, but CORE OFF still ends at once and saves nothing.** v57 + 4 patches: Nokia's sleep, wake-up
+and warm reset scripts and the sleep state of 22 supplies (VDD1, VDD2 and VPLL1 off, the LDOs active), and the regulator driver leaves those states alone. OFF stays
 disabled at boot.
 
+- **Safe (v58d: v58 + the switches of v55d + a read-back of the TWL, cable in, OFF disabled):** the TWL holds all scripts as written
+  (`v58-20261229-210731/`). `reboot`: back in NOLO after 6 s, and the TWL's state shows that the warm reset script ran (`-210823/`).
+  Watchdog of the SoC (feeder stopped): came back by itself, into Harmattan, as NOLO skipped its USB mode. `poweroff` with the cable
+  in: stayed off for the 30 s watched, and started with the power key (`-211433/`). One try each. The LDOs read back 0xe, not the 9
+  that Nokia's kernel and ours write; 0xe is the code for active.
+- **CORE OFF with the scripts and the OFF signal** (`offladder-20261229-211903/`, one boot, cable out): 954 entries (limits 1, 10, 100,
+  then none), 8 checksums right, no failed save, no reset. No limit, 26 s phases: 13.5 / 22.5 mA against 12.4 / 12.2 with only the
+  DPLL3 stop. **114 of 120 traced entries still ended early, after 9.6 ms.** `PRM_VOLTSETUP2` reads 97 now, as Nokia's.
+- **What the 9.6 ms are:** not `PRM_VOLTSETUP2`, as assumed on v55: that went from 312 to 97, `PRM_CLKSETUP` from 328 to 113, and the
+  9.6 ms stayed. Without the signal, OFF ended 20.0 ms after the timer on v55d, which is `PRM_CLKSETUP` (10 ms) plus about the same
+  10 ms. So the 9.6 ms look like the way back from CORE OFF alone, without a restart of the oscillator: the SoC turns back in the
+  middle of going OFF, about when `sys_off_mode` is asserted. What makes it do that is open. The scripts are not the answer.
+- Not tested: wake-up from OFF by RTC, keys and USB, `reboot` after OFF, both on v58; Debian.
 - **Checked against Nokia's own source,** not only the reference port: `scripts/test_twl_n9.py` compiles our tables and compares
   the bytes with those of `arch/arm/mach-omap2/nokia-twl4030.c` (github.com/harmattan/kernel-plus-harmattan). All the same; only
   the order in which the scripts are loaded differs, as this driver wants wake-up before sleep.
@@ -55,8 +68,7 @@ unbound, modem off. Debian has not run v55.
 ### On the phone: CORE OFF ends at once, because of the OFF signal to the TWL
 
 - **Something wakes the phone right after nearly every CORE OFF.** Of 231 entries, 220 ended with the timer not due yet (often
-  50-200 ms left), no pending interrupt and no wake-up status, always after 9.6 ms. That is about `PRM_VOLTSETUP2` (312 cycles
-  of 32 kHz, 9.5 ms). The governor then usually picks CORE OFF again. Idles with CORE in retention last until the timer, up to
+  50-200 ms left), no pending interrupt and no wake-up status, always after 9.6 ms (see v58 for what that is). The governor then usually picks CORE OFF again. Idles with CORE in retention last until the timer, up to
   220 ms (`build/hw/power-20261229-193645/`, also `-193027/`; both with the `trace` option of `power-log.sh off`).
 - **The cause is `AUTO_OFF` in `PRM_VOLTCTRL`,** which with `SEL_OFF` asserts `sys_off_mode`, the TWL's sleep input. A
   diagnostic kernel (v55d: v55 + switches, branch `n9-v55d`, not for main) left out one part of the OFF setup at a time, 6 s
@@ -71,8 +83,7 @@ unbound, modem off. Debian has not run v55.
   | **`AUTO_OFF` (retention's setting instead)** | 24 | **198 ms** | **0** |
   | all four | 24 | 178 ms | 0 |
 
-  Why the signal wakes the SoC is not known. Likely: we load no sleep and wake-up scripts into the TWL, and the reference port
-  and stock do.
+  Why the signal wakes the SoC is not known. It is not the missing TWL scripts: v58 has them and does the same.
 - **So no current measured with that signal, v54's included, is that of a phone resting in OFF.**
 - **Without the signal CORE OFF saves a little** (v55d with `off_skip` 4, no limit, 30 s per phase, same boot): 11.5 / 12.8 mA
   against 13.4 / 13.1 with only the DPLL3 stop, on average 1.1 mA less; the two pairs differ a lot (1.9 and 0.3)

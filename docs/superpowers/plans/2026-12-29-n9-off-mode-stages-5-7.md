@@ -77,7 +77,7 @@
 - [x] **Step 2:** The regulator driver does not write `VREG_REMAP` on the N9, which would undo that table.
 - [x] **Step 3:** Leave the power-off path as it is. Show by reading the code that `reboot`, power-off and both watchdogs do not run the sleep script; write the argument into the patch.
 - [x] **Step 4:** Tests, build, keep as v57, export, commit.
-- [ ] **Step 5, phone, battery over 80 %, cable in, switch at 0:** boot, read the scripts and remaps back, then `reboot`, power-off and start, and one watchdog reset. The phone must come back each time. Stop at the first one that does not.
+- [x] **Step 5, phone, battery over 80 %, cable in, switch at 0:** boot, read the scripts and remaps back, then `reboot`, power-off and start, and one watchdog reset. The phone must come back each time. Stop at the first one that does not.
 - [ ] **Step 6, phone:** `power-log.sh off` with budget 1, 10, 100, then without a limit, and the four wake-ups.
 
 ### Task 6: Acceptance (owner present)
