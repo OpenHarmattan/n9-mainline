@@ -5,8 +5,8 @@ decisions in [decisions.md](decisions.md). Everything older is in [history.md](h
 
 **Last updated: 2026-12-29.** Baseline: Linux v7.4 + 97 patches, kernel version **v50** (branch `n9-v50` in
 `external/linux`, image `build/zImage-n9-v50`, rescue image `build/zImage-n9-v50-rescue`). `main` has **v54**, 110
-patches, merged on 2026-12-29 (OFF is off by default); it has not run Debian yet. Work in progress: **v58**, 119 patches, on
-branch `n9-off-mode-2`; v55 to v58 ran in rescue only. Do not use v56: its idle table keeps CORE awake.
+patches, merged on 2026-12-29 (OFF is off by default); it has not run Debian yet. Work in progress: **v59**, 119 patches, on
+branch `n9-off-mode-2`, not booted yet; v55 to v58 ran in rescue only, v56 to v58 as the diagnostic images v56d to v58d. Do not use v56: its idle table keeps CORE awake.
 
 ## Start here: OFF mode
 
@@ -28,16 +28,17 @@ branch `n9-off-mode-2`; v55 to v58 ran in rescue only. Do not use v56: its idle 
     off at once with the signal on, and comparing the PRM and pad registers with stock's.
   - Left of Tasks 4 to 6: the four wake-ups from OFF on v58, `reboot` after OFF, and the acceptance runs.
   - **Once v58 has run, do not `reboot` from v50 or older** (cold DPLL3 reset): the phone could stay dead. Power off first.
-- **Before merging `n9-off-mode-2` into `main`** (proposed, the owner decides): boot Debian once with v58 and OFF disabled. v58
-  loads Nokia's TWL scripts and sleep states at every boot, also with OFF disabled, and only the rescue system has run it. Its
+- **Before merging `n9-off-mode-2` into `main`** (proposed, the owner decides): boot v59d, `reboot`, and check that all TWL
+  resources read 0xe; then boot Debian once with v59 and OFF disabled, with load at all CPU rates. v58 and later
+  load Nokia's TWL scripts and sleep states at every boot, also with OFF disabled, and only the rescue system has run it. Its
   modules are not installed in Debian yet. Check for new errors against v52, Wi-Fi, Bluetooth, sound, display, and one `reboot`.
-  The branch has not had its final review either.
-- **Diagnostic kernels, not for `main`:** `n9-v55d` to `n9-v58d` are the version plus switches in
+  The final review is done (2026-12-29): one important finding, fixed in v59, nothing critical.
+- **Diagnostic kernels, not for `main`:** `n9-v55d` to `n9-v59d` are the version plus switches in
   `/sys/module/pm34xx/parameters/off_skip` (1: PER does not wake with WKUP, 2: no pad wake-ups, 4: no OFF signal), images
-  `build/zImage-n9-v5Xd-rescue`. v58d also prints the TWL's contents (`TWLDUMP`). The tests for them are in the ignored `build/`:
+  `build/zImage-n9-v5Xd-rescue`. v58d and v59d also print the TWL's contents (`TWLDUMP`). The tests for them are in the ignored `build/`:
   `off-wake.sh`, `off-ladder.sh`, `v58-cycle.sh`.
-- **Kernel branches** in `external/linux`: `n9-off` is the working branch, equal to `n9-v58`. Images
-  `build/zImage-n9-v58[-rescue]`, modules `build/modules-v58`; the same for v52 to v57.
+- **Kernel branches** in `external/linux`: `n9-off` is the working branch, equal to `n9-v59`. Images
+  `build/zImage-n9-v59[-rescue]`, modules `build/modules-v59`; the same for v52 to v58.
   `zImage-n9-v52-storm-rescue` is v52 before its interrupt fix: do not use it. Debian runs v52 with the modules already installed.
 - **One boot of v51 in 36 hung** before the initramfs, cause unknown. From v52 on the watchdog runs during boot, so a
   hang should end in a reset with its log in pstore: look there first. `sh build/hang-hunt.sh 20` repeats the test

@@ -1,4 +1,4 @@
-From 4ed13f1f104ea2f5cc613ca600300315f4c8e0f2 Mon Sep 17 00:00:00 2001
+From ce7d79eb2e44b642e9f9e860656825c1e2cebe2e Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 23 Dec 2026 15:17:29 +0100
 Subject: [PATCH 118/119] LOCAL: Input: nokia-n9-vibra: Allow sending with the

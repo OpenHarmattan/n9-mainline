@@ -93,4 +93,17 @@ dts = (ROOT / "arch/arm/boot/dts/ti/omap/omap3-n9.dts").read_text()
 prm = (ROOT / "arch/arm/mach-omap2/prm3xxx.c").read_text()
 if '"nokia,twl5031-power-n9"' in dts and not re.search(r'"nokia,omap3-n9"\)\)\s*omap3xxx_prm_reset_bit = OMAP_RST_GS_MASK', prm):
     sys.exit("FAILED: the scripts are loaded, but the N9 does not reboot with the global software reset: it would stay dead")
+# Nokia's twl4030_power_init() activates everything first: after a warm reset VDD1 and others stay in state "warm reset"
+drv = (ROOT / "drivers/mfd/twl4030-power.c").read_text()
+probe = drv[drv.index("static int twl4030_power_probe("):]
+if "MSG_BROADCAST(TWL_DEV_GRP_P123, RES_GRP_ALL, RES_TYPE_ALL,\n\t\t\t\tRES_TYPE2_R0, RES_STATE_ACTIVE)" not in drv or \
+        not re.search(r"\.activate_all\s*= true", drv[drv.index("static struct twl4030_power_data n9_power"):]) or \
+        not 0 < probe.find("twl4030_activate_all()") < probe.find("twl4030_power_configure_scripts(pdata)"):
+    sys.exit("FAILED: the N9 does not activate all resources before the scripts are loaded, as Nokia's kernel does")
+if not re.search(r'if \(!of_machine_is_compatible\("nokia,omap3-n9"\)\)\s*twlreg_write\(info, TWL_MODULE_PM_RECEIVER, VREG_REMAP',
+                 (ROOT / "drivers/regulator/twl-regulator.c").read_text()):
+    sys.exit("FAILED: twl-regulator.c overwrites the N9's sleep states")
+order = re.search(r"n9_scripts\[\] = \{(.*?)\};", drv, re.S).group(1)
+if not order.index("wakeup_p12") < order.index("sleep_on"):
+    sys.exit("FAILED: this driver wants the wake-up script loaded before the sleep script")
 print(f"ok: {len(got.splitlines())} lines as in Nokia's kernel, reboot by the global software reset")

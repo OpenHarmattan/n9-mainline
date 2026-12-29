@@ -1,4 +1,4 @@
-From 45834f3f41c6a4b5539e25981a3d74e47cec5719 Mon Sep 17 00:00:00 2001
+From ffb8502dc2a145dcd1cd70c496eae8a5191621fd Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 29 Dec 2026 21:03:01 +0100
 Subject: [PATCH 115/119] regulator: twl: Keep Nokia's sleep states on the N9

@@ -1,4 +1,4 @@
-From 91185ed1c579df7ac1e36315c42adad12822f513 Mon Sep 17 00:00:00 2001
+From 5ece1d2b803473401ddf464c6ae117657386daa3 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 29 Dec 2026 21:03:01 +0100
 Subject: [PATCH 114/119] mfd: twl4030-power: Add the scripts and sleep states
@@ -11,6 +11,9 @@ Take the scripts and the resource configuration from Nokia's 2.6.32 kernel
 (arch/arm/mach-omap2/nokia-twl4030.c). The sleep and wakeup scripts are the
 same as in the generic idle configuration. The scripts are loaded in the
 order this driver asks for, wakeup before sleep.
+
+After a warm reset with Nokia's script, VDD1, VDD2 and others stay in the
+warm reset state. Activate everything at boot, as Nokia's driver does.
 
 After a cold reset sys_off_mode is active high (PRM_POLCTRL), so its idle
 level tells the TWL to sleep. With VDD1 and VDD2 off in sleep, the phone
@@ -25,14 +28,34 @@ about the reset.
 Link: https://github.com/zsavajji/linux_mainline_rm696
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
- drivers/mfd/twl4030-power.c | 75 +++++++++++++++++++++++++++++++++++++
- 1 file changed, 75 insertions(+)
+ drivers/mfd/twl4030-power.c | 146 ++++++++++++++++++++++++++++++++++++
+ include/linux/mfd/twl.h     |   1 +
+ 2 files changed, 147 insertions(+)
 
 diff --git a/drivers/mfd/twl4030-power.c b/drivers/mfd/twl4030-power.c
-index fc1cf316c23..2fb42d30cf6 100644
+index fc1cf316c23..5a3b99897ee 100644
 --- a/drivers/mfd/twl4030-power.c
 +++ b/drivers/mfd/twl4030-power.c
-@@ -847,7 +847,82 @@ static struct twl4030_power_data omap3_idle_ac_quirk_osc_off = {
+@@ -23,6 +23,7 @@
+  * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+  */
+ 
++#include <linux/delay.h>
+ #include <linux/module.h>
+ #include <linux/pm.h>
+ #include <linux/mfd/twl.h>
+@@ -52,6 +53,10 @@ static u8 twl4030_start_script_address = 0x2b;
+ 
+ #define SEQ_OFFSYNC		(1 << 0)
+ 
++/* Register bits for PB_CFG */
++#define PB_I2C_BWEN		BIT(1)
++#define PB_I2C_BUSY		BIT(0)
++
+ #define PHY_TO_OFF_PM_MASTER(p)		(p - 0x36)
+ #define PHY_TO_OFF_PM_RECEIVER(p)	(p - 0x5b)
+ 
+@@ -847,7 +852,83 @@ static struct twl4030_power_data omap3_idle_ac_quirk_osc_off = {
  	.ac_charger_quirk	= true,
  };
  
@@ -105,6 +128,7 @@ index fc1cf316c23..2fb42d30cf6 100644
 +	.scripts		= n9_scripts,
 +	.num			= ARRAY_SIZE(n9_scripts),
 +	.resource_config	= n9_rconfig,
++	.activate_all		= true,
 +};
 +
  static const struct of_device_id twl4030_power_of_match[] = {
@@ -115,3 +139,94 @@ index fc1cf316c23..2fb42d30cf6 100644
  	{
  		.compatible = "ti,twl4030-power",
  	},
+@@ -880,6 +961,65 @@ static const struct of_device_id twl4030_power_of_match[] = {
+ MODULE_DEVICE_TABLE(of, twl4030_power_of_match);
+ #endif	/* CONFIG_OF */
+ 
++static int twl4030_wait_pb_ready(void)
++{
++	int retries = 10;
++	int err;
++	u8 val;
++
++	do {
++		err = twl_i2c_read_u8(TWL_MODULE_PM_MASTER, &val,
++				      TWL4030_PM_MASTER_PB_CFG);
++		if (err)
++			return err;
++		if (!(val & PB_I2C_BUSY))
++			return 0;
++		usleep_range(1000, 2000);
++	} while (--retries);
++
++	return -ETIMEDOUT;
++}
++
++/*
++ * The warm reset script leaves the resources in the warm reset state. Make
++ * them active, in case no wakeup script runs that would do it.
++ */
++static int twl4030_activate_all(void)
++{
++	u16 msg = MSG_BROADCAST(TWL_DEV_GRP_P123, RES_GRP_ALL, RES_TYPE_ALL,
++				RES_TYPE2_R0, RES_STATE_ACTIVE);
++	int err, err2;
++	u8 cfg;
++
++	err = twl_i2c_read_u8(TWL_MODULE_PM_MASTER, &cfg,
++			      TWL4030_PM_MASTER_PB_CFG);
++	if (err)
++		return err;
++
++	err = twl_i2c_write_u8(TWL_MODULE_PM_MASTER, cfg | PB_I2C_BWEN,
++			       TWL4030_PM_MASTER_PB_CFG);
++	if (err)
++		return err;
++
++	err = twl4030_wait_pb_ready();
++	if (err)
++		goto restore;
++	err = twl_i2c_write_u8(TWL_MODULE_PM_MASTER, msg >> 8,
++			       TWL4030_PM_MASTER_PB_WORD_MSB);
++	if (err)
++		goto restore;
++	err = twl_i2c_write_u8(TWL_MODULE_PM_MASTER, msg & 0xff,
++			       TWL4030_PM_MASTER_PB_WORD_LSB);
++	if (err)
++		goto restore;
++	err = twl4030_wait_pb_ready();
++restore:
++	err2 = twl_i2c_write_u8(TWL_MODULE_PM_MASTER, cfg,
++				TWL4030_PM_MASTER_PB_CFG);
++
++	return err ?: err2;
++}
++
+ static int twl4030_power_probe(struct platform_device *pdev)
+ {
+ 	const struct twl4030_power_data *pdata = dev_get_platdata(&pdev->dev);
+@@ -907,6 +1047,12 @@ static int twl4030_power_probe(struct platform_device *pdev)
+ 	if (node)
+ 		pdata = device_get_match_data(&pdev->dev);
+ 
++	if (pdata && pdata->activate_all) {
++		err = twl4030_activate_all();
++		if (err)
++			pr_err("TWL4030 failed to activate all resources\n");
++	}
++
+ 	if (pdata) {
+ 		err = twl4030_power_configure_scripts(pdata);
+ 		if (err) {
+diff --git a/include/linux/mfd/twl.h b/include/linux/mfd/twl.h
+index cd0fe82479e..31eaadf989d 100644
+--- a/include/linux/mfd/twl.h
++++ b/include/linux/mfd/twl.h
+@@ -653,6 +653,7 @@ struct twl4030_power_data {
+ #define TWL4030_RESCONFIG_UNDEF	((u8)-1)
+ 	bool use_poweroff;	/* Board is wired for TWL poweroff */
+ 	bool ac_charger_quirk;	/* Disable AC charger on board */
++	bool activate_all;	/* Activate all resources at boot */
+ };
+ 
+ extern int twl4030_remove_script(u8 flags);

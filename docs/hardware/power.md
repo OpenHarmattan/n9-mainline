@@ -2,6 +2,17 @@
 
 Moved from `docs/HANDOFF.md` on 2026-12-29, wording unchanged.
 
+## v59, activate all TWL resources at boot (2026-12-29)
+
+**Built and tested on the PC only, not booted.** From the review of v55 to v58. After `reboot` on v58, VDD1, VDD2, VPLL1, VIO, the
+internal supplies and the clocks stay in the state "warm reset" (0xf) that Nokia's warm reset script sets, and not in "active" (0xe)
+as after a cold start (`v58-20261229-210823/twl.txt`). What VDD1 and VDD2 do in that state when the CPU rate changes is not known.
+Nokia's driver broadcasts "active" to everything at each boot; v59 does the same on the N9. **To check on the phone:** after a
+`reboot`, all of them must read 0xe (v59d prints them as `TWLDUMP`), then load at all CPU rates.
+
+Also from the review: at boot the scripts are loaded about 1 s in, but the kernel sets the polarity of `sys_off_mode` only at
+`late_initcall`. In between it depends on NOLO. Every start so far was fine.
+
 ## v58, Nokia's scripts for the TWL5031 (2026-12-29)
 
 **The scripts work and every reset is safe, but CORE OFF still ends at once and saves nothing.** v57 + 4 patches: Nokia's sleep, wake-up
@@ -35,8 +46,7 @@ disabled at boot.
     boot before.
 - **Not to do:** `reboot` from v50 or older after v58 without a power-off in between. Those use the DPLL3 reset, and the scripts
   may survive a warm reset. Whether a power-off clears them is not known.
-- Not ported: Nokia's driver also sets a bit in `PB_CFG` and broadcasts "all resources active" at boot. The reference port works
-  without it.
+- Nokia's driver also broadcasts "all resources active" at boot; v58 does not, see v59.
 
 ## v56 and v57, oscillator start-up time; Nokia's idle table does not fit (2026-12-29)
 

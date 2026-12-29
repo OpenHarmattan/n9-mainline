@@ -1,11 +1,12 @@
-From 0ecb2be3746a5b5751daab53decb2c3317a8257c Mon Sep 17 00:00:00 2001
+From 9c836bba0be39594ad660b5d40a279384dc6f027 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 29 Dec 2026 20:11:00 +0100
 Subject: [PATCH 112/119] ARM: OMAP3: PM: Set the oscillator start-up time of
  the Nokia N9 and N950
 
 Without a start-up time from the board, vc.c lets the PRCM wait 10 ms for
-the system clock at every wake-up from CORE retention or OFF.
+the system clock at every wake-up from CORE retention or OFF in which the
+clock was stopped. That needs all DPLLs stopped, DPLL3 included.
 
 Nokia's board files for both phones use 113 cycles of the 32 kHz clock,
 which is 3448 us: 3 ms for the oscillator, 200 us for the regulator and
