@@ -1,6 +1,6 @@
 # N9: OFF mode in idle
 
-Draft, 2026-12-29. The owner picked approach A in chat; this document still needs their approval.
+Approved by the owner in chat, 2026-12-29.
 
 **Why.** Harmattan idles at 3 mA with OFF mode and at 8 mA held at retention (measured on this phone, 2026-12-20). Our kernel stops at retention: 16 mA with the DPLL3 stop of v47 on, 18.5 mA with it off (SIM in, modem off). OFF mode should save about 5 mA. The rest of the gap is a separate search.
 
