@@ -1,7 +1,7 @@
-From 6ae08cbbfa98186b6b39cf839d73a7421a299e96 Mon Sep 17 00:00:00 2001
+From a0f10ccf564104efa72031c6c55390a46ec3007a Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 29 Dec 2026 15:37:44 +0100
-Subject: [PATCH 103/107] ARM: OMAP3: PM: Use pad wakeups only in CORE idle on
+Subject: [PATCH 103/108] ARM: OMAP3: PM: Use pad wakeups only in CORE idle on
  the Nokia N9
 
 With CORE in retention or OFF only the pads can wake up the SoC for a GPIO
@@ -30,7 +30,7 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  3 files changed, 66 insertions(+), 1 deletion(-)
 
 diff --git a/arch/arm/mach-omap2/pm34xx.c b/arch/arm/mach-omap2/pm34xx.c
-index d599f7caff9..2841b52e8e2 100644
+index 5f69aac6e68..8d426a2f63e 100644
 --- a/arch/arm/mach-omap2/pm34xx.c
 +++ b/arch/arm/mach-omap2/pm34xx.c
 @@ -71,6 +71,9 @@ void (*omap3_do_wfi_sram)(void);
@@ -77,9 +77,9 @@ index d599f7caff9..2841b52e8e2 100644
 +		io_wakeup_in_idle = true;
 +	}
 +
- 	omap3_save_scratchpad_contents();
+ 	/* First the notifier, so that no change of the rate is missed */
  	omap3_dpll1_notifier_init();
- 	return ret;
+ 	omap3_save_scratchpad_contents();
 diff --git a/arch/arm/mach-omap2/prm3xxx.c b/arch/arm/mach-omap2/prm3xxx.c
 index 05510982b4e..e0f549dd204 100644
 --- a/arch/arm/mach-omap2/prm3xxx.c

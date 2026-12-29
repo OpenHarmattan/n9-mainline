@@ -40,18 +40,18 @@
 - `struct omap3_idle_want { u8 mpu, core, per; }`
 - `static inline struct omap3_idle_want omap3_idle_limit(struct omap3_idle_want want, bool off_mode, bool core_off_ok)`
 
-- [ ] **Step 1:** Write the failing test. Cases, as `mpu/core/per` with `off_mode, core_off_ok`:
+- [x] **Step 1:** Write the failing test. Cases, as `mpu/core/per` with `off_mode, core_off_ok`:
   - OFF/OFF/OFF, false, any → RET/RET/RET
   - OFF/OFF/OFF, true, false → OFF/RET/RET
   - OFF/OFF/OFF, true, true → unchanged
   - OFF/RET/OFF, true, true → OFF/RET/RET (PER OFF only with CORE OFF, Nokia's rule)
   - ON/ON/RET with every flag → unchanged; no state ever gets deeper than wanted (loop over all inputs)
-- [ ] **Step 2:** `python3 -I scripts/test_idle_policy.py` fails: header missing.
-- [ ] **Step 3:** Write the function. Use it in `omap3_enter_idle_bm()` for the chosen state's MPU, CORE and PER. In v53 `core_off_ok` is `false`.
-- [ ] **Step 4:** `omap3_pm_off_mode_enable(1)` sets OFF only for `mpu_pwrdm` and `neon_pwrdm`; all other domains stay at retention.
-- [ ] **Step 5:** Register the DPLL1 notifier before `omap3_save_scratchpad_contents()` in `omap3_pm_init()`: a rate change in between would leave an old rate for the ROM.
-- [ ] **Step 6:** Change the `LOCAL` patch: `enable_off_mode` may be written, `pwrdm_suspend_set()` still refuses OFF. Its message says so.
-- [ ] **Step 7:** The test passes, all other PC tests too. `checkpatch`, build, keep as v53, export, commit.
+- [x] **Step 2:** `python3 -I scripts/test_idle_policy.py` fails: header missing.
+- [x] **Step 3:** Write the function. Use it in `omap3_enter_idle_bm()` for the chosen state's MPU, CORE and PER. In v53 `core_off_ok` is `false`.
+- [x] **Step 4:** `omap3_pm_off_mode_enable(1)` sets OFF only for `mpu_pwrdm` and `neon_pwrdm`; all other domains stay at retention.
+- [x] **Step 5:** Register the DPLL1 notifier before `omap3_save_scratchpad_contents()` in `omap3_pm_init()`: a rate change in between would leave an old rate for the ROM.
+- [x] **Step 6:** Change the `LOCAL` patch: `enable_off_mode` may be written, `pwrdm_suspend_set()` still refuses OFF. Its message says so.
+- [x] **Step 7:** The test passes, all other PC tests too. `checkpatch`, build, keep as v53, export, commit.
 
 ### Task 2: Test mode for MPU OFF
 

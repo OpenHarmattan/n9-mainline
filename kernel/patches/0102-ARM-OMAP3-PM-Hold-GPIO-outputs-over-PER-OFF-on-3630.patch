@@ -1,7 +1,7 @@
-From 9a8a791b9086e9c25e65b3585aa77864f10d663e Mon Sep 17 00:00:00 2001
+From 05c86c7b095b5a671dc80ec4021ba04453160d98 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 29 Dec 2026 15:37:06 +0100
-Subject: [PATCH 102/107] ARM: OMAP3: PM: Hold GPIO outputs over PER OFF on
+Subject: [PATCH 102/108] ARM: OMAP3: PM: Hold GPIO outputs over PER OFF on
  3630
 
 GPIO banks 2 to 6 come back from PER OFF as inputs, and their outputs can
@@ -73,7 +73,7 @@ index 00000000000..34f350e5230
 +
 +#endif
 diff --git a/arch/arm/mach-omap2/pm34xx.c b/arch/arm/mach-omap2/pm34xx.c
-index 07afdc474af..d599f7caff9 100644
+index ee0d0b0b534..5f69aac6e68 100644
 --- a/arch/arm/mach-omap2/pm34xx.c
 +++ b/arch/arm/mach-omap2/pm34xx.c
 @@ -49,6 +49,7 @@

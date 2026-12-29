@@ -1,0 +1,202 @@
+From a981e45d7c8bc957d55c2f335e188f811715a836 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Tue, 29 Dec 2026 17:20:47 +0100
+Subject: [PATCH 105/108] ARM: OMAP3: PM: Let one function limit the idle
+ states
+
+Which power domains may go OFF in idle is decided in two places: by
+next_valid_state() for MPU and CORE, and by per_min_state for PER. Put the
+rules into omap3_idle_limit(), which has no side effects and can be tested
+on its own.
+
+PER may now go OFF only together with CORE, as in Nokia's 2.6.32 kernel for
+the N9. Before, C5 and C6 let PER go OFF with CORE in retention. Erratum
+i582 does not allow that.
+
+No change with enable_off_mode at 0.
+
+Based on the rm696 port of Linux 6.18.
+
+Link: https://github.com/zsavajji/linux_mainline_rm696
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ arch/arm/mach-omap2/cpuidle34xx.c      | 87 ++++++++++----------------
+ arch/arm/mach-omap2/idle-policy-3xxx.h | 31 +++++++++
+ 2 files changed, 65 insertions(+), 53 deletions(-)
+ create mode 100644 arch/arm/mach-omap2/idle-policy-3xxx.h
+
+diff --git a/arch/arm/mach-omap2/cpuidle34xx.c b/arch/arm/mach-omap2/cpuidle34xx.c
+index 5f11e487e36..115407764b9 100644
+--- a/arch/arm/mach-omap2/cpuidle34xx.c
++++ b/arch/arm/mach-omap2/cpuidle34xx.c
+@@ -32,6 +32,7 @@
+ #include "control.h"
+ #include "common.h"
+ #include "soc.h"
++#include "idle-policy-3xxx.h"
+ 
+ /* Mach specific information to be recorded in the C-state driver_data */
+ struct omap3_idle_statedata {
+@@ -155,57 +156,28 @@ static int omap3_enter_idle(struct cpuidle_device *dev,
+ 
+ /**
+  * next_valid_state - Find next valid C-state
+- * @dev: cpuidle device
+- * @drv: cpuidle driver
+  * @index: Index of currently selected c-state
++ * @core_off_ok: CORE may go OFF
+  *
+- * If the state corresponding to index is valid, index is returned back
+- * to the caller. Else, this function searches for a lower c-state which is
+- * still valid (as defined in omap3_power_states[]) and returns its index.
+- *
+- * A state is valid if the 'valid' field is enabled and
+- * if it satisfies the enable_off_mode condition.
++ * Return @index if omap3_idle_limit() allows the MPU and CORE states of that
++ * C-state, else the index of the next lower C-state that it allows.
+  */
+-static int next_valid_state(struct cpuidle_device *dev,
+-			    struct cpuidle_driver *drv, int index)
++static int next_valid_state(int index, bool core_off_ok)
+ {
+-	struct omap3_idle_statedata *cx = &omap3_idle_data[index];
+-	u32 mpu_deepest_state = PWRDM_POWER_RET;
+-	u32 core_deepest_state = PWRDM_POWER_RET;
+-	int idx;
+-	int next_index = 0; /* C1 is the default value */
+-
+-	if (enable_off_mode) {
+-		mpu_deepest_state = PWRDM_POWER_OFF;
+-		/*
+-		 * Erratum i583: valable for ES rev < Es1.2 on 3630.
+-		 * CORE OFF mode is not supported in a stable form, restrict
+-		 * instead the CORE state to RET.
+-		 */
+-		if (!IS_PM34XX_ERRATUM(PM_SDRC_WAKEUP_ERRATUM_i583) &&
+-		    omap3_core_off_possible)
+-			core_deepest_state = PWRDM_POWER_OFF;
+-	}
+-
+-	/* Check if current state is valid */
+-	if ((cx->mpu_state >= mpu_deepest_state) &&
+-	    (cx->core_state >= core_deepest_state))
+-		return index;
+-
+-	/*
+-	 * Drop to next valid state.
+-	 * Start search from the next (lower) state.
+-	 */
+-	for (idx = index - 1; idx >= 0; idx--) {
+-		cx = &omap3_idle_data[idx];
+-		if ((cx->mpu_state >= mpu_deepest_state) &&
+-		    (cx->core_state >= core_deepest_state)) {
+-			next_index = idx;
++	for (; index > 0; index--) {
++		struct omap3_idle_statedata *cx = &omap3_idle_data[index];
++		struct omap3_idle_want want = {
++			.mpu = cx->mpu_state,
++			.core = cx->core_state,
++			.per = cx->per_min_state,
++		};
++
++		want = omap3_idle_limit(want, enable_off_mode, core_off_ok);
++		if (want.mpu == cx->mpu_state && want.core == cx->core_state)
+ 			break;
+-		}
+ 	}
+ 
+-	return next_index;
++	return index;
+ }
+ 
+ /**
+@@ -222,8 +194,16 @@ static int omap3_enter_idle_bm(struct cpuidle_device *dev,
+ 			       int index)
+ {
+ 	int new_state_idx, ret;
+-	u8 per_next_state, per_saved_state;
++	u8 per_saved_state;
+ 	struct omap3_idle_statedata *cx;
++	struct omap3_idle_want want;
++	/*
++	 * Erratum i583: valable for ES rev < Es1.2 on 3630.
++	 * CORE OFF mode is not supported in a stable form, restrict
++	 * instead the CORE state to RET.
++	 */
++	bool core_off_ok = !IS_PM34XX_ERRATUM(PM_SDRC_WAKEUP_ERRATUM_i583) &&
++			   omap3_core_off_possible;
+ 
+ 	/*
+ 	 * Use only C1 if CAM is active.
+@@ -232,7 +212,7 @@ static int omap3_enter_idle_bm(struct cpuidle_device *dev,
+ 	if (pwrdm_read_pwrst(cam_pd) == PWRDM_POWER_ON)
+ 		new_state_idx = drv->safe_state_index;
+ 	else
+-		new_state_idx = next_valid_state(dev, drv, index);
++		new_state_idx = next_valid_state(index, core_off_ok);
+ 
+ 	/*
+ 	 * FIXME: we currently manage device-specific idle states
+@@ -245,17 +225,18 @@ static int omap3_enter_idle_bm(struct cpuidle_device *dev,
+ 	/* Program PER state */
+ 	cx = &omap3_idle_data[new_state_idx];
+ 
+-	per_next_state = pwrdm_read_next_pwrst(per_pd);
+-	per_saved_state = per_next_state;
+-	if (per_next_state < cx->per_min_state) {
+-		per_next_state = cx->per_min_state;
+-		pwrdm_set_next_pwrst(per_pd, per_next_state);
+-	}
++	per_saved_state = pwrdm_read_next_pwrst(per_pd);
++	want.mpu = cx->mpu_state;
++	want.core = cx->core_state;
++	want.per = max(per_saved_state, cx->per_min_state);
++	want = omap3_idle_limit(want, enable_off_mode, core_off_ok);
++	if (want.per != per_saved_state)
++		pwrdm_set_next_pwrst(per_pd, want.per);
+ 
+ 	ret = omap3_enter_idle(dev, drv, new_state_idx);
+ 
+ 	/* Restore original PER state if it was modified */
+-	if (per_next_state != per_saved_state)
++	if (want.per != per_saved_state)
+ 		pwrdm_set_next_pwrst(per_pd, per_saved_state);
+ 
+ 	return ret;
+diff --git a/arch/arm/mach-omap2/idle-policy-3xxx.h b/arch/arm/mach-omap2/idle-policy-3xxx.h
+new file mode 100644
+index 00000000000..cf20daa0285
+--- /dev/null
++++ b/arch/arm/mach-omap2/idle-policy-3xxx.h
+@@ -0,0 +1,31 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++ * OMAP3: how deep the power domains may go in idle
++ */
++#ifndef __ARCH_ARM_MACH_OMAP2_IDLE_POLICY_3XXX_H
++#define __ARCH_ARM_MACH_OMAP2_IDLE_POLICY_3XXX_H
++
++struct omap3_idle_want {	/* PWRDM_POWER_* */
++	u8 mpu;
++	u8 core;
++	u8 per;
++};
++
++/*
++ * Turn each OFF in @want that is not allowed into retention. PER may go OFF
++ * only together with CORE: see erratum i582, and its wakeups need CORE.
++ */
++static inline struct omap3_idle_want
++omap3_idle_limit(struct omap3_idle_want want, bool off_mode, bool core_off_ok)
++{
++	if (want.mpu == PWRDM_POWER_OFF && !off_mode)
++		want.mpu = PWRDM_POWER_RET;
++	if (want.core == PWRDM_POWER_OFF && !(off_mode && core_off_ok))
++		want.core = PWRDM_POWER_RET;
++	if (want.per == PWRDM_POWER_OFF && want.core != PWRDM_POWER_OFF)
++		want.per = PWRDM_POWER_RET;
++
++	return want;
++}
++
++#endif

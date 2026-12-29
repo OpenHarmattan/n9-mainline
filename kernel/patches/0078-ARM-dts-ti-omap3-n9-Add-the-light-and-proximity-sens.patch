@@ -1,7 +1,7 @@
 From 4856c6a1dd63248715ed323aecaba8358abbfc03 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 23 Dec 2026 16:56:55 +0100
-Subject: [PATCH 078/107] ARM: dts: ti: omap3-n9: Add the light and proximity
+Subject: [PATCH 078/108] ARM: dts: ti: omap3-n9: Add the light and proximity
  sensor
 
 The Nokia N9 has an Avago APDS-990x on I2C2, with its interrupt on GPIO

@@ -1,7 +1,7 @@
 From 080cf4b758cd731645b86d682b086dd73138bdc5 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Sun, 20 Dec 2026 22:41:00 +0100
-Subject: [PATCH 047/107] ASoC: ti: omap-twl4030: Set the initial HiFi DAI
+Subject: [PATCH 047/108] ASoC: ti: omap-twl4030: Set the initial HiFi DAI
  format
 
 ASoC automatically selects the HiFi format at card registration, but

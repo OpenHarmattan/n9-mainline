@@ -1,7 +1,7 @@
-From 3de7369b2cc75bff08ca04ae9f864e60f7c3bde5 Mon Sep 17 00:00:00 2001
+From 057a64f61e1533b48d0578c8493b25bd12faa1bb Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 29 Dec 2026 15:37:06 +0100
-Subject: [PATCH 101/107] ARM: OMAP3: PM: Work around DM3730 advisory 1.107 at
+Subject: [PATCH 101/108] ARM: OMAP3: PM: Work around DM3730 advisory 1.107 at
  boot
 
 After a warm reset that follows an I/O wakeup from OFF, with the wakeup
@@ -16,7 +16,7 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  1 file changed, 27 insertions(+)
 
 diff --git a/arch/arm/mach-omap2/pm34xx.c b/arch/arm/mach-omap2/pm34xx.c
-index 7b9cd6f20e8..07afdc474af 100644
+index 0bd791c952e..ee0d0b0b534 100644
 --- a/arch/arm/mach-omap2/pm34xx.c
 +++ b/arch/arm/mach-omap2/pm34xx.c
 @@ -424,11 +424,38 @@ static int omap3_pm_suspend(void)
