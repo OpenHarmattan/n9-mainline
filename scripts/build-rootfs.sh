@@ -22,7 +22,7 @@
 #            install runs it too (a missing build is only a warning there).
 #   callaudio install call sound: build/callaudio/n9-callpipe (scripts/build-callaudio.sh) as
 #            /usr/local/libexec/n9-callpipe, the service n9-callaudio (it starts with oFono), the
-#            udev rule for /dev/cmt_speech and the UCM file with the earpiece.
+#            udev rule for /dev/cmt_speech, the UCM file with the earpiece and WirePlumber's rules.
 #            install runs it too (a missing build is only a warning there).
 # The host side of NFS (directory, export, nfs-server) is host/n9-nfs-setup.sh, run with sudo.
 set -eu
@@ -157,7 +157,8 @@ if [ "$STEP" = inner-callaudio ]; then
     install -D -m 755 -o root -g root build/callaudio/n9-callpipe /target/usr/local/libexec/n9-callpipe
     install -m 755 -o root -g root rootfs/callaudio/callaudio.py /target/usr/local/sbin/n9-callaudio
     install -m 644 -o root -g root rootfs/callaudio/n9-callaudio.service /target/etc/systemd/system/
-    for r in etc/udev/rules.d/73-n9-cmt-speech.rules usr/share/alsa/ucm2/conf.d/n9-twl5031/HiFi.conf; do
+    for r in etc/udev/rules.d/73-n9-cmt-speech.rules usr/share/alsa/ucm2/conf.d/n9-twl5031/HiFi.conf \
+        etc/wireplumber/wireplumber.conf.d/81-n9-audio.conf; do
         install -D -m 644 -o root -g root "rootfs/overlay/$r" "/target/$r"
     done
     # Starts with oFono, which stays off at boot.
