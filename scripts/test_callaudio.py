@@ -16,7 +16,7 @@ class FakeAudio:
 
     def __init__(self):
         self.done, self.now, self.plugged, self.alive = [], "Speaker", False, False
-        self.refuse = self.lie = False
+        self.refuse = self.lie = self.missing = self.stuck = False
 
     def set_route(self, name):
         self.done.append(f"route {name}")
@@ -34,10 +34,15 @@ class FakeAudio:
 
     def start(self, sink):
         self.done.append(f"start {sink}")
+        if self.missing:
+            return False
         self.alive = True
+        return True
 
     def stop(self):
         self.done.append("stop")
+        if self.stuck:
+            raise OSError
         self.alive = False
 
     def running(self):
@@ -103,6 +108,46 @@ class Calls(unittest.TestCase):
         self.calls.calls_changed({CALL: "held"})
         self.calls.tick()
         self.assertEqual(self.audio.take(), ["route Earpiece", "start earpiece"])
+
+    def test_end_one_call_and_take_the_waiting_one(self):
+        """Switching the outputs takes seconds: the second caller must not wait for speaker and back."""
+        self.talk()
+        self.calls.calls_changed({CALL: "active", OTHER: "waiting"})
+        self.calls.calls_changed({OTHER: "waiting"})
+        self.calls.tick()
+        self.calls.calls_changed({OTHER: "active"})
+        for _ in range(5):
+            self.calls.tick()
+        self.assertEqual(self.audio.take(), [])
+
+    def test_waiting_call_is_not_taken(self):
+        for after, states in (("it keeps ringing", {OTHER: "incoming"}), ("it goes away", {})):
+            with self.subTest(after):
+                self.setUp()
+                self.talk()
+                self.calls.calls_changed({OTHER: "waiting"})
+                self.calls.calls_changed(states)
+                for _ in range(5):
+                    self.calls.tick()
+                self.assertEqual(self.audio.take(), ["stop", "route Speaker"])
+                self.assertFalse(self.calls.in_call)
+
+    def test_move_is_tried_again(self):
+        self.audio.plugged = True
+        self.talk()
+        self.audio.plugged, self.audio.missing = False, True
+        self.calls.tick()
+        self.audio.missing = False
+        for _ in range(3):
+            self.calls.tick()
+        self.assertEqual(self.audio.take(), ["start earpiece", "start earpiece"])
+
+    def test_speaker_comes_back_even_if_stopping_fails(self):
+        self.talk()
+        self.audio.stuck = True
+        with self.assertRaises(OSError):
+            self.calls.calls_changed({})
+        self.assertEqual(self.audio.take(), ["stop", "route Speaker"])
 
     def test_ends(self):
         self.talk()
@@ -316,6 +361,11 @@ class OfonoSide(unittest.TestCase):
         self.assertTrue(self.logic.in_call and self.bus.timer())
         self.bus.on["CallRemoved"](CALL, path="/n900_0")
         self.assertFalse(self.logic.in_call or self.bus.timer())
+
+    def test_an_error_does_not_end_the_supervision(self):
+        self.bus.owner(":1.5")
+        self.audio.route = lambda: 1 / 0
+        self.assertTrue(self.bus.timer())
 
     def test_calls_of_bluetooth_phones_do_not_count(self):
         self.bus.on["CallAdded"]("/hfp/dev_1/voicecall01", {"State": "active"}, path="/hfp/dev_1")

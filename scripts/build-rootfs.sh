@@ -158,7 +158,9 @@ if [ "$STEP" = inner-callaudio ]; then
     install -m 755 -o root -g root rootfs/callaudio/callaudio.py /target/usr/local/sbin/n9-callaudio
     install -m 644 -o root -g root rootfs/callaudio/n9-callaudio.service /target/etc/systemd/system/
     for r in etc/udev/rules.d/73-n9-cmt-speech.rules usr/share/alsa/ucm2/conf.d/n9-twl5031/HiFi.conf \
-        etc/wireplumber/wireplumber.conf.d/81-n9-audio.conf; do
+        etc/wireplumber/wireplumber.conf.d/81-n9-audio.conf \
+        etc/wireplumber/wireplumber.conf.d/82-n9-earpiece.conf \
+        usr/local/share/wireplumber/scripts/n9-earpiece.lua; do
         install -D -m 644 -o root -g root "rootfs/overlay/$r" "/target/$r"
     done
     # Starts with oFono, which stays off at boot.

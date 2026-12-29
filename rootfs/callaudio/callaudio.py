@@ -23,6 +23,7 @@ BUILT_IN, HEADPHONES = "n9-twl5031", "n9-dac33"     # ALSA card names
 PIPE = "/usr/local/libexec/n9-callpipe"
 MODEM = "/n900_"                                    # Bluetooth phones are in oFono too
 RESTARTS = 3
+GRACE = 2           # ticks that the sound stays after the last call while another one waits
 SETTLE = 0.2        # seconds between two looks at a route that is being set
 LOOKS = 12
 
@@ -33,7 +34,7 @@ class CallAudio:
     def __init__(self, audio, log):
         self.audio, self.log = audio, log
         self.in_call = self.playing = self.gave_up = False
-        self.sink, self.restarts = None, 0
+        self.sink, self.restarts, self.ending = None, 0, 0
 
     def calls_changed(self, states):
         """States by call, all calls that exist."""
@@ -43,9 +44,20 @@ class CallAudio:
             self.in_call, self.gave_up, self.restarts = True, False, 0
             self._connect()
         elif not wanted and self.in_call:
-            self.log("call: sound off")
-            self.in_call = False
+            if any(state != "disconnected" for state in states.values()):
+                # Another call waits and may be taken next. Outputs take seconds to switch.
+                self.ending = self.ending or GRACE
+            else:
+                self._end()
+        if wanted:
+            self.ending = 0
+
+    def _end(self):
+        self.log("call: sound off")
+        self.in_call, self.ending = False, 0
+        try:
             self._silence()
+        finally:
             self.audio.set_route("Speaker")
 
     def ofono_gone(self):
@@ -53,6 +65,11 @@ class CallAudio:
 
     def tick(self):
         """Once a second during a call."""
+        if self.ending:
+            self.ending -= 1
+            if not self.ending:
+                self._end()
+            return
         if not self.in_call or self.gave_up:
             return
         if self.audio.route() != "Earpiece":
@@ -83,11 +100,13 @@ class CallAudio:
         self._play()
 
     def _play(self):
-        """Start, or move a running call to another sink."""
-        self.sink = self._best_sink()
-        self.log(f"sound to the {self.sink}")
-        self.audio.start(self.sink)
-        self.playing = True
+        """Start, or move a running call to another sink. tick() tries again what fails."""
+        sink = self._best_sink()
+        self.log(f"sound to the {sink}")
+        if self.audio.start(sink):
+            self.sink, self.playing = sink, True
+        else:
+            self.sink = None
 
     def _silence(self):
         if self.playing:
@@ -176,19 +195,21 @@ class Audio:
         return self._state()["headphones"] is not None
 
     def start(self, sink):
+        """False if there is nothing to play to. A pipe that ends is noticed by running()."""
         state = self._state()
         node = state[sink]
         if not node or not state["mic"]:
             self.log("no such sound device")
-            return
+            return False
         if self.running():
             try:
                 self.pipe.stdin.write(f"sink {node}\n".encode())
                 self.pipe.stdin.flush()
             except OSError:
                 pass    # it just ended, tick() sees to it
-            return
+            return True
         self.pipe = self._as_user([PIPE, "--sink", node, "--source", state["mic"]], stdin=subprocess.PIPE)
+        return True
 
     def stop(self):
         if not self.pipe:
@@ -199,7 +220,10 @@ class Audio:
         except subprocess.TimeoutExpired:
             self.pipe.kill()
             code = self.pipe.wait()
-        self.pipe.stdin.close()
+        try:
+            self.pipe.stdin.close()
+        except OSError:
+            pass    # a command that it never read
         self.pipe = None
         self.log(f"n9-callpipe exit code {code}")
 
@@ -298,7 +322,10 @@ class Ofono:
         if not self.audio.in_call:
             self.timer = None
             return False
-        self.audio.tick()
+        try:
+            self.audio.tick()
+        except Exception as err:    # the next tick may work, and must come
+            log(f"error in a call ({type(err).__name__})")
         return True
 
 
