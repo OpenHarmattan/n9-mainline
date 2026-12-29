@@ -79,26 +79,26 @@
 - `u32 omap3_core_off_budget`, debugfs `pm_debug/core_off_budget`, 0 at boot; one less per CORE OFF entry
 - `bool omap3_core_off_allowed(void)`: budget left, `omap3_core_off_possible`, `omap3_dpll3_idle_possible()`, and CAM, DSS, IVA2, SGX and USBHOST already OFF
 
-- [ ] **Step 1:** Write the failing test. It compiles `dpll3-idle.c` against stub headers that log each register write and call. Assert:
+- [x] **Step 1:** Write the failing test. It compiles `dpll3-idle.c` against stub headers that log each register write and call. Assert:
   - `enter(true)` logs exactly: M2 to 2 with the half refresh rate, scratchpad save, `AUTO_CORE_DPLL` = 1
   - the scratchpad save sees M2 = 2 and `AUTO_CORE_DPLL` = 0
   - `exit()` logs: `AUTO_CORE_DPLL` = 0, then M2 to 1 with the full rate
   - with any one check failing, `possible()` is false and `enter(true)` logs nothing
   - `enter(false)` never saves the scratchpad and obeys `enable`, as in v47
-- [ ] **Step 2:** `python3 -I scripts/test_dpll3_idle.py` fails: no such function.
-- [ ] **Step 3:** Implement. Test passes.
-- [ ] **Step 4:** `omap_sram_idle()`, in this order. Entry: secure RAM save (failure means retention, and PER to retention too), PER's wake-up dependency on WKUP set (erratum 1.45, from the reference), I/O chain armed, `omap3_dpll3_idle_enter(core_next_state == PWRDM_POWER_OFF)` as the last step before the WFI. If it returns false for OFF, that idle is retention.
-- [ ] **Step 5:** Exit when CORE was OFF: control module and INTC, CM, **SRAM**, SMS, `SDRC_POWER`, and only then `omap3_dpll3_idle_exit()`. Exit when CORE was not OFF: `omap3_dpll3_idle_exit()` first, as in v47. Then the dependency and the I/O chain off again. Nothing before the SRAM restore may call a function in SRAM.
-- [ ] **Step 6:** `omap3_enter_idle_bm()` passes `omap3_core_off_allowed()` as `core_off_ok`. `omap3_pm_off_mode_enable(1)` now sets OFF for CORE, PER and the domains CORE OFF depends on.
-- [ ] **Step 7:** Check with `objdump` that `omap_sram_idle()` has no call through an SRAM pointer between the return of `cpu_suspend()` and the SRAM restore on the OFF path.
-- [ ] **Step 8:** All PC tests, `checkpatch`, build, keep as v54, export, commit.
+- [x] **Step 2:** `python3 -I scripts/test_dpll3_idle.py` fails: no such function.
+- [x] **Step 3:** Implement. Test passes.
+- [x] **Step 4:** `omap_sram_idle()`, in this order. Entry: secure RAM save (failure means retention, and PER to retention too), PER's wake-up dependency on WKUP set (erratum 1.45, from the reference), I/O chain armed, `omap3_dpll3_idle_enter(core_next_state == PWRDM_POWER_OFF)` as the last step before the WFI. If it returns false for OFF, that idle is retention.
+- [x] **Step 5:** Exit when CORE was OFF: control module and INTC, CM, **SRAM**, SMS, `SDRC_POWER`, and only then `omap3_dpll3_idle_exit()`. Exit when CORE was not OFF: `omap3_dpll3_idle_exit()` first, as in v47. Then the dependency and the I/O chain off again. Nothing before the SRAM restore may call a function in SRAM.
+- [x] **Step 6:** `omap3_enter_idle_bm()` passes `omap3_core_off_allowed()` as `core_off_ok`. `omap3_pm_off_mode_enable(1)` now sets OFF for CORE, PER and the domains CORE OFF depends on.
+- [x] **Step 7:** Check with `objdump` that `omap_sram_idle()` has no call through an SRAM pointer between the return of `cpu_suspend()` and the SRAM restore on the OFF path.
+- [x] **Step 8:** All PC tests, `checkpatch`, build, keep as v54, export, commit.
 
 ### Task 5: Test mode for CORE OFF
 
 **Files:** modify `scripts/power-log.sh`
 
-- [ ] **Step 1:** Add mode `off [SECONDS] [BUDGET]`: phases `stop1 off1 stop2 off2`, both with the DPLL3 stop on, so that only OFF differs. `BUDGET` (default 1) is written before each `off` phase. Log per phase: OFF, RET and refused counts of MPU, CORE and PER, the state of the five device domains, `secure_ram_save*`, M2, `AUTO_CORE_DPLL`, both refresh registers, `SDRC_POWER`, and new kernel messages. Checksum after every phase.
-- [ ] **Step 2:** The `EXIT` trap sets budget 0, `enable_off_mode` 0 and the DPLL3 switch off. ShellCheck is clean. Commit.
+- [x] **Step 1:** Add mode `off [SECONDS] [BUDGET]`: phases `stop1 off1 stop2 off2`, both with the DPLL3 stop on, so that only OFF differs. `BUDGET` (default 1) is written before each `off` phase. Log per phase: OFF, RET and refused counts of MPU, CORE and PER, the state of the five device domains, `secure_ram_save*`, M2, `AUTO_CORE_DPLL`, both refresh registers, `SDRC_POWER`, and new kernel messages. Checksum after every phase.
+- [x] **Step 2:** The `EXIT` trap sets budget 0, `enable_off_mode` 0 and the DPLL3 switch off. ShellCheck is clean. Commit.
 
 ### Task 6: v54 on the phone (owner present)
 

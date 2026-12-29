@@ -1,0 +1,126 @@
+From acda36b01b6f9f52210069f3ccd4f55d736961ff Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Tue, 29 Dec 2026 17:33:52 +0100
+Subject: [PATCH 106/110] ARM: OMAP3: PM: Let DPLL3 stop for CORE OFF on 3630
+
+DM3730 advisory 1.84 (SPRZ319) rules out CORE OFF with DPLL3 locked, and
+advisory 1.85 allows DPLL3 to stop only with L3 at the rate of OPP50. So
+use the switch to the lower rate, right before the WFI, for CORE OFF too.
+
+After CORE OFF the ROM code programs DPLL3 and the SDRC from the
+scratchpad. Save it at the lower rate and before DPLL3 becomes automatic,
+so that the phone wakes up at a safe rate with DPLL3 locked.
+
+Nothing uses this yet.
+
+Link: https://github.com/zsavajji/linux_mainline_rm696
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ arch/arm/mach-omap2/dpll3-idle.c | 34 ++++++++++++++++++++++++--------
+ arch/arm/mach-omap2/pm.h         |  3 ++-
+ arch/arm/mach-omap2/pm34xx.c     |  2 +-
+ 3 files changed, 29 insertions(+), 10 deletions(-)
+
+diff --git a/arch/arm/mach-omap2/dpll3-idle.c b/arch/arm/mach-omap2/dpll3-idle.c
+index f0101cbc72a..a8ca6428c90 100644
+--- a/arch/arm/mach-omap2/dpll3-idle.c
++++ b/arch/arm/mach-omap2/dpll3-idle.c
+@@ -1,6 +1,6 @@
+ // SPDX-License-Identifier: GPL-2.0-only
+ /*
+- * Let DPLL3 stop while CORE is in retention on 3630
++ * Let DPLL3 stop while CORE is in retention or OFF on 3630
+  *
+  * DM3730 advisory 1.85 (SPRZ319), workaround 2: DPLL3 may be in automatic mode
+  * around a CORE voltage transition if L3 runs at the rate of OPP50 with VDD2 at
+@@ -11,6 +11,10 @@
+  *
+  * The clock framework does not learn of the lower rate, so nothing that runs
+  * from CORE, or needs the bandwidth, may be active: this is checked every time.
++ *
++ * CORE OFF is allowed only this way, as DPLL3 may not stay locked over it
++ * (advisory 1.84). The ROM code sets up DPLL3 and the SDRC from the scratchpad
++ * after OFF, so save it at the lower rate, with DPLL3 still locked.
+  */
+ 
+ #include <linux/clk.h>
+@@ -40,7 +44,7 @@ module_param(enable, bool, 0644);
+ MODULE_PARM_DESC(enable, "let DPLL3 stop in CORE retention");
+ static ulong stops;
+ module_param(stops, ulong, 0444);
+-MODULE_PARM_DESC(stops, "retentions entered with DPLL3 allowed to stop");
++MODULE_PARM_DESC(stops, "retentions and OFFs entered with DPLL3 allowed to stop");
+ static ulong refused;
+ module_param(refused, ulong, 0444);
+ MODULE_PARM_DESC(refused, "retentions entered with DPLL3 kept locked while enabled");
+@@ -79,23 +83,37 @@ static u32 omap3_core_m2(void)
+ }
+ 
+ /**
+- * omap3_dpll3_idle_enter - let DPLL3 stop in the CORE retention that follows
++ * omap3_dpll3_idle_possible - check if DPLL3 may stop now
++ *
++ * Changes nothing and does not look at the "enable" parameter.
++ */
++bool omap3_dpll3_idle_possible(void)
++{
++	return usable && omap3_core_m2() == 1 << __ffs(CORE_M2_MASK) &&
++	       omap3_core_clocks_off() && omap3_vdd2_at_opp100();
++}
++
++/**
++ * omap3_dpll3_idle_enter - let DPLL3 stop in the CORE idle that follows
++ * @off: CORE goes OFF, not to retention. Ignores the "enable" parameter.
+  *
+  * Call with interrupts off, right before the WFI. If this returns true,
+- * omap3_dpll3_idle_exit() must follow the WFI, also if CORE did not retain.
++ * omap3_dpll3_idle_exit() must follow the WFI, also if CORE did not sleep.
++ * After CORE OFF, restore the SRAM before that.
+  */
+-bool omap3_dpll3_idle_enter(void)
++bool omap3_dpll3_idle_enter(bool off)
+ {
+-	if (!enable || !usable)
++	if (!usable || !(off || enable))
+ 		return false;
+ 
+-	if (omap3_core_m2() != 1 << __ffs(CORE_M2_MASK) ||
+-	    !omap3_core_clocks_off() || !omap3_vdd2_at_opp100()) {
++	if (!omap3_dpll3_idle_possible()) {
+ 		refused++;
+ 		return false;
+ 	}
+ 
+ 	_omap3_sram_core_dpll_m2(2, rfr_half[0], CLK_STABLE_LOOPS, 0, rfr_half[1]);
++	if (off)
++		omap3_save_scratchpad_contents();
+ 	omap2_cm_rmw_mod_reg_bits(AUTO_CORE_DPLL_MASK, AUTO_CORE_DPLL_STOP,
+ 				  PLL_MOD, CM_AUTOIDLE);
+ 	stops++;
+diff --git a/arch/arm/mach-omap2/pm.h b/arch/arm/mach-omap2/pm.h
+index 01389d05590..4fab16d8e48 100644
+--- a/arch/arm/mach-omap2/pm.h
++++ b/arch/arm/mach-omap2/pm.h
+@@ -66,7 +66,8 @@ extern struct am33xx_pm_sram_addr am43xx_pm_sram;
+ extern void omap3_save_scratchpad_contents(void);
+ 
+ extern void omap3_dpll3_idle_init(void);
+-extern bool omap3_dpll3_idle_enter(void);
++extern bool omap3_dpll3_idle_possible(void);
++extern bool omap3_dpll3_idle_enter(bool off);
+ extern void omap3_dpll3_idle_exit(void);
+ 
+ #define PM_RTA_ERRATUM_i608		(1 << 0)
+diff --git a/arch/arm/mach-omap2/pm34xx.c b/arch/arm/mach-omap2/pm34xx.c
+index 8d426a2f63e..682e6f957c8 100644
+--- a/arch/arm/mach-omap2/pm34xx.c
++++ b/arch/arm/mach-omap2/pm34xx.c
+@@ -433,7 +433,7 @@ __cpuidle void omap_sram_idle(bool rcuidle)
+ 
+ 	/* Last before and first after the WFI: the SDRAM is slower in between */
+ 	if (core_next_state == PWRDM_POWER_RET && !save_state)
+-		dpll3_may_stop = omap3_dpll3_idle_enter();
++		dpll3_may_stop = omap3_dpll3_idle_enter(false);
+ 
+ 	if (rcuidle)
+ 		ct_cpuidle_enter();

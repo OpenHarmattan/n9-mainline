@@ -1,7 +1,7 @@
 From 05c86c7b095b5a671dc80ec4021ba04453160d98 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 29 Dec 2026 15:37:06 +0100
-Subject: [PATCH 102/108] ARM: OMAP3: PM: Hold GPIO outputs over PER OFF on
+Subject: [PATCH 102/110] ARM: OMAP3: PM: Hold GPIO outputs over PER OFF on
  3630
 
 GPIO banks 2 to 6 come back from PER OFF as inputs, and their outputs can

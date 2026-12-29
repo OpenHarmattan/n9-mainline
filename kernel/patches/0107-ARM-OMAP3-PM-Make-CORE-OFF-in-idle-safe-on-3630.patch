@@ -1,0 +1,307 @@
+From 1b3ff33167deb79aa47da6092796e441314f4c13 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Tue, 29 Dec 2026 17:35:09 +0100
+Subject: [PATCH 107/110] ARM: OMAP3: PM: Make CORE OFF in idle safe on 3630
+
+Allow CORE OFF only when DPLL3 can stop (advisory 1.84), and only when the
+domains that it resets as well, CAM, DSS, IVA2, SGX and USBHOST, are OFF or
+go OFF with the MPU. Nokia's 2.6.32 kernel for the N9 has the same rule.
+Otherwise the MPU goes OFF with CORE in retention.
+
+Lower the rate of L3 as the last step before the WFI. After CORE OFF the
+SRAM is empty, and the routine that raises the rate runs from there: restore
+the SRAM, the SMS and SDRC_POWER first. If CORE did not reach OFF, raise the
+rate first, as after retention. Then save the scratchpad once more: it still
+has the lower rate, which would be wrong for an MPU OFF.
+
+If the secure RAM cannot be saved or DPLL3 cannot stop after all, use
+retention for this idle, for PER as well.
+
+Let PER wake up with WKUP while it is OFF (advisory 1.45). With OFF mode on,
+program MPU and CORE for C1 too, so that it does not find the OFF of an
+earlier idle.
+
+On 3630 boards whose L3 rate or VDD2 do not allow DPLL3 to stop, CORE does
+not go OFF any more.
+
+Based on the rm696 port of Linux 6.18.
+
+Link: https://github.com/zsavajji/linux_mainline_rm696
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ arch/arm/mach-omap2/cpuidle34xx.c |  16 ++--
+ arch/arm/mach-omap2/pm.h          |   2 +-
+ arch/arm/mach-omap2/pm34xx.c      | 131 ++++++++++++++++++++++++++----
+ 3 files changed, 124 insertions(+), 25 deletions(-)
+
+diff --git a/arch/arm/mach-omap2/cpuidle34xx.c b/arch/arm/mach-omap2/cpuidle34xx.c
+index 115407764b9..95506005d91 100644
+--- a/arch/arm/mach-omap2/cpuidle34xx.c
++++ b/arch/arm/mach-omap2/cpuidle34xx.c
+@@ -116,9 +116,11 @@ static int omap3_enter_idle(struct cpuidle_device *dev,
+ 		goto return_sleep_time;
+ 
+ 	/* Deny idle for C1 */
+-	if (cx->flags & OMAP_CPUIDLE_CX_NO_CLKDM_IDLE) {
++	if (cx->flags & OMAP_CPUIDLE_CX_NO_CLKDM_IDLE)
+ 		clkdm_deny_idle(mpu_pd->pwrdm_clkdms[0]);
+-	} else {
++
++	/* With OFF mode, C1 must not find the OFF of an earlier idle here */
++	if (!(cx->flags & OMAP_CPUIDLE_CX_NO_CLKDM_IDLE) || enable_off_mode) {
+ 		pwrdm_set_next_pwrst(mpu_pd, cx->mpu_state);
+ 		pwrdm_set_next_pwrst(core_pd, cx->core_state);
+ 	}
+@@ -197,13 +199,9 @@ static int omap3_enter_idle_bm(struct cpuidle_device *dev,
+ 	u8 per_saved_state;
+ 	struct omap3_idle_statedata *cx;
+ 	struct omap3_idle_want want;
+-	/*
+-	 * Erratum i583: valable for ES rev < Es1.2 on 3630.
+-	 * CORE OFF mode is not supported in a stable form, restrict
+-	 * instead the CORE state to RET.
+-	 */
+-	bool core_off_ok = !IS_PM34XX_ERRATUM(PM_SDRC_WAKEUP_ERRATUM_i583) &&
+-			   omap3_core_off_possible;
++	bool core_off_ok = enable_off_mode &&
++			   omap3_idle_data[index].core_state == PWRDM_POWER_OFF &&
++			   omap3_core_off_allowed();
+ 
+ 	/*
+ 	 * Use only C1 if CAM is active.
+diff --git a/arch/arm/mach-omap2/pm.h b/arch/arm/mach-omap2/pm.h
+index 4fab16d8e48..1a9c2aaee2b 100644
+--- a/arch/arm/mach-omap2/pm.h
++++ b/arch/arm/mach-omap2/pm.h
+@@ -28,7 +28,7 @@ static inline int omap4_idle_init(void)
+ #endif
+ 
+ extern phys_addr_t omap3_secure_ram_storage;
+-extern bool omap3_core_off_possible;
++extern bool omap3_core_off_allowed(void);
+ extern u32 omap3_secure_ram_saves, omap3_secure_ram_save_fails;
+ extern u32 omap3_secure_ram_save_ret;
+ extern void omap3_pm_off_mode_enable(int);
+diff --git a/arch/arm/mach-omap2/pm34xx.c b/arch/arm/mach-omap2/pm34xx.c
+index 682e6f957c8..e426931c308 100644
+--- a/arch/arm/mach-omap2/pm34xx.c
++++ b/arch/arm/mach-omap2/pm34xx.c
+@@ -71,6 +71,12 @@ void (*omap3_do_wfi_sram)(void);
+ static struct powerdomain *mpu_pwrdm, *neon_pwrdm;
+ static struct powerdomain *core_pwrdm, *per_pwrdm;
+ 
++/* CORE OFF resets these too, so it has to wait until they are OFF */
++static const char * const core_off_pwrdm_names[] = {
++	"cam_pwrdm", "dss_pwrdm", "iva2_pwrdm", "sgx_pwrdm", "usbhost_pwrdm",
++};
++static struct powerdomain *core_off_pwrdms[ARRAY_SIZE(core_off_pwrdm_names)];
++
+ /* Pad wakeups are on only while CORE is in retention or OFF */
+ static bool io_wakeup_in_idle;
+ 
+@@ -100,7 +106,7 @@ static void omap3_core_restore_context(void)
+ }
+ 
+ /* False if the ROM code could not restore the secure RAM after CORE OFF */
+-bool omap3_core_off_possible = true;
++static bool omap3_core_off_possible = true;
+ 
+ /* Shown in debugfs, pm_debug/ */
+ u32 omap3_secure_ram_saves, omap3_secure_ram_save_fails;
+@@ -325,6 +331,60 @@ static void omap34xx_save_context(u32 *save)
+ 	*save++ = val;
+ }
+ 
++/**
++ * omap3_core_off_allowed - check if CORE may go OFF in the idle that follows
++ *
++ * DSS and USBHOST can stay ON until the MPU sleeps, because of the wakeup
++ * dependency that comes with their interface clocks. They go OFF with it if
++ * that is their next state and no functional clock runs.
++ */
++bool omap3_core_off_allowed(void)
++{
++	int i;
++
++	/*
++	 * Erratum i583: valable for ES rev < Es1.2 on 3630.
++	 * CORE OFF mode is not supported in a stable form, restrict
++	 * instead the CORE state to RET.
++	 */
++	if (IS_PM34XX_ERRATUM(PM_SDRC_WAKEUP_ERRATUM_i583) ||
++	    !omap3_core_off_possible)
++		return false;
++
++	/* Advisory 1.84: no CORE OFF with DPLL3 locked */
++	if (cpu_is_omap3630() && !omap3_dpll3_idle_possible())
++		return false;
++
++	for (i = 0; i < ARRAY_SIZE(core_off_pwrdms); i++) {
++		struct powerdomain *pwrdm = core_off_pwrdms[i];
++		int state;
++
++		if (!pwrdm)
++			continue;
++		state = pwrdm_read_pwrst(pwrdm);
++		if (state == PWRDM_POWER_OFF)
++			continue;
++		if (state == PWRDM_POWER_RET ||
++		    pwrdm_read_next_pwrst(pwrdm) != PWRDM_POWER_OFF ||
++		    omap2_cm_read_mod_reg(pwrdm->prcm_offs, CM_FCLKEN))
++			return false;
++	}
++
++	return true;
++}
++
++/*
++ * CORE OFF turned out to be impossible after all: retention this time, also
++ * for PER, which must not go OFF alone (erratum i582).
++ */
++static void omap3_core_off_to_ret(int per_next_state)
++{
++	pwrdm_set_next_pwrst(core_pwrdm, PWRDM_POWER_RET);
++	if (per_next_state == PWRDM_POWER_OFF)
++		pwrdm_set_next_pwrst(per_pwrdm, PWRDM_POWER_RET);
++	omap3_vc_set_pmic_signaling(PWRDM_POWER_RET);
++}
++
+ static int omap34xx_do_sram_idle(unsigned long save_state)
+ {
+ 	omap34xx_cpu_suspend(save_state);
+@@ -346,6 +406,8 @@ __cpuidle void omap_sram_idle(bool rcuidle)
+ 	u32 sdrc_pwr = 0;
+ 	bool dpll3_may_stop = false;
+ 	bool core_off_refused = false;
++	bool core_was_off;
++	bool per_wkdep = false;
+ 	int error;
+ 
+ 	mpu_next_state = pwrdm_read_next_pwrst(mpu_pwrdm);
+@@ -384,6 +446,16 @@ __cpuidle void omap_sram_idle(bool rcuidle)
+ 				omap3_gpio_pads_restore();
+ 			return;
+ 		}
++		/*
++		 * Advisory 1.45: PER wakes up with WKUP. With erratum i582 this
++		 * dependency is always there.
++		 */
++		if (cpu_is_omap3630() &&
++		    !IS_PM34XX_ERRATUM(PM_PER_MEMORIES_ERRATUM_i582)) {
++			omap2_prm_set_mod_reg_bits(OMAP_EN_WKUP_MASK,
++						   OMAP3430_PER_MOD, PM_WKDEP);
++			per_wkdep = true;
++		}
+ 	}
+ 
+ 	/* CORE */
+@@ -403,8 +475,7 @@ __cpuidle void omap_sram_idle(bool rcuidle)
+ 	if (core_next_state == PWRDM_POWER_OFF &&
+ 	    omap3_save_secure_ram_context() < 0) {
+ 		core_next_state = PWRDM_POWER_RET;
+-		pwrdm_set_next_pwrst(core_pwrdm, core_next_state);
+-		omap3_vc_set_pmic_signaling(core_next_state);
++		omap3_core_off_to_ret(per_next_state);
+ 		core_off_refused = true;
+ 	}
+ 
+@@ -435,6 +506,15 @@ __cpuidle void omap_sram_idle(bool rcuidle)
+ 	if (core_next_state == PWRDM_POWER_RET && !save_state)
+ 		dpll3_may_stop = omap3_dpll3_idle_enter(false);
+ 
++	if (core_next_state == PWRDM_POWER_OFF && cpu_is_omap3630()) {
++		dpll3_may_stop = omap3_dpll3_idle_enter(true);
++		if (!dpll3_may_stop) {
++			core_next_state = PWRDM_POWER_RET;
++			omap3_core_off_to_ret(per_next_state);
++			core_off_refused = true;
++		}
++	}
++
+ 	if (rcuidle)
+ 		ct_cpuidle_enter();
+ 
+@@ -446,19 +526,18 @@ __cpuidle void omap_sram_idle(bool rcuidle)
+ 	if (rcuidle)
+ 		ct_cpuidle_exit();
+ 
+-	if (dpll3_may_stop)
+-		omap3_dpll3_idle_exit();
++	/*
++	 * CORE may not have reached OFF: then the SRAM is intact. After OFF it
++	 * is empty, so nothing in it may be called before it is restored.
++	 */
++	core_was_off = core_next_state < PWRDM_POWER_ON &&
++		       pwrdm_read_prev_pwrst(core_pwrdm) == PWRDM_POWER_OFF;
+ 
+-	/* Restore normal SDRC POWER settings */
+-	if (omap_rev() >= OMAP3430_REV_ES3_0 &&
+-	    (omap_type() == OMAP2_DEVICE_TYPE_EMU ||
+-	     omap_type() == OMAP2_DEVICE_TYPE_SEC) &&
+-	    core_next_state == PWRDM_POWER_OFF)
+-		sdrc_write_reg(sdrc_pwr, SDRC_POWER);
++	if (dpll3_may_stop && !core_was_off)
++		omap3_dpll3_idle_exit();
+ 
+ 	/* CORE */
+-	if (core_next_state < PWRDM_POWER_ON &&
+-	    pwrdm_read_prev_pwrst(core_pwrdm) == PWRDM_POWER_OFF) {
++	if (core_was_off) {
+ 		omap3_core_restore_context();
+ 		omap3_cm_restore_context();
+ 		omap3_sram_restore_context();
+@@ -472,6 +551,24 @@ __cpuidle void omap_sram_idle(bool rcuidle)
+ 		omap3_intc_resume_idle();
+ 	}
+ 
++	/* Restore normal SDRC POWER settings */
++	if (omap_rev() >= OMAP3430_REV_ES3_0 &&
++	    (omap_type() == OMAP2_DEVICE_TYPE_EMU ||
++	     omap_type() == OMAP2_DEVICE_TYPE_SEC) &&
++	    core_next_state == PWRDM_POWER_OFF)
++		sdrc_write_reg(sdrc_pwr, SDRC_POWER);
++
++	if (dpll3_may_stop && core_was_off)
++		omap3_dpll3_idle_exit();
++
++	/* The scratchpad has the lower rate now, and MPU OFF uses it as well */
++	if (dpll3_may_stop && core_next_state == PWRDM_POWER_OFF)
++		omap3_save_scratchpad_contents();
++
++	if (per_wkdep)
++		omap2_prm_clear_mod_reg_bits(OMAP_EN_WKUP_MASK,
++					     OMAP3430_PER_MOD, PM_WKDEP);
++
+ 	if (io_wakeup_in_idle && core_next_state < PWRDM_POWER_ON)
+ 		omap3_prm_io_wakeup_disarm();
+ 
+@@ -484,8 +581,10 @@ __cpuidle void omap_sram_idle(bool rcuidle)
+ 			omap3_gpio_pads_restore();
+ 	}
+ 
+-	if (core_off_refused)
++	if (core_off_refused) {
+ 		pwrdm_set_next_pwrst(core_pwrdm, PWRDM_POWER_OFF);
++		pwrdm_set_next_pwrst(per_pwrdm, per_next_state);
++	}
+ }
+ 
+ static void omap3_pm_idle(void)
+@@ -738,7 +837,7 @@ int __init omap3_pm_init(void)
+ {
+ 	struct power_state *pwrst, *tmp;
+ 	struct clockdomain *neon_clkdm, *mpu_clkdm, *per_clkdm, *wkup_clkdm;
+-	int ret;
++	int i, ret;
+ 
+ 	if (!omap3_has_io_chain_ctrl())
+ 		pr_warn("PM: no software I/O chain control; some wakeups may be lost\n");
+@@ -796,6 +895,8 @@ int __init omap3_pm_init(void)
+ 	neon_pwrdm = pwrdm_lookup("neon_pwrdm");
+ 	per_pwrdm = pwrdm_lookup("per_pwrdm");
+ 	core_pwrdm = pwrdm_lookup("core_pwrdm");
++	for (i = 0; i < ARRAY_SIZE(core_off_pwrdms); i++)
++		core_off_pwrdms[i] = pwrdm_lookup(core_off_pwrdm_names[i]);
+ 
+ 	neon_clkdm = clkdm_lookup("neon_clkdm");
+ 	mpu_clkdm = clkdm_lookup("mpu_clkdm");

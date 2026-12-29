@@ -4,8 +4,8 @@ The current state, for whoever continues the work. Keep it short: findings go in
 decisions in [decisions.md](decisions.md). Everything older is in [history.md](history.md).
 
 **Last updated: 2026-12-29.** Baseline: Linux v7.4 + 97 patches, kernel version **v50** (branch `n9-v50` in
-`external/linux`, image `build/zImage-n9-v50`, rescue image `build/zImage-n9-v50-rescue`). Work in progress: **v53**,
-108 patches, on the project branch `n9-off-mode`. It is not merged into `main` and not pushed.
+`external/linux`, image `build/zImage-n9-v50`, rescue image `build/zImage-n9-v50-rescue`). Work in progress: **v54**,
+110 patches, on the project branch `n9-off-mode`. It is not merged into `main` and not pushed.
 
 ## Start here: OFF mode
 
@@ -16,10 +16,11 @@ decisions in [decisions.md](decisions.md). Everything older is in [history.md](h
 - **Next:** [the plan for stages 3 and 4](superpowers/plans/2026-12-29-n9-off-mode-stages-3-4.md): v53 with MPU OFF, then
   v54 with CORE and PER OFF. Approved by the owner. Tasks 1 to 3 are done: v53 lets MPU and NEON go OFF in idle while
   `pm_debug/enable_off_mode` is 1. **It passes on the phone in rescue** (1607 entries, [power.md](hardware/power.md)); Debian
-  has not run v53. Next is Task 4, CORE and PER OFF: desk work. In it, C1 must not act on a CORE OFF left over from
-  the idle before. One fresh reviewer at the end.
-- **Kernel branches** in `external/linux`: `n9-off` is the working branch, equal to `n9-v53`. Images
-  `build/zImage-n9-v53[-rescue]`, modules `build/modules-v53`; the same for v52.
+  has not run v53. Tasks 4 and 5 are done on the PC: v54 has CORE and PER OFF, and
+  `scripts/power-log.sh off` tests it. **v54 has not run on the phone.** CORE OFF needs both `enable_off_mode` and a number
+  in `pm_debug/core_off_budget`, which are 0 at boot. Next is Task 6, with the owner present. One fresh reviewer at the end.
+- **Kernel branches** in `external/linux`: `n9-off` is the working branch, equal to `n9-v54`. Images
+  `build/zImage-n9-v54[-rescue]`, modules `build/modules-v54`; the same for v52 and v53.
   `zImage-n9-v52-storm-rescue` is v52 before its interrupt fix: do not use it. Debian runs v52 with the modules already installed.
 - **One boot of v51 in 36 hung** before the initramfs, cause unknown. From v52 on the watchdog runs during boot, so a
   hang should end in a reset with its log in pstore: look there first. `sh build/hang-hunt.sh 20` repeats the test

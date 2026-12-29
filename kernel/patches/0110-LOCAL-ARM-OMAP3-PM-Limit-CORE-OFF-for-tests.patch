@@ -1,0 +1,96 @@
+From 965612af45c20ec23e061afd096907bfbe21759a Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Tue, 29 Dec 2026 17:35:09 +0100
+Subject: [PATCH 110/110] LOCAL: ARM: OMAP3: PM: Limit CORE OFF for tests
+
+CORE OFF is new on the Nokia N9. Let pm_debug/core_off_budget set how many
+entries may follow. It is 0 at boot, so that pm_debug/enable_off_mode alone
+does not turn CORE OFF on. Suspend keeps using retention: writing 0 to
+pm_debug/*/suspend returns an error.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ arch/arm/mach-omap2/pm-debug.c |  6 ++++++
+ arch/arm/mach-omap2/pm.h       |  1 +
+ arch/arm/mach-omap2/pm34xx.c   | 11 +++++++++++
+ 3 files changed, 18 insertions(+)
+
+diff --git a/arch/arm/mach-omap2/pm-debug.c b/arch/arm/mach-omap2/pm-debug.c
+index 0da8233bd7e..be812ab4c70 100644
+--- a/arch/arm/mach-omap2/pm-debug.c
++++ b/arch/arm/mach-omap2/pm-debug.c
+@@ -162,6 +162,10 @@ static int pwrdm_suspend_get(void *data, u64 *val)
+ 
+ static int pwrdm_suspend_set(void *data, u64 val)
+ {
++	/* Not tested on the Nokia N9 yet */
++	if (val == PWRDM_POWER_OFF)
++		return -EOPNOTSUPP;
++
+ 	if (cpu_is_omap34xx())
+ 		return omap3_pm_set_suspend_state(
+ 			(struct powerdomain *)data, (int)val);
+@@ -236,6 +240,8 @@ static int __init pm_dbg_init(void)
+ 	debugfs_create_file("enable_off_mode", S_IRUGO | S_IWUSR, d,
+ 			    &enable_off_mode, &pm_dbg_option_fops);
+ 	if (cpu_is_omap34xx()) {
++		debugfs_create_u32("core_off_budget", 0644, d,
++				   &omap3_core_off_budget);
+ 		debugfs_create_u32("secure_ram_saves", 0444, d,
+ 				   &omap3_secure_ram_saves);
+ 		debugfs_create_u32("secure_ram_save_fails", 0444, d,
+diff --git a/arch/arm/mach-omap2/pm.h b/arch/arm/mach-omap2/pm.h
+index 1a9c2aaee2b..9fb2f551739 100644
+--- a/arch/arm/mach-omap2/pm.h
++++ b/arch/arm/mach-omap2/pm.h
+@@ -29,6 +29,7 @@ static inline int omap4_idle_init(void)
+ 
+ extern phys_addr_t omap3_secure_ram_storage;
+ extern bool omap3_core_off_allowed(void);
++extern u32 omap3_core_off_budget;
+ extern u32 omap3_secure_ram_saves, omap3_secure_ram_save_fails;
+ extern u32 omap3_secure_ram_save_ret;
+ extern void omap3_pm_off_mode_enable(int);
+diff --git a/arch/arm/mach-omap2/pm34xx.c b/arch/arm/mach-omap2/pm34xx.c
+index e426931c308..ef7047c184e 100644
+--- a/arch/arm/mach-omap2/pm34xx.c
++++ b/arch/arm/mach-omap2/pm34xx.c
+@@ -331,6 +331,9 @@ static void omap34xx_save_context(u32 *save)
+ 	*save++ = val;
+ }
+ 
++/* CORE OFF entries still allowed, one less with each. For tests, 0 at boot. */
++u32 omap3_core_off_budget;
++
+ /**
+  * omap3_core_off_allowed - check if CORE may go OFF in the idle that follows
+  *
+@@ -342,6 +345,9 @@ bool omap3_core_off_allowed(void)
+ {
+ 	int i;
+ 
++	if (!omap3_core_off_budget)
++		return false;
++
+ 	/*
+ 	 * Erratum i583: valable for ES rev < Es1.2 on 3630.
+ 	 * CORE OFF mode is not supported in a stable form, restrict
+@@ -515,6 +521,9 @@ __cpuidle void omap_sram_idle(bool rcuidle)
+ 		}
+ 	}
+ 
++	if (core_next_state == PWRDM_POWER_OFF && omap3_core_off_budget)
++		omap3_core_off_budget--;
++
+ 	if (rcuidle)
+ 		ct_cpuidle_enter();
+ 
+@@ -696,6 +705,8 @@ void omap3_pm_off_mode_enable(int enable)
+ 			pwrst->next_state = state;
+ 		}
+ 		omap_set_pwrdm_state(pwrst->pwrdm, pwrst->next_state);
++		/* Suspend to OFF is not tested on the Nokia N9 */
++		pwrst->next_state = PWRDM_POWER_RET;
+ 	}
+ }
+ 

@@ -1,7 +1,7 @@
 From a981e45d7c8bc957d55c2f335e188f811715a836 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 29 Dec 2026 17:20:47 +0100
-Subject: [PATCH 105/108] ARM: OMAP3: PM: Let one function limit the idle
+Subject: [PATCH 105/110] ARM: OMAP3: PM: Let one function limit the idle
  states
 
 Which power domains may go OFF in idle is decided in two places: by
