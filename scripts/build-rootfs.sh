@@ -1,5 +1,5 @@
 #!/bin/sh
-# Phase 1b: build the Debian 13 (trixie) armhf rootfs and install it as the N9's NFS root.
+# Build the Debian 13 (trixie) armhf rootfs and install it as the N9's NFS root.
 # Run on the host as the normal user: scripts/build-rootfs.sh [build|install|modules|firmware|packages|ofono|callaudio|desktop|all]
 # (default all)
 #   build    mmdebstrap -> build/rootfs/trixie-armhf.tar (root-owned files, so this runs in a
@@ -10,7 +10,7 @@
 #   modules  replace only the kernel modules in $NFSROOT with build/modules (after a kernel
 #            rebuild; keeps everything else in the NFS root).
 #   firmware copy the Bluetooth firmware (nokia/ti1273*.bin) from the phone's firmware harvest
-#            ($FWTAR) into $NFSROOT/usr/lib/firmware/nokia/. Nokia's files: never committed.
+#            ($FWTAR, made by scripts/backup-phone.sh) into $NFSROOT/usr/lib/firmware/nokia/. Nokia's files: never committed.
 #            Also this phone's Wi-Fi NVS, build/wifi/wl127x-nvs.bin (scripts/wifi-nvs.py, from the
 #            CAL backup), into $NFSROOT/usr/lib/firmware/updates/ti-connectivity/ so it wins over
 #            firmware-ti-connectivity's placeholder (a missing file is only a warning).
@@ -33,7 +33,7 @@ cd "$(dirname "$0")/.."
 NFSROOT=${NFSROOT:-/srv/n9-rootfs}
 TAR=build/rootfs/trixie-armhf.tar
 STEP=${1:-all}
-FWTAR=${FWTAR:-firmware/n9-20261216-200141/firmware-stock.tar.gz}
+FWTAR=${FWTAR:-firmware/firmware-stock.tar.gz}
 NVS=build/wifi/wl127x-nvs.bin
 # Wi-Fi: firmware (wl127x-fw-5-sr.bin, non-free-firmware) and tools; also in the build's --include.
 PACKAGES="firmware-ti-connectivity iw wpasupplicant iperf3 alsa-utils alsa-ucm-conf python3-evdev ofono python3-dbus python3-gi"

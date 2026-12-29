@@ -16,6 +16,7 @@
 # what the sampling itself costs (start). Stops when the cable is back, or if it is not unplugged within 10 min.
 set -eu
 cd "$(dirname "$0")/.."
+mkdir -p build/reference
 TARGET=${2:-user@192.168.2.15}
 on_phone() {    # OpenSSH 5.1 on the phone: old key types. One login for all calls.
     ssh -o UserKnownHostsFile=build/reference/known_hosts_harmattan -o HostKeyAlias=n9-harmattan \

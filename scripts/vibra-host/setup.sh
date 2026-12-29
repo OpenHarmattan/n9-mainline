@@ -1,10 +1,11 @@
 #!/bin/bash
-# Extract the stock vibration daemon from the owner's p2 backup and build the recording shim.
+# Extract the stock vibration daemon from a backup of the phone and build the recording shim.
+# Usage: scripts/vibra-host/setup.sh P2_IMAGE   (emmc/mmcblk0p2.img of scripts/backup-phone.sh)
 # Host only. Nokia's files stay under build/ and are never committed.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-img=${1:-backups/n9-20261216-200141/emmc/mmcblk0p2.img}
-out=${VIBRA_DIR:-build/feedback-v42/host-emu}; r=$out/root
+img=${1:?give the p2 image: backups/.../emmc/mmcblk0p2.img}
+out=${VIBRA_DIR:-build/vibra-host}; r=$out/root
 case $out in /*) echo 'VIBRA_DIR must be relative to the project' >&2; exit 1;; esac
 mkdir -p "$r"/{lib,usr/{bin,lib,sbin},etc/immvibed,dev,proc,tmp,var,log,host} "$out"/{info,log}
 get() { mkdir -p "$r$(dirname "$1")"; debugfs -c -R "dump \"$1\" \"$r$1\"" "$img" 2>/dev/null; test -s "$r$1" || echo "empty: $1"; }

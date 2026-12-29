@@ -3,7 +3,7 @@
 # Usage: scripts/touch-test.sh [--keep]
 #        scripts/touch-test.sh --marker W H STRIDE BPP CORNER >file.raw   (off the phone: one marker frame)
 #        scripts/touch-test.sh --summary DIR                              (off the phone: redo summary.txt)
-#   Boot the Debian image first (scripts/wait-nolo.sh build/zImage-n9-v29) and wait for SSH.
+#   Boot the Debian image first (scripts/wait-nolo.sh build/zImage-n9) and wait for SSH.
 #   --keep: leave the phone running at the end (default: blank fb0, then systemctl poweroff).
 #
 # The chip runs its own factory (NVM) settings. Nothing is written to it: the script refuses to
@@ -121,7 +121,7 @@ ph() { $SSH "$@"; }
 for f in /srv/n9-rootfs/lib/firmware/maxtouch.cfg /srv/n9-rootfs/usr/lib/firmware/maxtouch.cfg; do
     [ -e "$f" ] && { echo "$f exists: the driver would write it to the chip's NVM. Remove it first." >&2; exit 1; }
 done
-$SSH true || { echo "no SSH to Debian on the phone (boot build/zImage-n9-v29 first)" >&2; exit 1; }
+$SSH true || { echo "no SSH to Debian on the phone (boot build/zImage-n9 first)" >&2; exit 1; }
 REL=$(ls build/modules/lib/modules)
 [ "$(ph uname -r)" = "$REL" ] || { echo "phone runs $(ph uname -r), build/modules is $REL" >&2; exit 1; }
 ph 'ls /lib/firmware/maxtouch.cfg /usr/lib/firmware/maxtouch.cfg 2>/dev/null' | grep -q . &&

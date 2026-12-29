@@ -1,16 +1,17 @@
 #!/bin/sh
 # What does the modem draw with the cable out? Boots the RESCUE image and runs power-log.sh modem.
-# Usage: scripts/modem-unplugged.sh [IMAGE]    (default build/zImage-n9-v46a-rescue2)
+# Usage: scripts/modem-unplugged.sh [IMAGE]    (default build/zImage-n9-rescue)
 # Start it with the phone off, then plug the phone in. Unplug the cable when told to (desktop
 # notification), plug it back in after 90 s. The phone switches off at the end.
 set -eu
 cd "$(dirname "$0")/.."
-IMAGE=${1:-build/zImage-n9-v46a-rescue2}
+IMAGE=${1:-build/zImage-n9-rescue}
 r() {
     # shellcheck disable=SC2029
     ssh -o UserKnownHostsFile=build/reference/known_hosts -o HostKeyAlias=n9-rescue \
         -o ConnectTimeout=3 -o BatchMode=yes root@192.168.2.15 "$@" </dev/null
 }
+mkdir -p build/hw
 LOG=build/hw/load-$(date +%Y%m%d-%H%M%S).log
 echo "plug the phone in"
 NOLO_WAIT=${NOLO_WAIT:-1800} scripts/wait-nolo.sh "$IMAGE" >"$LOG" 2>&1 || { echo "not loaded, see $LOG" >&2; exit 1; }

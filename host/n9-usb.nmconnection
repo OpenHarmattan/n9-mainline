@@ -2,7 +2,7 @@
 # MAC the initramfs fixes, 02:4e:39:00:00:02, not by name: udev named it enp17s0u4 on this
 # host, not enx024e39000002. Harmattan SDK mode uses a random MAC and does not match.
 # Host = 192.168.2.14, phone = .15.
-# "shared" also NATs the phone to the internet (needed for apt in Phase 1b).
+# "shared" also NATs the phone to the internet (needed for apt in Debian).
 # Install: sudo install -m600 host/n9-usb.nmconnection /etc/NetworkManager/system-connections/
 #          sudo nmcli connection reload
 [connection]

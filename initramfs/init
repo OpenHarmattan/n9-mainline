@@ -1,5 +1,5 @@
 #!/bin/sh
-# N9 initramfs PID 1 (Phase 1b).
+# N9 initramfs PID 1.
 #  1. rcS: watchdog feeders, eMMC read-only, USB ECM gadget at 192.168.2.15/24.
 #  2. If the kernel cmdline has n9.nfsroot=<server>:<path>, mount it over NFSv4 and
 #     switch_root into its /sbin/init (Debian). The watchdogs are handed over to Debian's

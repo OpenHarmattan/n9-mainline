@@ -1,10 +1,9 @@
 #!/bin/sh
-# Phase 1a: assemble the rescue initramfs tree in build/initramfs (run inside the container:
+# Assemble the rescue initramfs tree in build/initramfs (run inside the container:
 # scripts/dev.sh scripts/build-initramfs.sh). The kernel embeds it via CONFIG_INITRAMFS_SOURCE
 # (build/initramfs + build/initramfs.list for device nodes); files owned by the build user
 # become root through CONFIG_INITRAMFS_ROOT_UID/GID.
-# SSH keys: every ~/.ssh/*.pub of the host user, copied to build/authorized_keys by the
-# host-side wrapper (scripts/build.sh), or put there by hand.
+# SSH keys that may log in: build/authorized_keys, made by hand (README, step 2).
 set -eu
 cd "$(dirname "$0")/.."
 OUT=build/initramfs

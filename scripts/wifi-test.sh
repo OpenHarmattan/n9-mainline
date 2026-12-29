@@ -2,7 +2,7 @@
 # One short Wi-Fi session on Debian (kernel v30+, WL1271 on mmc2 = DT mmc3, mainline wlcore).
 # Usage: scripts/wifi-test.sh [--keep] [probe|connect|stress|idle|all|rxdiag|authdbg|txauth|firstjoin|coexab|btab]   (default all)
 #        scripts/wifi-test.sh --summary DIR      (off the phone: redo summary.txt from DIR/results.txt)
-#   Boot the Debian image first (scripts/wait-nolo.sh build/zImage-n9-v30) and wait for SSH.
+#   Boot the Debian image first (scripts/wait-nolo.sh build/zImage-n9) and wait for SSH.
 #   A single stage leaves the phone running and appends to $OUT (default: a new build/hw/wifi-<time>/;
 #   OUT=build/hw/wifi-... continues one). "all" blanks fb0 and powers off at the end, unless --keep.
 #
@@ -105,7 +105,7 @@ case $STAGE in probe|connect|stress|idle|all|rxdiag|authdbg|txauth|firstjoin|coe
 
 SSH="ssh -n -o UserKnownHostsFile=build/reference/known_hosts_debian -o HostKeyAlias=n9-debian -o ConnectTimeout=5 root@192.168.2.15"
 ph() { $SSH "$@"; }
-$SSH true || { echo "no SSH to Debian on the phone (boot build/zImage-n9-v30 first)" >&2; exit 1; }
+$SSH true || { echo "no SSH to Debian on the phone (boot build/zImage-n9 first)" >&2; exit 1; }
 ph 'test -d /sys/module/wlcore_sdio || modprobe wlcore_sdio' ||
     { echo "no wlcore_sdio on the phone (kernel v30 + its modules?)" >&2; exit 1; }
 
@@ -438,13 +438,14 @@ stage_txauth() {
     log "txauth: lease $lease"
 }
 # --- firstjoin: what makes the first auth after a firmware boot fail? (experiment) ---
+# A record: the patch only fits kernel v31, and patch 0038 has fixed the problem since v32.
 # Loads build/wifi/exp/wlcore.ko (kernel/debug/wlcore-first-join.patch) from the phone's RAM. Per variant
 # mode:ms (FJ overrides the list): 0 control, 1 throwaway STA role first, 2 wait ms between the role
 # start and the auth, 3 throwaway device role + ROC first. acked/no-ack as in txauth; first_tx and the
 # later auths' "failures" are in the dmesg files. ~15-20 s per variant. Ends on the normal module.
 stage_firstjoin() {
     ph 'test -s /run/n9-wifi.conf' || { log "firstjoin needs /run/n9-wifi.conf (connect stage)"; exit 1; }
-    [ -s build/wifi/exp/wlcore.ko ] || { log "no build/wifi/exp/wlcore.ko"; exit 1; }
+    [ -s build/wifi/exp/wlcore.ko ] || { log "no build/wifi/exp/wlcore.ko: kernel v31 only, see kernel/debug/README.md"; exit 1; }
     ${SSH% -n *} -o UserKnownHostsFile=build/reference/known_hosts_debian -o HostKeyAlias=n9-debian \
         root@192.168.2.15 'cat >/run/wlcore-exp.ko' <build/wifi/exp/wlcore.ko
     gw=$(cat "$OUT/gateway" 2>/dev/null || true)

@@ -1,4 +1,4 @@
-# busybox init, rescue system. /init has already run rcS (Phase 1b), so no sysinit here.
+# busybox init, rescue system. /init has already run rcS, so no sysinit here.
 ::respawn:/usr/sbin/dropbear -F -E -s -p 22 -r /etc/dropbear/dropbear_ed25519_host_key
 ::respawn:/sbin/n9-telnetd
 ::restart:/sbin/init

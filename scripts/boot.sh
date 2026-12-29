@@ -8,11 +8,12 @@
 # Start it, then power the phone off and plug USB in: 0xFFFF waits for NOLO (0421:0105).
 set -eu
 cd "$(dirname "$0")/.."
+mkdir -p build/reference    # the test scripts keep the phone's SSH host keys there
 IMG=${1:-build/zImage-n9}
 FLASHER=external/0xFFFF/src/0xFFFF
 [ -f "$IMG" ] || { echo "no image $IMG (run scripts/dev.sh scripts/build-kernel.sh)" >&2; exit 1; }
 echo "image:   $IMG ($(stat -c %s "$IMG") bytes, sha256 $(sha256sum "$IMG" | cut -c1-16))"
 echo "Power the phone off, then plug in USB. Waiting for NOLO..."
 "$FLASHER" -m kernel:"$IMG" -l -b
-echo "Booted. Expect USB 1d6b:0104 (gadget MAC 02:4e:39:00:00:02) on the host, then: ssh root@192.168.2.15"
+echo "Booted. Expect USB 1d6b:0104 (gadget MAC 02:4e:39:00:00:02) on the host, then SSH (README, step 7)"
 echo "(fallback: telnet 192.168.2.15; no reply in ~1 min = see docs/hardware/boot.md)"

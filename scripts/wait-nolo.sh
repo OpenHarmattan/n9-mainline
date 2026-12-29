@@ -4,6 +4,7 @@
 # Check that no other one is running first (pgrep -af wait-nolo): two race for the phone.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+mkdir -p build/reference    # the test scripts keep the phone's SSH host keys there
 
 image=${1:-build/zImage-n9}
 if (( $# )); then shift; fi

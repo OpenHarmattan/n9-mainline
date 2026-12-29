@@ -1,5 +1,5 @@
 #!/bin/sh
-# Test the N9 vibrator on a running v42 Debian. Logs to build/hw/vibra-<time>-<mode>/.
+# Test the N9 vibrator on a running Debian (v42+). Logs to build/hw/vibra-<time>-<mode>/.
 # Usage: scripts/vibra-test.sh MODE [--ms N] [--keep]
 #   probe      no playback: device, amplifier GPIO, pads, eMMC, kernel log
 #   timing     300 ms of transfers with the amplifier kept off (module loaded with amp_off=1)

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Test headphone plug detection on a running v45 Debian. The phone stays on.
+# Test headphone plug detection on a running Debian (v45+). The phone stays on.
 # Usage: scripts/jack-test.sh MODE
 #   state   jack, detection and TV-out lines, PipeWire outputs (a few seconds)
 #   inject  simulated plugging, nothing plugged in, no hands needed (under a minute)

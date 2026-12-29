@@ -1,5 +1,5 @@
 #!/bin/sh
-# Host side of the N9's NFS root (Phase 1b). Run once, as root: sudo host/n9-nfs-setup.sh
+# Host side of the N9's NFS root. Run once, as root: sudo host/n9-nfs-setup.sh
 # Creates /srv/n9-rootfs, exports it read-write to the phone's USB address only, and starts
 # nfs-server (NFSv4 over TCP 2049: no rpcbind or mountd needed by the phone). Also installs
 # the NM dispatcher that lets the phone's NAT through Docker's FORWARD DROP, and applies it now.

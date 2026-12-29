@@ -1,7 +1,7 @@
 #!/bin/sh
-# One short display test session on the N9's rescue system (Phase 2).
+# One short display test session on the N9's rescue system.
 # Usage: scripts/display-test.sh [--keep]
-#   Boot the rescue image first (scripts/boot.sh build/zImage-n9-v14-rescue) and wait for SSH.
+#   Boot the rescue image first (scripts/boot.sh build/zImage-n9-rescue) and wait for SSH.
 #   --keep: leave the phone running at the end (default: blank the panel, then poweroff -f).
 #
 # What it does, in this order, with the owner asked what the screen shows at each step:
@@ -25,7 +25,7 @@ log() { echo "$(date +%T) $*" | tee -a "$OUT/notes.txt"; }
 ask() { printf '%s\n> ' "$1"; read -r a; echo "$(date +%T) Q: $1 A: $a" >>"$OUT/notes.txt"; }
 ph() { $SSH "$@"; }
 
-$SSH true || { echo "no SSH to the rescue system (boot build/zImage-n9-v14-rescue first)" >&2; exit 1; }
+$SSH true || { echo "no SSH to the rescue system (boot build/zImage-n9-rescue first)" >&2; exit 1; }
 ph 'uname -a; cat /proc/cmdline' | tee "$OUT/uname.txt"
 grep -q 'n9.nfsroot=' "$OUT/uname.txt" && { echo "this is not the rescue image" >&2; exit 1; }
 [ "$(ph uname -r)" = "$(ls build/modules/lib/modules)" ] || { echo "kernel/modules mismatch" >&2; exit 1; }

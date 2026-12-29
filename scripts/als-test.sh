@@ -1,5 +1,5 @@
 #!/bin/sh
-# Test the N9's light and proximity sensor on a running v44 Debian. The phone stays on.
+# Test the N9's light and proximity sensor on a running Debian (v44+). The phone stays on.
 # Usage: scripts/als-test.sh MODE
 #   info            driver, settings and 20 fast reads (a few seconds)
 #   light           owner: cover, room, lamp, cover (about 35 s)
