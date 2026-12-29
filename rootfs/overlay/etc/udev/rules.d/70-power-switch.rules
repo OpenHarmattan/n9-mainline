@@ -1,4 +1,5 @@
-# Replaces systemd's 70-power-switch.rules (same name, so this copy wins), minus Bluetooth.
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# Based on systemd's file. Replaces systemd's 70-power-switch.rules (same name, so this copy wins), minus Bluetooth.
 # A Bluetooth keyboard, clicker or speaker (AVRCP) can send KEY_POWER and logind would power
 # the phone off (seen 2026-12-18 and 2026-12-19). The tag must never be added: a later
 # TAG-="power-switch" changes udev's database, but the event logind gets still has the tag.
