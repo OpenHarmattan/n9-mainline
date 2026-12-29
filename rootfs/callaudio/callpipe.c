@@ -32,6 +32,7 @@
 
 #define TICK_MS 200
 #define REPORT_MS 5000
+#define MIC_CHANNELS 2
 
 /* Everything runs in this one loop, the stream callbacks included. */
 static struct pw_main_loop *loop;
@@ -117,6 +118,8 @@ static void on_play(void *data)
 	pw_stream_queue_buffer(play, b);
 }
 
+/* The N9's right microphone is dull, 15 to 28 dB weaker than the left one above 2500 Hz. Mixed in, it
+ * takes the consonants away, so only the left one is sent. */
 static void on_mic(void *data)
 {
 	struct pw_buffer *b = pw_stream_dequeue_buffer(mic);
@@ -131,16 +134,18 @@ static void on_mic(void *data)
 		uint32_t size = SPA_MIN(d->chunk->size, d->maxsize - off);
 
 		const int16_t *in = SPA_PTROFF(d->data, off, int16_t);
-		size_t left = size / sizeof(int16_t);
-		int16_t louder[320];
+		size_t frames = size / (MIC_CHANNELS * sizeof(int16_t));
+		int16_t voice[320];
 
-		while (left) {
-			size_t n = SPA_MIN(left, SPA_N_ELEMENTS(louder));
+		while (frames) {
+			size_t n = SPA_MIN(frames, SPA_N_ELEMENTS(voice));
 
-			micgain_run(&gain, in, louder, n);
-			fb_write(&call.mic, louder, n);
-			in += n;
-			left -= n;
+			for (size_t i = 0; i < n; i++)
+				voice[i] = in[i * MIC_CHANNELS];
+			micgain_run(&gain, voice, voice, n);
+			fb_write(&call.mic, voice, n);
+			in += n * MIC_CHANNELS;
+			frames -= n;
 		}
 	}
 	pw_stream_queue_buffer(mic, b);
@@ -195,9 +200,13 @@ static struct pw_stream *open_stream(enum pw_direction dir, unsigned int rate)
 	memset(&hooks[out], 0, sizeof(hooks[out]));
 	pw_stream_add_listener(s, &hooks[out], out ? &play_events : &mic_events,
 			       (void *)(out ? "playback" : "capture"));
-	params[0] = spa_format_audio_raw_build(&b, SPA_PARAM_EnumFormat, &SPA_AUDIO_INFO_RAW_INIT(
-		.format = SPA_AUDIO_FORMAT_S16_LE, .rate = rate, .channels = 1,
-		.position = { SPA_AUDIO_CHANNEL_MONO }));
+	params[0] = spa_format_audio_raw_build(&b, SPA_PARAM_EnumFormat, out ?
+		&SPA_AUDIO_INFO_RAW_INIT(
+			.format = SPA_AUDIO_FORMAT_S16_LE, .rate = rate, .channels = 1,
+			.position = { SPA_AUDIO_CHANNEL_MONO }) :
+		&SPA_AUDIO_INFO_RAW_INIT(
+			.format = SPA_AUDIO_FORMAT_S16_LE, .rate = rate, .channels = MIC_CHANNELS,
+			.position = { SPA_AUDIO_CHANNEL_FL, SPA_AUDIO_CHANNEL_FR }));
 	/* No RT_PROCESS: the process callbacks come from our loop, not from a thread. */
 	if (pw_stream_connect(s, dir, PW_ID_ANY, PW_STREAM_FLAG_AUTOCONNECT | PW_STREAM_FLAG_MAP_BUFFERS,
 			      params, 1) < 0) {

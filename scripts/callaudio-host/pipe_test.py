@@ -1,9 +1,10 @@
 """n9-callpipe end to end on this computer, about 15 s: a fake modem, and a PipeWire and WirePlumber
 of its own (own runtime directory, no hardware), whose sink plays into its microphone.
-Nothing is heard. Logs stay in the directory it prints. Usage: pipe_test.py TEST_PIPE_BINARY [move]
+Nothing is heard. Logs stay in the directory it prints. Usage: pipe_test.py TEST_PIPE_BINARY [move|right]
 
 Without "move": a whole call, checked by counts and levels. With it: the sink of a running call
-disappears, as headphones do, and the sound is then moved to another one."""
+disappears, as headphones do, and the sound is then moved to another one. With "right": the
+tone is only in the right microphone, which is dull on the N9, and must not be sent."""
 import json
 import os
 import pathlib
@@ -47,7 +48,8 @@ def move_checks(run, pipe):
     }
 
 
-def main(binary, move=False):
+def main(binary, mode=""):
+    move, right = mode == "move", mode == "right"
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="callpipe-"))
     print("logs:", tmp)
     conf = tmp / "config/pipewire/pipewire.conf.d"
@@ -73,7 +75,7 @@ def main(binary, move=False):
         time.sleep(0.5)
         servers.append(start("wireplumber", ["wireplumber", "-p", "policy"]))
         time.sleep(1)
-        for side in ("FL", "FR"):
+        for side in ("FR",) if right else ("FL", "FR"):
             run("pw-link", f"fake-ear:monitor_{side}", f"fake-mic:input_{side}")
         pipe = start("callpipe", [binary, "--sink", "fake-phones" if move else "fake-ear", "--source", "fake-mic"])
         servers.append(pipe)
@@ -102,7 +104,8 @@ def main(binary, move=False):
             "delay stays bounded": max(row["fill_ms"] for row in rows) <= 100,
             "few gaps": end["dl_silent"] <= 20 and end["ul_silent"] <= 40,
             "8 and 16 kHz were used": {row["rate"] for row in rows[:-1]} == {8000, 16000},
-            "the tone came back, limited": len(peaks) == 2 and all(20000 <= p <= 23200 for p in peaks),
+            **({"the right microphone is not sent": peaks == [0, 0]} if right else
+               {"the tone came back, limited": len(peaks) == 2 and all(20000 <= p <= 23200 for p in peaks)}),
         })
     for name, good in checks.items():
         print("ok  " if good else "FAIL", name)
@@ -110,4 +113,4 @@ def main(binary, move=False):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1], "move" in sys.argv[2:]))
+    sys.exit(main(*sys.argv[1:3]))

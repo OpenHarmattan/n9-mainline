@@ -63,9 +63,12 @@ $(OUT)/test_pipe: pipe_modem.c fakedev.c fakedev.h $(wildcard $(CA)/*.[ch]) $(OU
 	$(CC) $(CFLAGS) $(INC) -o $@ pipe_modem.c fakedev.c $(OUT)/callpipe.o $(CA)/link.c $(CA)/ramp.c \
 		$(CA)/framebuf.c $(CA)/micgain.c $(OUT)/libcmt.o $(WRAP) $(PW_LIBS) -lpthread -lm
 
-.PHONY: test-pipe test-pipe-move
+.PHONY: test-pipe test-pipe-move test-pipe-right
 test-pipe: $(OUT)/test_pipe
 	python3 -I pipe_test.py $<
 
 test-pipe-move: $(OUT)/test_pipe
 	python3 -I pipe_test.py $< move
+
+test-pipe-right: $(OUT)/test_pipe
+	python3 -I pipe_test.py $< right
