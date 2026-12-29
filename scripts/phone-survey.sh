@@ -1,24 +1,22 @@
 #!/bin/sh
-# Phase 0.3: read-only survey of the N9 under Harmattan. Writes nothing to the phone.
+# Read-only survey of the N9 under Harmattan. Writes nothing to the phone.
 # Usage: scripts/phone-survey.sh [user@host]   (default user@192.168.2.15)
 # Env:
-#   SSH_CONFIG         ssh -F config (e.g. legacy algorithms for Harmattan OpenSSH 5.1)
+#   SSH_CONFIG         ssh -F config (default host/harmattan-ssh.conf)
 #   SSH_ASKPASS etc.   standard OpenSSH env for the login password
 #   DEVEL_SU_PASSWORD  password for devel-su when the login user is not root
 # Commands that need root are run through devel-su when the login user is not root.
 set -u
+cd "$(dirname "$0")/.." || exit 1
+SSH_CONFIG=${SSH_CONFIG:-host/harmattan-ssh.conf}
 TARGET=${1:-user@192.168.2.15}
 OUT="phone-data/survey-$(date +%Y%m%d-%H%M%S)"
-mkdir -p "$OUT"
+mkdir -p "$OUT" build/reference
 
 quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 
 ssh_run() {
-    if [ -n "${SSH_CONFIG:-}" ]; then
-        ssh -F "$SSH_CONFIG" -o ConnectTimeout=10 "$TARGET" "$1"
-    else
-        ssh -o ConnectTimeout=10 "$TARGET" "$1"
-    fi
+    ssh -F "$SSH_CONFIG" -o ConnectTimeout=10 "$TARGET" "$1"
 }
 
 REMOTE_UID=$(ssh_run 'id -u' 2>/dev/null | tr -d '\r')
