@@ -1,7 +1,7 @@
 From f3122d260b4686f2924ea9857bbc09320f688330 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 16 Dec 2026 23:00:05 +0100
-Subject: [PATCH 07/97] ARM: dts: ti: omap3-n9: Add the display
+Subject: [PATCH 007/107] ARM: dts: ti: omap3-n9: Add the display
 
 Describe the N9's DSI command mode panel, as omap3-n950.dts does for the
 N950. The supplies and the reset and TE GPIOs are the N950's; the panel

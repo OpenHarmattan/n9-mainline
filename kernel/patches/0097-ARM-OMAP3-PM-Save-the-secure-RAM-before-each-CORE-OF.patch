@@ -1,0 +1,346 @@
+From dedd4b8ba86405287055ca7dc0b93705701f372b Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Tue, 29 Dec 2026 15:37:06 +0100
+Subject: [PATCH 097/107] ARM: OMAP3: PM: Save the secure RAM before each CORE
+ OFF
+
+On HS devices the ROM code restores the secure RAM after CORE OFF from a
+copy in SDRAM. This copy is made only once at boot, which is wrong as soon
+as a secure service has been used, and an error there hangs the kernel.
+
+Make the copy before each CORE OFF, as Nokia's 2.6.32 kernel for the N9
+does. If that fails, let CORE go to retention this time. A positive return
+value is not an error: on the N9 the ROM code returns 1 for most saves.
+
+The N9 has 48 KiB of secure RAM, more than the buffer has room for, and
+its ROM code only takes a buffer below 0x90000000. Use a reserved area
+from the DT there, and keep CORE from going OFF without one.
+
+Based on the rm696 port of Linux 6.18.
+
+Link: https://github.com/zsavajji/linux_mainline_rm696
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ arch/arm/mach-omap2/control.c     |   4 +-
+ arch/arm/mach-omap2/cpuidle34xx.c |   3 +-
+ arch/arm/mach-omap2/omap-secure.c |  21 ++++--
+ arch/arm/mach-omap2/omap-secure.h |   6 +-
+ arch/arm/mach-omap2/pm-debug.c    |   8 ++
+ arch/arm/mach-omap2/pm.h          |   5 +-
+ arch/arm/mach-omap2/pm34xx.c      | 119 +++++++++++++++++++++++-------
+ 7 files changed, 127 insertions(+), 39 deletions(-)
+
+diff --git a/arch/arm/mach-omap2/control.c b/arch/arm/mach-omap2/control.c
+index eb6fc7c61b6..854332e7104 100644
+--- a/arch/arm/mach-omap2/control.c
++++ b/arch/arm/mach-omap2/control.c
+@@ -83,7 +83,7 @@ struct omap3_scratchpad_sdrc_block {
+ 	u32 block_size;
+ };
+ 
+-void *omap3_secure_ram_storage;
++phys_addr_t omap3_secure_ram_storage;
+ 
+ /*
+  * This is used to store ARM registers in SDRAM before attempting
+@@ -261,7 +261,7 @@ void omap3_save_scratchpad_contents(void)
+ 		scratchpad_contents.secure_ram_restore_ptr = 0x0;
+ 	else
+ 		scratchpad_contents.secure_ram_restore_ptr =
+-			(u32) __pa(omap3_secure_ram_storage);
++			(u32)omap3_secure_ram_storage;
+ 	scratchpad_contents.sdrc_module_semaphore = 0x0;
+ 	scratchpad_contents.prcm_block_offset = 0x2C;
+ 	scratchpad_contents.sdrc_block_offset = 0x64;
+diff --git a/arch/arm/mach-omap2/cpuidle34xx.c b/arch/arm/mach-omap2/cpuidle34xx.c
+index 2ab5dcbfb7f..5f11e487e36 100644
+--- a/arch/arm/mach-omap2/cpuidle34xx.c
++++ b/arch/arm/mach-omap2/cpuidle34xx.c
+@@ -182,7 +182,8 @@ static int next_valid_state(struct cpuidle_device *dev,
+ 		 * CORE OFF mode is not supported in a stable form, restrict
+ 		 * instead the CORE state to RET.
+ 		 */
+-		if (!IS_PM34XX_ERRATUM(PM_SDRC_WAKEUP_ERRATUM_i583))
++		if (!IS_PM34XX_ERRATUM(PM_SDRC_WAKEUP_ERRATUM_i583) &&
++		    omap3_core_off_possible)
+ 			core_deepest_state = PWRDM_POWER_OFF;
+ 	}
+ 
+diff --git a/arch/arm/mach-omap2/omap-secure.c b/arch/arm/mach-omap2/omap-secure.c
+index c2e1aecd07c..45407dddf0f 100644
+--- a/arch/arm/mach-omap2/omap-secure.c
++++ b/arch/arm/mach-omap2/omap-secure.c
+@@ -119,23 +119,28 @@ int __init omap_secure_ram_reserve_memblock(void)
+ }
+ 
+ #if defined(CONFIG_ARCH_OMAP3) && defined(CONFIG_PM)
+-u32 omap3_save_secure_ram(void *addr, int size)
++/**
++ * omap3_save_secure_ram - let the ROM code save the secure RAM
++ * @pa: physical address of the buffer, below 0x90000000
++ * @size: size of the buffer
++ *
++ * Returns a negative value on failure. The ROM code also returns positive
++ * values for a good save.
++ */
++int omap3_save_secure_ram(phys_addr_t pa, int size)
+ {
+ 	static u32 param[5];
+-	u32 ret;
+ 
+-	if (size != OMAP3_SAVE_SECURE_RAM_SZ)
+-		return OMAP3_SAVE_SECURE_RAM_SZ;
++	if (size < OMAP3_SAVE_SECURE_RAM_SZ)
++		return -EINVAL;
+ 
+ 	param[0] = 4;		/* Number of arguments */
+-	param[1] = __pa(addr);	/* Physical address for saving */
++	param[1] = pa;		/* Physical address for saving */
+ 	param[2] = 0;
+ 	param[3] = 1;
+ 	param[4] = 1;
+ 
+-	ret = save_secure_ram_context(__pa(param));
+-
+-	return ret;
++	return (int)save_secure_ram_context(__pa(param));
+ }
+ #endif
+ 
+diff --git a/arch/arm/mach-omap2/omap-secure.h b/arch/arm/mach-omap2/omap-secure.h
+index 04b4ba0f59a..c6a1d558456 100644
+--- a/arch/arm/mach-omap2/omap-secure.h
++++ b/arch/arm/mach-omap2/omap-secure.h
+@@ -31,6 +31,10 @@
+ #define OMAP_SECURE_RAM_STORAGE	(88 * SZ_1K)
+ 
+ #define OMAP3_SAVE_SECURE_RAM_SZ	0x803F
++/* The Nokia N9 has 48 KiB of secure RAM, plus the ROM's 0x40 bytes of header */
++#define OMAP3_SAVE_SECURE_RAM_SZ_N9	0xC040
++/* The ROM code saves the secure RAM only below this address */
++#define OMAP3_SECURE_RAM_LIMIT		0x90000000
+ 
+ /* Secure low power HAL API index */
+ #define OMAP4_HAL_SAVESECURERAM_INDEX	0x1a
+@@ -72,7 +76,7 @@ extern u32 omap_smc2(u32 id, u32 flag, u32 pargs);
+ extern u32 omap_smc3(u32 id, u32 process, u32 flag, u32 pargs);
+ extern int omap_secure_ram_reserve_memblock(void);
+ extern u32 save_secure_ram_context(u32 args_pa);
+-extern u32 omap3_save_secure_ram(void *save_regs, int size);
++extern int omap3_save_secure_ram(phys_addr_t pa, int size);
+ 
+ extern u32 rx51_secure_update_aux_cr(u32 set_bits, u32 clear_bits);
+ extern u32 rx51_secure_rng_call(u32 ptr, u32 count, u32 flag);
+diff --git a/arch/arm/mach-omap2/pm-debug.c b/arch/arm/mach-omap2/pm-debug.c
+index b43eab9879d..0da8233bd7e 100644
+--- a/arch/arm/mach-omap2/pm-debug.c
++++ b/arch/arm/mach-omap2/pm-debug.c
+@@ -235,6 +235,14 @@ static int __init pm_dbg_init(void)
+ 
+ 	debugfs_create_file("enable_off_mode", S_IRUGO | S_IWUSR, d,
+ 			    &enable_off_mode, &pm_dbg_option_fops);
++	if (cpu_is_omap34xx()) {
++		debugfs_create_u32("secure_ram_saves", 0444, d,
++				   &omap3_secure_ram_saves);
++		debugfs_create_u32("secure_ram_save_fails", 0444, d,
++				   &omap3_secure_ram_save_fails);
++		debugfs_create_x32("secure_ram_save_ret", 0444, d,
++				   &omap3_secure_ram_save_ret);
++	}
+ 	pm_dbg_init_done = 1;
+ 
+ 	return 0;
+diff --git a/arch/arm/mach-omap2/pm.h b/arch/arm/mach-omap2/pm.h
+index 708886e7ad1..01389d05590 100644
+--- a/arch/arm/mach-omap2/pm.h
++++ b/arch/arm/mach-omap2/pm.h
+@@ -27,7 +27,10 @@ static inline int omap4_idle_init(void)
+ }
+ #endif
+ 
+-extern void *omap3_secure_ram_storage;
++extern phys_addr_t omap3_secure_ram_storage;
++extern bool omap3_core_off_possible;
++extern u32 omap3_secure_ram_saves, omap3_secure_ram_save_fails;
++extern u32 omap3_secure_ram_save_ret;
+ extern void omap3_pm_off_mode_enable(int);
+ extern void omap_sram_idle(bool rcuidle);
+ extern int omap_pm_clkdms_setup(struct clockdomain *clkdm, void *unused);
+diff --git a/arch/arm/mach-omap2/pm34xx.c b/arch/arm/mach-omap2/pm34xx.c
+index baf04a9afd5..d53f2be48f4 100644
+--- a/arch/arm/mach-omap2/pm34xx.c
++++ b/arch/arm/mach-omap2/pm34xx.c
+@@ -27,6 +27,7 @@
+ #include <linux/delay.h>
+ #include <linux/slab.h>
+ #include <linux/of.h>
++#include <linux/of_reserved_mem.h>
+ #include <linux/cpuidle.h>
+ 
+ #include <trace/events/power.h>
+@@ -94,34 +95,87 @@ static void omap3_core_restore_context(void)
+ 	omap_intc_restore_context();
+ }
+ 
++/* False if the ROM code could not restore the secure RAM after CORE OFF */
++bool omap3_core_off_possible = true;
++
++/* Shown in debugfs, pm_debug/ */
++u32 omap3_secure_ram_saves, omap3_secure_ram_save_fails;
++u32 omap3_secure_ram_save_ret;
++
++static int omap3_secure_ram_size;
++
+ /*
+- * FIXME: This function should be called before entering off-mode after
+- * OMAP3 secure services have been accessed. Currently it is only called
+- * once during boot sequence, but this works as we are not using secure
+- * services.
++ * On HS/EMU devices the ROM code restores the secure RAM after CORE OFF from
++ * this copy. Secure services change its contents, so it is saved at boot and
++ * before each CORE OFF. Without a good copy CORE must not go OFF.
+  */
+-static void omap3_save_secure_ram_context(void)
++static int omap3_save_secure_ram_context(void)
+ {
+-	u32 ret;
+ 	int mpu_next_state = pwrdm_read_next_pwrst(mpu_pwrdm);
++	int ret;
+ 
+-	if (omap_type() != OMAP2_DEVICE_TYPE_GP) {
+-		/*
+-		 * MPU next state must be set to POWER_ON temporarily,
+-		 * otherwise the WFI executed inside the ROM code
+-		 * will hang the system.
+-		 */
+-		pwrdm_set_next_pwrst(mpu_pwrdm, PWRDM_POWER_ON);
+-		ret = omap3_save_secure_ram(omap3_secure_ram_storage,
+-					    OMAP3_SAVE_SECURE_RAM_SZ);
+-		pwrdm_set_next_pwrst(mpu_pwrdm, mpu_next_state);
+-		/* Following is for error tracking, it should not happen */
+-		if (ret) {
+-			pr_err("save_secure_sram() returns %08x\n", ret);
+-			while (1)
+-				;
+-		}
++	if (omap_type() == OMAP2_DEVICE_TYPE_GP)
++		return 0;
++	if (!omap3_secure_ram_storage)
++		return -ENOMEM;
++
++	/*
++	 * MPU next state must be set to POWER_ON temporarily,
++	 * otherwise the WFI executed inside the ROM code
++	 * will hang the system.
++	 */
++	pwrdm_set_next_pwrst(mpu_pwrdm, PWRDM_POWER_ON);
++	ret = omap3_save_secure_ram(omap3_secure_ram_storage,
++				    omap3_secure_ram_size);
++	pwrdm_set_next_pwrst(mpu_pwrdm, mpu_next_state);
++
++	omap3_secure_ram_saves++;
++	omap3_secure_ram_save_ret = ret;
++	if (ret < 0) {
++		omap3_secure_ram_save_fails++;
++		pr_err_ratelimited("save_secure_sram() returns %08x\n", ret);
++	}
++
++	return ret;
++}
++
++/*
++ * The ROM code of the Nokia N9 can use only the first 256 MiB of SDRAM for
++ * this, so its DT reserves an area there. Others get a kmalloc() buffer.
++ */
++static void __init omap3_secure_ram_alloc(void)
++{
++	bool n9 = of_machine_is_compatible("nokia,omap3-n9");
++	struct device_node *parent, *np;
++	struct reserved_mem *rmem = NULL;
++	void *buf;
++
++	omap3_secure_ram_size = n9 ? OMAP3_SAVE_SECURE_RAM_SZ_N9 :
++				     OMAP3_SAVE_SECURE_RAM_SZ;
++
++	parent = of_find_node_by_path("/reserved-memory");
++	np = of_get_child_by_name(parent, "secure-ram");
++	if (np)
++		rmem = of_reserved_mem_lookup(np);
++	of_node_put(np);
++	of_node_put(parent);
++
++	if (rmem && rmem->size >= omap3_secure_ram_size &&
++	    rmem->base + omap3_secure_ram_size <= OMAP3_SECURE_RAM_LIMIT) {
++		omap3_secure_ram_storage = rmem->base;
++		return;
+ 	}
++
++	if (n9) {
++		pr_warn("PM: no usable secure-ram area, CORE OFF disabled\n");
++		omap3_core_off_possible = false;
++	}
++
++	buf = kmalloc(omap3_secure_ram_size, GFP_KERNEL);
++	if (buf)
++		omap3_secure_ram_storage = __pa(buf);
++	else
++		pr_err("Memory allocation failed when allocating for secure sram context\n");
+ }
+ 
+ static irqreturn_t _prcm_int_handle_io(int irq, void *unused)
+@@ -190,6 +244,7 @@ __cpuidle void omap_sram_idle(bool rcuidle)
+ 	int core_next_state = PWRDM_POWER_ON;
+ 	u32 sdrc_pwr = 0;
+ 	bool dpll3_may_stop = false;
++	bool core_off_refused = false;
+ 	int error;
+ 
+ 	mpu_next_state = pwrdm_read_next_pwrst(mpu_pwrdm);
+@@ -238,6 +293,15 @@ __cpuidle void omap_sram_idle(bool rcuidle)
+ 
+ 	omap3_intc_prepare_idle();
+ 
++	/* No fresh copy of the secure RAM, no CORE OFF: retention this time */
++	if (core_next_state == PWRDM_POWER_OFF &&
++	    omap3_save_secure_ram_context() < 0) {
++		core_next_state = PWRDM_POWER_RET;
++		pwrdm_set_next_pwrst(core_pwrdm, core_next_state);
++		omap3_vc_set_pmic_signaling(core_next_state);
++		core_off_refused = true;
++	}
++
+ 	/*
+ 	 * On EMU/HS devices ROM code restores a SRDC value
+ 	 * from scratchpad which has automatic self refresh on timeout
+@@ -304,6 +368,9 @@ __cpuidle void omap_sram_idle(bool rcuidle)
+ 	/* PER */
+ 	if (per_next_state == PWRDM_POWER_OFF)
+ 		cpu_cluster_pm_exit();
++
++	if (core_off_refused)
++		pwrdm_set_next_pwrst(core_pwrdm, PWRDM_POWER_OFF);
+ }
+ 
+ static void omap3_pm_idle(void)
+@@ -381,6 +448,9 @@ void omap3_pm_off_mode_enable(int enable)
+ 			pwrst->next_state = PWRDM_POWER_RET;
+ 			pr_warn("%s: Core OFF disabled due to errata i583\n",
+ 				__func__);
++		} else if (!omap3_core_off_possible &&
++			   pwrst->pwrdm == core_pwrdm) {
++			pwrst->next_state = PWRDM_POWER_RET;
+ 		} else {
+ 			pwrst->next_state = state;
+ 		}
+@@ -597,10 +667,7 @@ int __init omap3_pm_init(void)
+ 
+ 	clkdm_add_wkdep(neon_clkdm, mpu_clkdm);
+ 	if (omap_type() != OMAP2_DEVICE_TYPE_GP) {
+-		omap3_secure_ram_storage =
+-			kmalloc(OMAP3_SAVE_SECURE_RAM_SZ, GFP_KERNEL);
+-		if (!omap3_secure_ram_storage)
+-			pr_err("Memory allocation failed when allocating for secure sram context\n");
++		omap3_secure_ram_alloc();
+ 
+ 		local_irq_disable();
+ 

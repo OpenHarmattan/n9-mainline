@@ -1,7 +1,7 @@
 From f61221d92b0103f41d19b1a374dd1dd2bf34e316 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 24 Dec 2026 11:26:32 +0100
-Subject: [PATCH 91/97] HSI: cmt_speech: Wait for a pending control write
+Subject: [PATCH 091/107] HSI: cmt_speech: Wait for a pending control write
 
 Only one control write can be pending, and it completes only once its
 frame has gone out. A write() before that fails with -EBUSY.

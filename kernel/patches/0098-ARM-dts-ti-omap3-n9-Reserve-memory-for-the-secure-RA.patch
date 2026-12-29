@@ -1,0 +1,34 @@
+From ff6cebc60227f915f58ef4e01d5865ee53dc1e9e Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Tue, 29 Dec 2026 15:37:06 +0100
+Subject: [PATCH 098/107] ARM: dts: ti: omap3-n9: Reserve memory for the secure
+ RAM
+
+The ROM code saves 48 KiB of secure RAM, plus a header of 0x40 bytes, to
+SDRAM and restores it after CORE OFF. It can only use the first 256 MiB.
+
+Link: https://github.com/zsavajji/linux_mainline_rm696
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ arch/arm/boot/dts/ti/omap/omap3-n9.dts | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/arch/arm/boot/dts/ti/omap/omap3-n9.dts b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+index 6e3e3ef11ec..76925d45539 100644
+--- a/arch/arm/boot/dts/ti/omap/omap3-n9.dts
++++ b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+@@ -27,6 +27,14 @@ ramoops@8f000000 {
+ 			console-size = <0x40000>;	/* 256 KiB */
+ 			record-size = <0x20000>;	/* 128 KiB */
+ 		};
++
++		/*
++		 * The ROM code saves the secure RAM here and restores it after
++		 * CORE OFF. It must be below 0x90000000.
++		 */
++		secure-ram@8f100000 {
++			reg = <0x8f100000 0x10000>;
++		};
+ 	};
+ 
+ 	/*

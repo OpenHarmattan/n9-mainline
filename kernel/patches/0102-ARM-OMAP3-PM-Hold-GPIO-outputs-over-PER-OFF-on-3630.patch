@@ -1,0 +1,236 @@
+From 0e2e97ded13dc0c54289a7e0be54d07104af8ef4 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Tue, 29 Dec 2026 15:37:06 +0100
+Subject: [PATCH 102/107] ARM: OMAP3: PM: Hold GPIO outputs over PER OFF on
+ 3630
+
+GPIO banks 2 to 6 come back from PER OFF as inputs, and their outputs can
+glitch on the way in and out (DM3730 advisory 1.45, SPRZ319). This can
+reset or power off the chips behind them.
+
+Let the pull of each pad hold the level meanwhile, with the GPIO as input
+and the pad in safe mode, as Nokia's 2.6.32 kernel for the N9 does. The
+table of GPIOs and pads comes from there. Skip banks without an interface
+clock: they have no GPIO in use and cannot be read.
+
+Based on the rm696 port of Linux 6.18.
+
+Link: https://github.com/zsavajji/linux_mainline_rm696
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ arch/arm/mach-omap2/gpio-pads-3xxx.h |  43 ++++++++++
+ arch/arm/mach-omap2/pm34xx.c         | 118 ++++++++++++++++++++++++++-
+ 2 files changed, 158 insertions(+), 3 deletions(-)
+ create mode 100644 arch/arm/mach-omap2/gpio-pads-3xxx.h
+
+diff --git a/arch/arm/mach-omap2/gpio-pads-3xxx.h b/arch/arm/mach-omap2/gpio-pads-3xxx.h
+new file mode 100644
+index 00000000000..34f350e5230
+--- /dev/null
++++ b/arch/arm/mach-omap2/gpio-pads-3xxx.h
+@@ -0,0 +1,43 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++ * OMAP3 GPIOs and their pads, from Nokia's 2.6.32 kernel for the N9
++ */
++#ifndef __ARCH_ARM_MACH_OMAP2_GPIO_PADS_3XXX_H
++#define __ARCH_ARM_MACH_OMAP2_GPIO_PADS_3XXX_H
++
++#define OMAP3_GPIO_PADS_MAX	2	/* per GPIO */
++
++struct omap3_gpio_pad_range {
++	u8 min;
++	u8 max;
++	u16 offset;	/* of the pad of @min, from the start of the SCM */
++};
++
++/* GPIO 0 to 31 are in WKUP and keep their state */
++static const struct omap3_gpio_pad_range omap3_gpio_pad_ranges[] = {
++	{  34,  43, 0x07a }, {  44,  51, 0x09e }, {  52,  59, 0x0b0 },
++	{  60,  62, 0x0c6 }, {  63, 111, 0x0ce }, { 167, 167, 0x130 },
++	{ 126, 126, 0x132 }, { 112, 125, 0x134 }, { 130, 166, 0x158 },
++	{ 120, 122, 0x1a2 }, { 124, 125, 0x1a8 }, { 130, 131, 0x1ac },
++	{ 169, 169, 0x1b0 }, { 188, 191, 0x1b2 }, { 168, 168, 0x1be },
++	{ 183, 185, 0x1c0 }, { 170, 182, 0x1c6 }, { 186, 186, 0x1e2 },
++	{  32,  32, 0x238 }, { 187, 187, 0x23a }, { 127, 127, 0xa54 },
++	{ 126, 126, 0xa56 }, { 128, 129, 0xa58 },
++};
++
++/* Store the pads that can carry @gpio in @pads and return their number */
++static inline int omap3_gpio_pads(int gpio, u16 pads[OMAP3_GPIO_PADS_MAX])
++{
++	const struct omap3_gpio_pad_range *r = omap3_gpio_pad_ranges;
++	const struct omap3_gpio_pad_range *end =
++		r + ARRAY_SIZE(omap3_gpio_pad_ranges);
++	int n = 0;
++
++	for (; r < end && n < OMAP3_GPIO_PADS_MAX; r++)
++		if (gpio >= r->min && gpio <= r->max)
++			pads[n++] = r->offset + 2 * (gpio - r->min);
++
++	return n;
++}
++
++#endif
+diff --git a/arch/arm/mach-omap2/pm34xx.c b/arch/arm/mach-omap2/pm34xx.c
+index 07afdc474af..d599f7caff9 100644
+--- a/arch/arm/mach-omap2/pm34xx.c
++++ b/arch/arm/mach-omap2/pm34xx.c
+@@ -49,6 +49,7 @@
+ #include "omap-secure.h"
+ #include "sram.h"
+ #include "control.h"
++#include "gpio-pads-3xxx.h"
+ #include "vc.h"
+ 
+ /* pm34xx errata defined in pm.h */
+@@ -209,6 +210,103 @@ static irqreturn_t _prcm_int_handle_wakeup(int irq, void *unused)
+ 	return c ? IRQ_HANDLED : IRQ_NONE;
+ }
+ 
++/*
++ * DM3730 advisory 1.45 (SPRZ319): GPIO banks 2 to 6 come back from OFF as
++ * inputs, and their outputs can glitch. Around PER OFF, let the pull of the
++ * pad hold the level of each output, with the GPIO as input and the pad in
++ * safe mode.
++ */
++#define GPIO_HOLD_BANKS		5		/* GPIO2 to GPIO6 */
++#define GPIO_HOLD_BASE		0x49050000
++#define GPIO_HOLD_STEP		0x2000
++#define GPIO_OE			0x34
++#define GPIO_DATAOUT		0x3c
++#define PAD_MODE_MASK		0x7
++#define PAD_MODE_GPIO		0x4
++#define PAD_MODE_SAFE		0x7
++#define PAD_HOLD_LOW		0x10c		/* GPIO, input, pull down */
++#define PAD_HOLD_HIGH		0x11c		/* GPIO, input, pull up */
++
++static void __iomem *gpio_hold_base;
++static u32 gpio_hold_oe[GPIO_HOLD_BANKS];
++static u32 gpio_hold_banks;			/* banks that were changed */
++static struct {
++	u16 offset;
++	u16 val;
++} gpio_hold_pads[GPIO_HOLD_BANKS * 32 + 16];
++static int gpio_hold_count;
++
++static void omap3_gpio_pads_hold(void)
++{
++	u32 iclken = omap2_cm_read_mod_reg(OMAP3430_PER_MOD, CM_ICLKEN);
++	int bank, bit, i, n;
++
++	gpio_hold_banks = 0;
++	gpio_hold_count = 0;
++
++	for (bank = 0; bank < GPIO_HOLD_BANKS; bank++) {
++		void __iomem *base = gpio_hold_base + bank * GPIO_HOLD_STEP;
++		u32 oe, out;
++
++		/* Without this clock the bank is not in use, nor readable */
++		if (!(iclken & (OMAP3430_EN_GPIO2_MASK << bank)))
++			continue;
++
++		oe = readl_relaxed(base + GPIO_OE);
++		out = readl_relaxed(base + GPIO_DATAOUT);
++		gpio_hold_oe[bank] = oe;
++		gpio_hold_banks |= BIT(bank);
++
++		for (bit = 0; bit < 32; bit++) {
++			u16 pads[OMAP3_GPIO_PADS_MAX];
++			u16 hold = out & BIT(bit) ? PAD_HOLD_HIGH : PAD_HOLD_LOW;
++			int first = gpio_hold_count;
++
++			if (oe & BIT(bit))
++				continue;
++
++			n = omap3_gpio_pads(32 * (bank + 1) + bit, pads);
++			for (i = 0; i < n; i++) {
++				u16 val = omap_ctrl_readw(pads[i]);
++
++				if ((val & PAD_MODE_MASK) != PAD_MODE_GPIO ||
++				    gpio_hold_count == ARRAY_SIZE(gpio_hold_pads))
++					continue;
++				gpio_hold_pads[gpio_hold_count].offset = pads[i];
++				gpio_hold_pads[gpio_hold_count++].val = val;
++				omap_ctrl_writew(hold, pads[i]);
++			}
++			if (first == gpio_hold_count)
++				continue;
++
++			oe |= BIT(bit);
++			writel_relaxed(oe, base + GPIO_OE);
++			/* The GPIO must be an input before the pad changes */
++			readl_relaxed(base + GPIO_OE);
++			for (i = first; i < gpio_hold_count; i++)
++				omap_ctrl_writew(hold | PAD_MODE_SAFE,
++						 gpio_hold_pads[i].offset);
++		}
++	}
++}
++
++static void omap3_gpio_pads_restore(void)
++{
++	int bank, i;
++
++	for (bank = 0; bank < GPIO_HOLD_BANKS; bank++) {
++		void __iomem *base = gpio_hold_base + bank * GPIO_HOLD_STEP;
++
++		if (!(gpio_hold_banks & BIT(bank)))
++			continue;
++		writel_relaxed(gpio_hold_oe[bank], base + GPIO_OE);
++		/* The outputs must drive before the pads let go */
++		readl_relaxed(base + GPIO_OE);
++	}
++	for (i = 0; i < gpio_hold_count; i++)
++		omap_ctrl_writew(gpio_hold_pads[i].val, gpio_hold_pads[i].offset);
++}
++
+ static void omap34xx_save_context(u32 *save)
+ {
+ 	u32 val;
+@@ -275,9 +373,14 @@ __cpuidle void omap_sram_idle(bool rcuidle)
+ 
+ 	/* PER */
+ 	if (per_next_state == PWRDM_POWER_OFF) {
++		if (gpio_hold_base)
++			omap3_gpio_pads_hold();
+ 		error = cpu_cluster_pm_enter();
+-		if (error)
++		if (error) {
++			if (gpio_hold_base)
++				omap3_gpio_pads_restore();
+ 			return;
++		}
+ 	}
+ 
+ 	/* CORE */
+@@ -366,8 +469,11 @@ __cpuidle void omap_sram_idle(bool rcuidle)
+ 	pwrdm_post_transition(NULL);
+ 
+ 	/* PER */
+-	if (per_next_state == PWRDM_POWER_OFF)
++	if (per_next_state == PWRDM_POWER_OFF) {
+ 		cpu_cluster_pm_exit();
++		if (gpio_hold_base)
++			omap3_gpio_pads_restore();
++	}
+ 
+ 	if (core_off_refused)
+ 		pwrdm_set_next_pwrst(core_pwrdm, PWRDM_POWER_OFF);
+@@ -630,9 +736,15 @@ int __init omap3_pm_init(void)
+ 
+ 	pm_errata_configure();
+ 
+-	if (cpu_is_omap3630())
++	if (cpu_is_omap3630()) {
+ 		omap3630_deny_dpll3_autoidle();
+ 
++		gpio_hold_base = ioremap(GPIO_HOLD_BASE,
++					 GPIO_HOLD_BANKS * GPIO_HOLD_STEP);
++		if (!gpio_hold_base)
++			return -ENOMEM;
++	}
++
+ 	/* XXX prcm_setup_regs needs to be before enabling hw
+ 	 * supervised mode for powerdomains */
+ 	prcm_setup_regs();

@@ -1,0 +1,101 @@
+From 4fd12ad84c29730b730393f968a6732d81f16788 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Tue, 29 Dec 2026 15:37:44 +0100
+Subject: [PATCH 104/107] ARM: dts: ti: omap3-n9: Let the interrupts in use
+ wake up the SoC
+
+Set the wakeup bit on the pads of the GPIO interrupts of Wi-Fi, the modem,
+Bluetooth, touch, the light sensor and the headphone codec, so that they
+work while CORE is in retention or OFF. pinctrl-single clears these bits if
+nothing describes the pad.
+
+Not for the accelerometer: it was not tested.
+
+Link: https://github.com/zsavajji/linux_mainline_rm696
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ arch/arm/boot/dts/ti/omap/omap3-n9.dts       | 16 ++++++++++++++--
+ arch/arm/boot/dts/ti/omap/omap3-n950-n9.dtsi |  8 ++++----
+ 2 files changed, 18 insertions(+), 6 deletions(-)
+
+diff --git a/arch/arm/boot/dts/ti/omap/omap3-n9.dts b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+index 76925d45539..da9eaed4cca 100644
+--- a/arch/arm/boot/dts/ti/omap/omap3-n9.dts
++++ b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+@@ -113,6 +113,18 @@ sound-dac33 {
+ };
+ 
+ &omap3_pmx_core {
++	pinctrl-names = "default";
++	pinctrl-0 = <&wakeup_pins>;
++
++	/* Interrupts of chips whose drivers do not mux them, as Nokia had them */
++	wakeup_pins: wakeup-pins {
++		pinctrl-single,pins = <
++			OMAP3_CORE1_IOPAD(0x20b2, PIN_INPUT_PULLDOWN | PIN_OFF_WAKEUPENABLE | MUX_MODE4) /* gpio 53 - dac33 */
++			OMAP3_CORE1_IOPAD(0x20c8, PIN_INPUT_PULLUP | PIN_OFF_WAKEUPENABLE | MUX_MODE4) /* gpio 61 - touch */
++			OMAP3_CORE1_IOPAD(0x211a, PIN_INPUT | PIN_OFF_WAKEUPENABLE | MUX_MODE4) /* gpio 101 - bluetooth */
++		>;
++	};
++
+ 	dsi_pins: dsi-pins {
+ 		pinctrl-single,pins = <
+ 			OMAP3_CORE1_IOPAD(0x20dc, PIN_OUTPUT | MUX_MODE1) /* dsi_dx0 */
+@@ -156,7 +168,7 @@ ssi_pins_sleep: ssi-sleep-pins {
+ 			OMAP3_CORE1_IOPAD(0x217c, PIN_INPUT_PULLDOWN | MUX_MODE7) /* ssi1_dat_tx */
+ 			OMAP3_CORE1_IOPAD(0x217e, PIN_INPUT_PULLDOWN | MUX_MODE7) /* ssi1_flag_tx */
+ 			OMAP3_CORE1_IOPAD(0x2180, PIN_INPUT_PULLDOWN | MUX_MODE7) /* ssi1_rdy_tx */
+-			OMAP3_CORE1_IOPAD(0x2182, PIN_INPUT | MUX_MODE4) /* ssi1_wake_tx (cawake) */
++			OMAP3_CORE1_IOPAD(0x2182, PIN_INPUT | PIN_OFF_WAKEUPENABLE | MUX_MODE4) /* ssi1_wake_tx (cawake) */
+ 			OMAP3_CORE1_IOPAD(0x2184, PIN_INPUT_PULLDOWN | MUX_MODE7) /* ssi1_dat_rx */
+ 			OMAP3_CORE1_IOPAD(0x2186, PIN_INPUT_PULLDOWN | MUX_MODE7) /* ssi1_flag_rx */
+ 			OMAP3_CORE1_IOPAD(0x2188, PIN_INPUT_PULLDOWN | MUX_MODE7) /* ssi1_rdy_rx */
+@@ -194,7 +206,7 @@ OMAP3_CORE1_IOPAD(0x21de, PIN_OUTPUT_PULLDOWN | MUX_MODE4) /* gpio 182 */
+ 
+ 	light_sensor_pins: light-sensor-pins {
+ 		pinctrl-single,pins = <
+-			OMAP3_CORE1_IOPAD(0x20f6, PIN_INPUT_PULLUP | MUX_MODE4) /* gpio 83 */
++			OMAP3_CORE1_IOPAD(0x20f6, PIN_INPUT_PULLUP | PIN_OFF_WAKEUPENABLE | MUX_MODE4) /* gpio 83 */
+ 		>;
+ 	};
+ };
+diff --git a/arch/arm/boot/dts/ti/omap/omap3-n950-n9.dtsi b/arch/arm/boot/dts/ti/omap/omap3-n950-n9.dtsi
+index 3553f12d2ba..25aee960808 100644
+--- a/arch/arm/boot/dts/ti/omap/omap3-n950-n9.dtsi
++++ b/arch/arm/boot/dts/ti/omap/omap3-n950-n9.dtsi
+@@ -84,7 +84,7 @@ OMAP3_CORE1_IOPAD(0x2162, PIN_INPUT_PULLUP | MUX_MODE0) /* sdmmc2_dat3 */
+ 	wlan_pins: wlan-pins {
+ 		pinctrl-single,pins = <
+ 			OMAP3_CORE1_IOPAD(0x207c, PIN_OUTPUT | MUX_MODE4) /* gpio 35 - wlan enable */
+-			OMAP3_CORE1_IOPAD(0x208a, PIN_INPUT | MUX_MODE4) /* gpio 42 - wlan irq */
++			OMAP3_CORE1_IOPAD(0x208a, PIN_INPUT | PIN_OFF_WAKEUPENABLE | MUX_MODE4) /* gpio 42 - wlan irq */
+ 		>;
+ 	};
+ 
+@@ -93,7 +93,7 @@ ssi_pins: ssi-pins {
+ 			OMAP3_CORE1_IOPAD(0x217c, PIN_OUTPUT | MUX_MODE1)            /* ssi1_dat_tx */
+ 			OMAP3_CORE1_IOPAD(0x217e, PIN_OUTPUT | MUX_MODE1)            /* ssi1_flag_tx */
+ 			OMAP3_CORE1_IOPAD(0x2180, PIN_INPUT_PULLUP | MUX_MODE1)      /* ssi1_rdy_tx */
+-			OMAP3_CORE1_IOPAD(0x2182, PIN_INPUT | MUX_MODE4)	/* ssi1_wake_tx (cawake) */
++			OMAP3_CORE1_IOPAD(0x2182, PIN_INPUT | PIN_OFF_WAKEUPENABLE | MUX_MODE4)	/* ssi1_wake_tx (cawake) */
+ 			OMAP3_CORE1_IOPAD(0x2184, PIN_INPUT | MUX_MODE1)             /* ssi1_dat_rx */
+ 			OMAP3_CORE1_IOPAD(0x2186, PIN_INPUT | MUX_MODE1)             /* ssi1_flag_rx */
+ 			OMAP3_CORE1_IOPAD(0x2188, PIN_OUTPUT | MUX_MODE1)            /* ssi1_rdy_rx */
+@@ -106,7 +106,7 @@ ssi_pins_idle: ssi-idle-pins {
+ 			OMAP3_CORE1_IOPAD(0x217c, PIN_OUTPUT | MUX_MODE7)            /* ssi1_dat_tx */
+ 			OMAP3_CORE1_IOPAD(0x217e, PIN_OUTPUT | MUX_MODE7)            /* ssi1_flag_tx */
+ 			OMAP3_CORE1_IOPAD(0x2180, PIN_INPUT_PULLDOWN | MUX_MODE7)    /* ssi1_rdy_tx */
+-			OMAP3_CORE1_IOPAD(0x2182, PIN_INPUT | MUX_MODE4)	/* ssi1_wake_tx (cawake) */
++			OMAP3_CORE1_IOPAD(0x2182, PIN_INPUT | PIN_OFF_WAKEUPENABLE | MUX_MODE4)	/* ssi1_wake_tx (cawake) */
+ 			OMAP3_CORE1_IOPAD(0x2184, PIN_INPUT | MUX_MODE7)             /* ssi1_dat_rx */
+ 			OMAP3_CORE1_IOPAD(0x2186, PIN_INPUT | MUX_MODE7)             /* ssi1_flag_rx */
+ 			OMAP3_CORE1_IOPAD(0x2188, PIN_OUTPUT | MUX_MODE4)            /* ssi1_rdy_rx */
+@@ -116,7 +116,7 @@ OMAP3_CORE1_IOPAD(0x218a, PIN_OUTPUT | MUX_MODE7)            /* ssi1_wake */
+ 
+ 	modem_pins1: modem-core1-pins {
+ 		pinctrl-single,pins = <
+-			OMAP3_CORE1_IOPAD(0x207a, PIN_INPUT | MUX_MODE4)	/* gpio_34 (ape_rst_rq) */
++			OMAP3_CORE1_IOPAD(0x207a, PIN_INPUT | PIN_OFF_WAKEUPENABLE | MUX_MODE4)	/* gpio_34 (ape_rst_rq) */
+ 			OMAP3_CORE1_IOPAD(0x2100, PIN_OUTPUT | MUX_MODE4)            /* gpio_88 (cmt_rst_rq) */
+ 			OMAP3_CORE1_IOPAD(0x210a, PIN_OUTPUT | MUX_MODE4)            /* gpio_93 (cmt_apeslpx) */
+ 		>;

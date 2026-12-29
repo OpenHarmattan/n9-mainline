@@ -1,0 +1,42 @@
+From 6e2b6762d4000ac2c8f5e9f252182e1a35b30796 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Tue, 29 Dec 2026 15:37:06 +0100
+Subject: [PATCH 099/107] ARM: OMAP3: PM: Restore SDRC_POWER after CORE OFF on
+ 3630 too
+
+On HS devices the scratchpad holds a value of SDRC_POWER with self refresh
+after one idle cycle, for erratum i443, and the ROM code writes it after
+CORE OFF. The normal value is restored only on 3430, but the scratchpad
+gets the special one on 3630 too. The rm696 port of Linux 6.18 measured
+random reads that are three times slower after the first CORE OFF.
+
+Use the same condition as omap3_save_scratchpad_contents().
+
+Link: https://github.com/zsavajji/linux_mainline_rm696
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ arch/arm/mach-omap2/pm34xx.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm/mach-omap2/pm34xx.c b/arch/arm/mach-omap2/pm34xx.c
+index d53f2be48f4..5daa824df53 100644
+--- a/arch/arm/mach-omap2/pm34xx.c
++++ b/arch/arm/mach-omap2/pm34xx.c
+@@ -308,7 +308,7 @@ __cpuidle void omap_sram_idle(bool rcuidle)
+ 	 * of AUTO_CNT = 1 enabled. This takes care of erratum ID i443.
+ 	 * Hence store/restore the SDRC_POWER register here.
+ 	 */
+-	if (cpu_is_omap3430() && omap_rev() >= OMAP3430_REV_ES3_0 &&
++	if (omap_rev() >= OMAP3430_REV_ES3_0 &&
+ 	    (omap_type() == OMAP2_DEVICE_TYPE_EMU ||
+ 	     omap_type() == OMAP2_DEVICE_TYPE_SEC) &&
+ 	    core_next_state == PWRDM_POWER_OFF)
+@@ -341,7 +341,7 @@ __cpuidle void omap_sram_idle(bool rcuidle)
+ 		omap3_dpll3_idle_exit();
+ 
+ 	/* Restore normal SDRC POWER settings */
+-	if (cpu_is_omap3430() && omap_rev() >= OMAP3430_REV_ES3_0 &&
++	if (omap_rev() >= OMAP3430_REV_ES3_0 &&
+ 	    (omap_type() == OMAP2_DEVICE_TYPE_EMU ||
+ 	     omap_type() == OMAP2_DEVICE_TYPE_SEC) &&
+ 	    core_next_state == PWRDM_POWER_OFF)

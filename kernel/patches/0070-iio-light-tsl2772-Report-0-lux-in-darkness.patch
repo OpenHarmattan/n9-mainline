@@ -1,7 +1,7 @@
 From 42ba0fbc3ab07ad9e76275b0b208457a2311a601 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 23 Dec 2026 16:47:26 +0100
-Subject: [PATCH 70/97] iio: light: tsl2772: Report 0 lux in darkness
+Subject: [PATCH 070/107] iio: light: tsl2772: Report 0 lux in darkness
 
 When channel 0 counts nothing, tsl2772_get_lux() returns the previous
 lux value, so the reading sticks at the last non-zero level after the

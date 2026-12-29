@@ -1,0 +1,78 @@
+From 556994a87242aeb2ff3712fdb848bf5cc4d34773 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Tue, 29 Dec 2026 15:33:03 +0100
+Subject: [PATCH 096/107] ARM: OMAP3: PRM: Reboot the Nokia N9 with the global
+ software reset
+
+The DPLL3 warm reset drives SYS_OFFMODE low, which makes the TWL5031 run
+its sleep script. That is harmless as long as no script is loaded. With
+Nokia's script, needed for OFF mode, it turns VDD1 and VDD2 off, and the
+phone then stays dead until the battery is removed, which is not meant to
+be possible on the N9.
+
+Use the global software reset on the N9, as Nokia's 2.6.32 kernel does.
+Other boards keep the DPLL3 reset.
+
+The failure and this fix were found by the rm696 port of Linux 6.18.
+
+Link: https://github.com/zsavajji/linux_mainline_rm696
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ arch/arm/mach-omap2/prm3xxx.c | 25 +++++++++++++++++++------
+ 1 file changed, 19 insertions(+), 6 deletions(-)
+
+diff --git a/arch/arm/mach-omap2/prm3xxx.c b/arch/arm/mach-omap2/prm3xxx.c
+index 1b5d08f594a..e7f49e16541 100644
+--- a/arch/arm/mach-omap2/prm3xxx.c
++++ b/arch/arm/mach-omap2/prm3xxx.c
+@@ -128,16 +128,20 @@ u32 omap3_prm_vcvp_rmw(u32 mask, u32 bits, u8 offset)
+ 	return omap2_prm_rmw_mod_reg_bits(mask, bits, OMAP3430_GR_MOD, offset);
+ }
+ 
++/* The reset to use, one of the OMAP_RST_* bits of PRM_RSTCTRL */
++static u32 omap3xxx_prm_reset_bit = OMAP_RST_DPLL3_MASK;
++
+ /**
+- * omap3xxx_prm_dpll3_reset - use DPLL3 reset to reboot the OMAP SoC
++ * omap3xxx_prm_reset_system - reboot the OMAP SoC
+  *
+  * Set the DPLL3 reset bit, which should reboot the SoC.  This is the
+- * recommended way to restart the SoC, considering Errata i520.  No
+- * return value.
++ * recommended way to restart the SoC, considering Errata i520.  Boards
++ * that cannot use it get the global software reset instead, see
++ * omap3xxx_prm_init().  No return value.
+  */
+-static void omap3xxx_prm_dpll3_reset(void)
++static void omap3xxx_prm_reset_system(void)
+ {
+-	omap2_prm_set_mod_reg_bits(OMAP_RST_DPLL3_MASK, OMAP3430_GR_MOD,
++	omap2_prm_set_mod_reg_bits(omap3xxx_prm_reset_bit, OMAP3430_GR_MOD,
+ 				   OMAP2_RM_RSTCTRL);
+ 	/* OCP barrier */
+ 	omap2_prm_read_mod_reg(OMAP3430_GR_MOD, OMAP2_RM_RSTCTRL);
+@@ -665,7 +669,7 @@ static struct prm_ll_data omap3xxx_prm_ll_data = {
+ 	.assert_hardreset = &omap2_prm_assert_hardreset,
+ 	.deassert_hardreset = &omap2_prm_deassert_hardreset,
+ 	.is_hardreset_asserted = &omap2_prm_is_hardreset_asserted,
+-	.reset_system = &omap3xxx_prm_dpll3_reset,
++	.reset_system = &omap3xxx_prm_reset_system,
+ 	.clear_mod_irqs = &omap3xxx_prm_clear_mod_irqs,
+ 	.vp_check_txdone = &omap3_prm_vp_check_txdone,
+ 	.vp_clear_txdone = &omap3_prm_vp_clear_txdone,
+@@ -673,6 +677,15 @@ static struct prm_ll_data omap3xxx_prm_ll_data = {
+ 
+ int __init omap3xxx_prm_init(const struct omap_prcm_init_data *data)
+ {
++	/*
++	 * The DPLL3 reset drives SYS_OFFMODE low, which makes the TWL5031 run
++	 * its sleep script. With a script that turns VDD1 and VDD2 off, the
++	 * phone stays dead until the battery is removed. Nokia's kernel used
++	 * the global software reset too.
++	 */
++	if (of_machine_is_compatible("nokia,omap3-n9"))
++		omap3xxx_prm_reset_bit = OMAP_RST_GS_MASK;
++
+ 	omap2_clk_legacy_provider_init(TI_CLKM_PRM,
+ 				       prm_base.va + OMAP3430_IVA2_MOD);
+ 	if (omap3_has_io_wakeup())

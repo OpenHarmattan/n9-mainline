@@ -1,0 +1,29 @@
+From 1829cb09e5d57bb961cc284756f5e64cbdf7b996 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Tue, 29 Dec 2026 15:37:45 +0100
+Subject: [PATCH 107/107] LOCAL: ARM: OMAP3: PM: Refuse OFF mode until it is
+ ready
+
+Writing 1 to pm_debug/enable_off_mode can hang the Nokia N9 or worse while
+parts of OFF mode are missing. Return an error instead.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ arch/arm/mach-omap2/pm-debug.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/arch/arm/mach-omap2/pm-debug.c b/arch/arm/mach-omap2/pm-debug.c
+index 0da8233bd7e..86eb8c3bd35 100644
+--- a/arch/arm/mach-omap2/pm-debug.c
++++ b/arch/arm/mach-omap2/pm-debug.c
+@@ -207,6 +207,10 @@ static int option_set(void *data, u64 val)
+ {
+ 	u32 *option = data;
+ 
++	/* Not tested on the Nokia N9 yet */
++	if (option == &enable_off_mode && val)
++		return -EOPNOTSUPP;
++
+ 	*option = val;
+ 
+ 	if (option == &enable_off_mode) {

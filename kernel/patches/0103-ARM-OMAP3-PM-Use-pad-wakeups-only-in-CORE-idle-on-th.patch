@@ -1,0 +1,134 @@
+From 7339ab3a419177ffa0d31e62990ffa14d32af2c7 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Tue, 29 Dec 2026 15:37:44 +0100
+Subject: [PATCH 103/107] ARM: OMAP3: PM: Use pad wakeups only in CORE idle on
+ the Nokia N9
+
+With CORE in retention or OFF only the pads can wake up the SoC for a GPIO
+of banks 2 to 6. This needs the I/O chain to stay asserted during the whole
+sleep, which nothing does now.
+
+Assert it right before CORE idles and release it after the wakeup, which
+also clears the latches. While the MPU runs, a pad wakeup would only add an
+interrupt of the PRCM to that of the GPIO, so keep them off then. Nokia's
+2.6.32 kernel for the N9 does the same. Other boards may rely on pad
+wakeups with CORE on, for example for a UART, so do not change them.
+
+Based on the rm696 port of Linux 6.18.
+
+Link: https://github.com/zsavajji/linux_mainline_rm696
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ arch/arm/mach-omap2/pm34xx.c  | 19 +++++++++++++++++++
+ arch/arm/mach-omap2/prm3xxx.c | 33 +++++++++++++++++++++++++++++++++
+ arch/arm/mach-omap2/prm3xxx.h |  2 ++
+ 3 files changed, 54 insertions(+)
+
+diff --git a/arch/arm/mach-omap2/pm34xx.c b/arch/arm/mach-omap2/pm34xx.c
+index d599f7caff9..2841b52e8e2 100644
+--- a/arch/arm/mach-omap2/pm34xx.c
++++ b/arch/arm/mach-omap2/pm34xx.c
+@@ -71,6 +71,9 @@ void (*omap3_do_wfi_sram)(void);
+ static struct powerdomain *mpu_pwrdm, *neon_pwrdm;
+ static struct powerdomain *core_pwrdm, *per_pwrdm;
+ 
++/* Pad wakeups are on only while CORE is in retention or OFF */
++static bool io_wakeup_in_idle;
++
+ static void omap3_core_save_context(void)
+ {
+ 	omap3_ctrl_save_padconf();
+@@ -405,6 +408,9 @@ __cpuidle void omap_sram_idle(bool rcuidle)
+ 		core_off_refused = true;
+ 	}
+ 
++	if (io_wakeup_in_idle && core_next_state < PWRDM_POWER_ON)
++		omap3_prm_io_wakeup_arm();
++
+ 	/*
+ 	 * On EMU/HS devices ROM code restores a SRDC value
+ 	 * from scratchpad which has automatic self refresh on timeout
+@@ -466,6 +472,9 @@ __cpuidle void omap_sram_idle(bool rcuidle)
+ 		omap3_intc_resume_idle();
+ 	}
+ 
++	if (io_wakeup_in_idle && core_next_state < PWRDM_POWER_ON)
++		omap3_prm_io_wakeup_disarm();
++
+ 	pwrdm_post_transition(NULL);
+ 
+ 	/* PER */
+@@ -838,6 +847,16 @@ int __init omap3_pm_init(void)
+ 		local_irq_enable();
+ 	}
+ 
++	/*
++	 * Awake, the GPIO interrupts are enough: a pad wakeup would only add
++	 * an interrupt of the PRCM to each of them.
++	 */
++	if (of_machine_is_compatible("nokia,omap3-n9") &&
++	    omap3_has_io_chain_ctrl()) {
++		omap3_prm_io_wakeup_disarm();
++		io_wakeup_in_idle = true;
++	}
++
+ 	omap3_save_scratchpad_contents();
+ 	omap3_dpll1_notifier_init();
+ 	return ret;
+diff --git a/arch/arm/mach-omap2/prm3xxx.c b/arch/arm/mach-omap2/prm3xxx.c
+index e7f49e16541..923ccf79150 100644
+--- a/arch/arm/mach-omap2/prm3xxx.c
++++ b/arch/arm/mach-omap2/prm3xxx.c
+@@ -426,6 +426,39 @@ static void omap3_prm_reconfigure_io_chain(void)
+ 	omap2_prm_read_mod_reg(WKUP_MOD, PM_WKST);
+ }
+ 
++/**
++ * omap3_prm_io_wakeup_arm - let the pads wake up the SoC during CORE idle
++ *
++ * For boards that need pad wakeups only while CORE is in retention or OFF.
++ * The I/O chain stays asserted until omap3_prm_io_wakeup_disarm().
++ */
++void omap3_prm_io_wakeup_arm(void)
++{
++	int i = 0;
++
++	omap2_prm_set_mod_reg_bits(OMAP3430_EN_IO_MASK |
++				   OMAP3430_EN_IO_CHAIN_MASK, WKUP_MOD,
++				   PM_WKEN);
++
++	omap_test_timeout(omap2_prm_read_mod_reg(WKUP_MOD, PM_WKST) &
++			  OMAP3430_ST_IO_CHAIN_MASK,
++			  MAX_IOPAD_LATCH_TIME, i);
++	if (i == MAX_IOPAD_LATCH_TIME)
++		pr_warn_ratelimited("PRM: I/O chain clock line assertion timed out\n");
++}
++
++/**
++ * omap3_prm_io_wakeup_disarm - stop wakeups from the pads and clear their latches
++ */
++void omap3_prm_io_wakeup_disarm(void)
++{
++	omap2_prm_clear_mod_reg_bits(OMAP3430_EN_IO_MASK |
++				     OMAP3430_EN_IO_CHAIN_MASK, WKUP_MOD,
++				     PM_WKEN);
++	/* Write one to clear: leave the other events alone */
++	omap2_prm_write_mod_reg(OMAP3430_ST_IO_CHAIN_MASK, WKUP_MOD, PM_WKST);
++}
++
+ /**
+  * omap3xxx_prm_enable_io_wakeup - enable wakeup events from I/O wakeup latches
+  *
+diff --git a/arch/arm/mach-omap2/prm3xxx.h b/arch/arm/mach-omap2/prm3xxx.h
+index ab899e461c6..01fc0ff80d4 100644
+--- a/arch/arm/mach-omap2/prm3xxx.h
++++ b/arch/arm/mach-omap2/prm3xxx.h
+@@ -141,6 +141,8 @@ int __init omap3xxx_prm_init(const struct omap_prcm_init_data *data);
+ int omap3xxx_prm_clear_global_cold_reset(void);
+ void omap3_prm_save_scratchpad_contents(u32 *ptr);
+ void omap3_prm_init_pm(bool has_uart4, bool has_iva);
++void omap3_prm_io_wakeup_arm(void);
++void omap3_prm_io_wakeup_disarm(void);
+ 
+ #endif /* __ASSEMBLER */
+ 
