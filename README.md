@@ -4,7 +4,8 @@ Running current mainline Linux and plain Debian on the Nokia N9 (RM-696, TI OMAP
 2011 that shipped with MeeGo Harmattan and Linux 2.6.32.
 
 - **Kernel:** Linux 7.4 plus the patches in [`kernel/patches/`](kernel/patches). They are written to go
-  upstream, except the ones marked `LOCAL`. None have been sent yet.
+  upstream, except the ones marked `LOCAL`. None have been sent yet. The full source with the patches applied
+  is in [OpenHarmattan/linux](https://github.com/OpenHarmattan/linux).
 - **System:** Debian 13 "trixie" armhf, from the normal Debian repositories.
 - **Boot:** over USB into RAM. The phone's own Harmattan stays installed and untouched.
 

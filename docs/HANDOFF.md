@@ -79,6 +79,13 @@ rm kernel/patches/*.patch
 git -C external/linux format-patch --no-signature -o ../../kernel/patches $(cat kernel/BASE)
 ```
 
+**When a new version becomes the baseline**, publish its kernel branch and make it the default one:
+
+```sh
+git -C external/linux push openharmattan n9-vN     # https://github.com/OpenHarmattan/linux
+gh api -X PATCH repos/OpenHarmattan/linux -f default_branch=n9-vN
+```
+
 **Never commit** firmware, backups, calibration, logs from `build/hw/`, Bluetooth addresses, SIM data or
 Wi-Fi passwords. The repository is public.
 
