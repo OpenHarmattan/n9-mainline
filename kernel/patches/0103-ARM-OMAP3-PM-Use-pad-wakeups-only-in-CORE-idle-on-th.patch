@@ -1,4 +1,4 @@
-From 71c53bfe29404640ae7128ddd93d0dc78e58b5c9 Mon Sep 17 00:00:00 2001
+From 6ae08cbbfa98186b6b39cf839d73a7421a299e96 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 29 Dec 2026 15:37:44 +0100
 Subject: [PATCH 103/107] ARM: OMAP3: PM: Use pad wakeups only in CORE idle on
@@ -14,15 +14,20 @@ interrupt of the PRCM to that of the GPIO, so keep them off then. Nokia's
 2.6.32 kernel for the N9 does the same. Other boards may rely on pad
 wakeups with CORE on, for example for a UART, so do not change them.
 
+Do not enable them during boot either. After a sleep with CORE in retention
+and a reboot, a wakeup is pending as soon as they are enabled, and is an
+interrupt storm until the PM code requests the interrupt: 300000 interrupts
+and 1.5 s on the N9.
+
 Based on the rm696 port of Linux 6.18.
 
 Link: https://github.com/zsavajji/linux_mainline_rm696
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
- arch/arm/mach-omap2/pm34xx.c  | 19 +++++++++++++++++++
- arch/arm/mach-omap2/prm3xxx.c | 33 +++++++++++++++++++++++++++++++++
+ arch/arm/mach-omap2/pm34xx.c  | 19 +++++++++++++++
+ arch/arm/mach-omap2/prm3xxx.c | 46 ++++++++++++++++++++++++++++++++++-
  arch/arm/mach-omap2/prm3xxx.h |  2 ++
- 3 files changed, 54 insertions(+)
+ 3 files changed, 66 insertions(+), 1 deletion(-)
 
 diff --git a/arch/arm/mach-omap2/pm34xx.c b/arch/arm/mach-omap2/pm34xx.c
 index d599f7caff9..2841b52e8e2 100644
@@ -76,7 +81,7 @@ index d599f7caff9..2841b52e8e2 100644
  	omap3_dpll1_notifier_init();
  	return ret;
 diff --git a/arch/arm/mach-omap2/prm3xxx.c b/arch/arm/mach-omap2/prm3xxx.c
-index 05510982b4e..e24a3e2fded 100644
+index 05510982b4e..e0f549dd204 100644
 --- a/arch/arm/mach-omap2/prm3xxx.c
 +++ b/arch/arm/mach-omap2/prm3xxx.c
 @@ -431,6 +431,39 @@ static void omap3_prm_reconfigure_io_chain(void)
@@ -119,6 +124,26 @@ index 05510982b4e..e24a3e2fded 100644
  /**
   * omap3xxx_prm_enable_io_wakeup - enable wakeup events from I/O wakeup latches
   *
+@@ -733,7 +766,18 @@ static int omap3xxx_prm_late_init(void)
+ 
+ 	omap3_prcm_irq_setup.irq = irq_num;
+ 
+-	omap3xxx_prm_enable_io_wakeup();
++	if (of_machine_is_compatible("nokia,omap3-n9") &&
++	    omap3_has_io_chain_ctrl()) {
++		/*
++		 * The idle code arms the pads. Those of the kernel before a
++		 * reboot can still be armed: an event now would be an
++		 * interrupt storm until pm34xx.c requests the interrupt.
++		 */
++		omap3_prm_io_wakeup_disarm();
++		omap2_prm_write_mod_reg(OMAP3430_ST_IO_MASK, WKUP_MOD, PM_WKST);
++	} else {
++		omap3xxx_prm_enable_io_wakeup();
++	}
+ 
+ 	return omap_prcm_register_chain_handler(&omap3_prcm_irq_setup);
+ }
 diff --git a/arch/arm/mach-omap2/prm3xxx.h b/arch/arm/mach-omap2/prm3xxx.h
 index ab899e461c6..01fc0ff80d4 100644
 --- a/arch/arm/mach-omap2/prm3xxx.h

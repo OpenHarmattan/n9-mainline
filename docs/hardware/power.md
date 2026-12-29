@@ -2,6 +2,25 @@
 
 Moved from `docs/HANDOFF.md` on 2026-12-29, wording unchanged.
 
+## v52, groundwork for OFF mode (2026-12-29)
+
+The kernel refuses OFF. Logs `build/hw/v52-20261229-165018/`, `power-20261229-165408/`, `v52-debian-20261229-165423/`,
+`v52-storm-20261229-165758/` and `v52-storm-20261229-170047/`.
+
+- Secure RAM saved once at boot, return 0, no failures. Writing 1 to `enable_off_mode` and 0 to
+  `core_pwrdm/suspend` both fail with "Operation not supported". No new kernel warnings against v51.
+- `power-log.sh dpll3`, cable out: locked 18.2, stopping 16.0, locked 17.5, stopping 15.5 mA, CORE retention 92-97 %,
+  6 checksums, none wrong. v47 had 18.5 / 16.0 / 18.8 / 16.2. Measured on the first v52 build (`275071773b03ac8b`).
+- **Interrupt storm at boot, found and fixed.** Booted after a sleep with the cable out, the first build took 300002-300004
+  `pm_io` interrupts ("irq 121: nobody cared", 3 times) before PM init, seen twice; it cost 1.5 s in rescue. Without
+  such a sleep it does not happen. The kernel enabled pad wake-ups long before it requested their interrupt. The fixed
+  build (rescue `3411325bb80012f1`, Debian `9b23027f807646d3`) leaves them off until idle: 1 interrupt after the same
+  sleep. Which pad it is, is not known: no wake-up event bit was set in the pad registers before the reboot.
+- Not tested yet: touch, keys, Wi-Fi, Bluetooth, sound and modem on Debian, and the fixed build's idle current (only
+  boot code changed).
+
+## Older notes
+
 **Idle power: 19 mA dark with a SIM in and the modem off (v46a, 2026-12-24); the 35-36 mA below were without a SIM.** **35-36 mA dark on v36 (2026-12-20). Chips and unused domains ruled out since.
 Stock idles at 3 mA, 8 mA when held at retention. Parked; see "Parked" below.** Use `scripts/power-log.sh` (modes `panel`, `ret`, `modem`, `chips`, `rest`, `dpll`; each 1.5-3 min unplugged).
 **cpufreq/cpuidle: CORE and PER retention done on v35 (2026-12-20, branch `n9-core-retention`, merged into `main`).**

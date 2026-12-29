@@ -1,4 +1,4 @@
-From d61045d3592bb57293d18383f0333b2a72cef0ab Mon Sep 17 00:00:00 2001
+From 8f05ef3c2d22d09c710bc7224cff28c5061d2b8e Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 29 Dec 2026 15:37:45 +0100
 Subject: [PATCH 107/107] LOCAL: ARM: OMAP3: PM: Refuse OFF mode until it is
