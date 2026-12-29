@@ -37,7 +37,7 @@
 # workaround 2 can corrupt RAM or crash: rescue image only, the eMMC is unbound first.
 # dpll3, soak: the same with the kernel's workaround 2 (enable, stops and refused of the dpll3_idle module). Checksums
 # after every phase; the switch goes off again at the end. The eMMC is unbound first here too.
-# mpuoff: pm_debug/enable_off_mode 0 and 1, DPLL3 locked. A checksum after every phase, and every 2 s in the last one.
+# mpuoff: pm_debug/enable_off_mode 0 and 1, DPLL3 locked. From v54 on DSS, USBHOST, CAM, SGX and IVA2 go OFF too. A checksum after every phase, and every 2 s in the last one.
 # The OFF lines count the OFF entries since boot. The switch goes back to 0 at the end; the eMMC is unbound here too.
 # off: BUDGET is how many CORE OFF entries the kernel may make in each off phase (4000000000 for no limit). DPLL3 may
 # stop in all phases, so only OFF differs. A checksum after every phase; new kernel messages are marked KMSG.
@@ -93,7 +93,9 @@ summary) summary "$2"; exit ;;
 esac
 case $S in ''|*[!0-9]*) echo "SECONDS must be a number" >&2; exit 2 ;; esac
 case ${BUDGET:=0} in *[!0-9]*) echo "BUDGET must be a number" >&2; exit 2 ;; esac
-{ echo "SECS=$S MODE=$M BUDGET=$BUDGET"; cat <<'PHONE'; } | on_phone 'cat >/tmp/power.sh; rm -f /tmp/power.log; setsid sh /tmp/power.sh </dev/null >/tmp/power.log 2>&1 &'
+{ echo "SECS=$S MODE=$M BUDGET=$BUDGET"; cat <<'PHONE'; } | on_phone 'for c in /proc/[0-9]*/cmdline; do [ "$(tr "\0" " " <$c)" = "sh /tmp/power.sh " ] && r=1; done 2>/dev/null    # no pgrep there
+    [ -n "${r:-}" ] && { echo "ERR an earlier run is still waiting or measuring: reboot, or kill it on the phone" >&2; exit 1; }
+    cat >/tmp/power.sh; rm -f /tmp/power.log; setsid sh /tmp/power.sh </dev/null >/tmp/power.log 2>&1 &'
 C=/sys/devices/system/cpu/cpu0/cpuidle; D=/sys/kernel/debug/pm_debug
 B=$(echo /sys/class/power_supply/bq27*)
 now() { cut -d' ' -f1 /proc/uptime; }
@@ -119,6 +121,8 @@ phase() {    # name, deepest state, seconds, command run every 2 s
     [ "$1" = lit ] || panel_off || echo "ERR panel supply on after phase $1"
     grep . $C/state*/usage | sed 's/.*\(state[0-9]*\).usage:/\1 /' | tr '\n' ' '; echo
 }
+# off, mpuoff: when a run stops early (cable back, signal), the RAM is still checked and the counts printed
+early() { [ -n "${LEFT:-}" ] || return 0; LEFT=; hash; offs end; echo "checksums $N, wrong $BAD"; echo "STOPPED early at $(now)"; }
 hash() { N=$((N + 1)); [ "$(sha256sum <$F)" = "$REF" ] || { BAD=$((BAD + 1)); echo "WRONG checksum, run $N at $(now)"; }; }
 # Chip lines: name, gpio bank address, offset, pad register (48002xxx)
 LINES='bt:48310000:26:25f2 bt:49050000:5:2080 gps:49052000:30:210c gps:49052000:27:2106
@@ -160,7 +164,8 @@ if [ $MODE = off ]; then    # before "panel supply off" too
     K=/sys/module/dpll3_idle/parameters
     [ -e $D/core_off_budget ] && [ -e $K/enable ] || { echo "ERR no core_off_budget, needs v54"; exit; }
     grep -q mmcblk /proc/mounts && { echo "ERR eMMC mounted, stop"; exit; }
-    trap 'echo 0 >$D/core_off_budget; echo 0 >$D/enable_off_mode; echo 0 >$K/enable' EXIT    # also when the cable comes back early
+    trap 'echo 0 >$D/core_off_budget; echo 0 >$D/enable_off_mode; echo 0 >$K/enable; early' EXIT    # also when the cable comes back early
+    trap 'exit 1' HUP INT TERM
     echo 0 >$D/core_off_budget
     { echo 1 >$D/enable_off_mode; } 2>/dev/null && [ "$(cat $D/enable_off_mode)" = 1 ] || { echo "ERR kernel refuses OFF mode"; exit; }
     echo 0 >$D/enable_off_mode
@@ -169,7 +174,8 @@ if [ $MODE = mpuoff ]; then    # before "panel supply off", so that a refusal co
     # only v52 and later have this counter; older kernels would take the 1 and go OFF without the groundwork
     [ -e $D/secure_ram_save_fails ] || { echo "ERR kernel before v53, stop"; exit; }
     grep -q mmcblk /proc/mounts && { echo "ERR eMMC mounted, stop"; exit; }
-    trap 'echo 0 >$D/enable_off_mode' EXIT    # also when the cable comes back early
+    trap 'echo 0 >$D/enable_off_mode; early' EXIT    # also when the cable comes back early
+    trap 'exit 1' HUP INT TERM
     { echo 1 >$D/enable_off_mode; } 2>/dev/null && [ "$(cat $D/enable_off_mode)" = 1 ] || { echo "ERR kernel refuses OFF mode, needs v53"; exit; }
     echo 0 >$D/enable_off_mode
 fi
@@ -338,13 +344,13 @@ if [ $MODE = mpuoff ]; then
     [ -e /sys/bus/platform/drivers/omap_hsmmc/480b4000.mmc ] && echo 480b4000.mmc >/sys/bus/platform/drivers/omap_hsmmc/unbind
     count() { sed -n "s/^$1_pwrdm.*,OFF:\([0-9]*\),.*/\1/p" $D/count; }
     offs() { echo "OFF $1: switch $(cat $D/enable_off_mode) MPU $(count mpu) CORE $(count core) PER $(count per) secure RAM saves $(cat $D/secure_ram_saves) failed $(cat $D/secure_ram_save_fails)"; }
-    hash; offs start
+    hash; offs start; LEFT=1
     for k in 1 2; do
         echo 0 >$D/enable_off_mode; phase ret$k 7 $SECS :; hash; offs ret$k
         echo 1 >$D/enable_off_mode; phase mpuoff$k 7 $SECS :; hash; offs mpuoff$k
     done
     phase mpusums 7 $SECS hash; offs mpusums
-    echo 0 >$D/enable_off_mode; hash; offs end
+    echo 0 >$D/enable_off_mode; LEFT=; hash; offs end
     echo "checksums $N, wrong $BAD"; echo "DONE at $(now): plug the cable in"; exit
 fi
 if [ $MODE = off ]; then
@@ -357,14 +363,14 @@ if [ $MODE = off ]; then
         echo "STOPS $1: enable $(cat $K/enable) stops $(cat $K/stops) refused $(cat $K/refused) M2 $(m 48004d40) auto $(m 48004d30) refresh $(m 6d0000a4) $(m 6d0000d4) SDRC_POWER $(m 6d000070) CKE $(m 48002260) $(m 48002264)"
         kmsg
     }
-    KL=$(dmesg | wc -l); hash; offs start
+    KL=$(dmesg | wc -l); hash; offs start; LEFT=1
     echo 1 >$K/enable
     for k in 1 2; do
         echo 0 >$D/enable_off_mode; phase stop$k 7 $SECS :; hash; offs stop$k
         echo $BUDGET >$D/core_off_budget; echo 1 >$D/enable_off_mode; phase off$k 7 $SECS :
         n=$(cat $D/core_off_budget); echo 0 >$D/core_off_budget; hash; echo "OFF off$k used $((BUDGET - n)) of $BUDGET"; offs off$k
     done
-    echo 0 >$D/enable_off_mode; echo 0 >$K/enable; hash; offs end
+    echo 0 >$D/enable_off_mode; echo 0 >$K/enable; LEFT=; hash; offs end
     echo "checksums $N, wrong $BAD"; echo "DONE at $(now): plug the cable in"; exit
 fi
 if [ $MODE = rest ]; then
