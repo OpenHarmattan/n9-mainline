@@ -22,7 +22,7 @@ What works is listed in the [README](../README.md#what-works), with test details
    [plan for stages 1 and 2](superpowers/plans/2026-12-29-n9-off-mode-stages-1-2.md). v51 (safe reboot)
    passed on the phone, except for one unexplained boot hang in 35 boots ([boot.md](hardware/boot.md)). v52
    (groundwork, OFF refused, watchdog on during boot) passed too ([power.md](hardware/power.md)): images
-   `build/zImage-n9-v52[-rescue]`, kernel branch `n9-v52`. Next: the plan for stages 3 and 4, then OFF for real. Then cameras, NFC, GPS, FM radio, TV out and Bluetooth call audio.
+   `build/zImage-n9-v52[-rescue]`, kernel branch `n9-v52`. Next: OFF for real, [plan for stages 3 and 4](superpowers/plans/2026-12-29-n9-off-mode-stages-3-4.md), waiting for the owner's review. Then cameras, NFC, GPS, FM radio, TV out and Bluetooth call audio.
 2. **Harmattan on Qt 6:** a friend of the owner is doing the recompilation, so it is not a task here. The GPU moves
    up if that work needs it. Background in [desktop.md](desktop.md).
 
