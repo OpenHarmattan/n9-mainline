@@ -9,4 +9,4 @@ BASE=$(cat kernel/BASE)
 git clone --shallow-since=2025-06-01 --branch "$BASE" --single-branch \
     https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git external/linux
 git -C external/linux switch -c n9
-git -C external/linux am ../../kernel/patches/*.patch
+git -C external/linux am "$PWD"/kernel/patches/*.patch
