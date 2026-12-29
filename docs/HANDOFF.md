@@ -4,8 +4,9 @@ The current state, for whoever continues the work. Keep it short: findings go in
 decisions in [decisions.md](decisions.md). Everything older is in [history.md](history.md).
 
 **Last updated: 2026-12-29.** Baseline: Linux v7.4 + 97 patches, kernel version **v50** (branch `n9-v50` in
-`external/linux`, image `build/zImage-n9-v50`, rescue image `build/zImage-n9-v50-rescue`). Work in progress: **v54**,
-110 patches, merged into `main` on 2026-12-29 (OFF is off by default). It has not run Debian yet.
+`external/linux`, image `build/zImage-n9-v50`, rescue image `build/zImage-n9-v50-rescue`). `main` has **v54**, 110
+patches, merged on 2026-12-29 (OFF is off by default); it has not run Debian yet. Work in progress: **v55**, 114 patches, on
+branch `n9-off-mode-2`, built but not booted.
 
 ## Start here: OFF mode
 
@@ -18,13 +19,13 @@ decisions in [decisions.md](decisions.md). Everything older is in [history.md](h
   by RTC, keys and USB, normal reboot afterwards. **It costs power for now:** 20 to 34 mA against 13 mA with only the DPLL3
   stop. OFF needs both `pm_debug/enable_off_mode` and a number in `pm_debug/core_off_budget`, which are 0 at boot. Debian has
   run neither v53 nor v54.
-- **Next, in a new session:** [the plan for stages 5 to 7](superpowers/plans/2026-12-29-n9-off-mode-stages-5-7.md), from
-  Task 1 (v55, on the PC), on a new branch such as `n9-off-mode-2`. It starts with the two likely causes of the extra
-  current: DPLL3 stays locked in C6, and the I2C waits after each CORE OFF. The owner wants to go on with these stages, but
-  has not commented on the plan itself. **Its Task 5, Nokia's TWL scripts, needs the owner's explicit OK.**
+- **In progress:** [the plan for stages 5 to 7](superpowers/plans/2026-12-29-n9-off-mode-stages-5-7.md), approved by the
+  owner on 2026-12-29. Task 1 is done: v55 lets DPLL3 stop in C6, removes the I2C wait after each CORE OFF and fixes the SSI
+  after OFF ([power.md](hardware/power.md)). **Next: Task 2, v55 on the phone, with the owner present.** Compare with v54
+  only within one boot. **Task 5, Nokia's TWL scripts, needs the owner's explicit OK.**
 - **Test on the side:** boot Debian once with v54 and OFF disabled. Its modules are not installed there yet.
-- **Kernel branches** in `external/linux`: `n9-off` is the working branch, equal to `n9-v54`. Images
-  `build/zImage-n9-v54[-rescue]`, modules `build/modules-v54`; the same for v52 and v53.
+- **Kernel branches** in `external/linux`: `n9-off` is the working branch, equal to `n9-v55`. Images
+  `build/zImage-n9-v55[-rescue]`, modules `build/modules-v55`; the same for v52 to v54.
   `zImage-n9-v52-storm-rescue` is v52 before its interrupt fix: do not use it. Debian runs v52 with the modules already installed.
 - **One boot of v51 in 36 hung** before the initramfs, cause unknown. From v52 on the watchdog runs during boot, so a
   hang should end in a reset with its log in pstore: look there first. `sh build/hang-hunt.sh 20` repeats the test

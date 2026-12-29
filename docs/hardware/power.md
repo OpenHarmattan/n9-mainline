@@ -2,6 +2,49 @@
 
 Moved from `docs/HANDOFF.md` on 2026-12-29, wording unchanged.
 
+## v55, DPLL3 stop with the MPU OFF, drivers after OFF (2026-12-29)
+
+**Built and tested on the PC only, not booted yet.** v54 + 4 patches, for the likely causes of the extra current of v54:
+
+- **DPLL3 may stop in C6 too** (MPU OFF, CORE in retention). The TRM (SPRUGN4, 26.5) says that the ROM programs DPLL3 and
+  the SDRC from the scratchpad after an MPU **and CORE** wake-up. It does not say what happens after MPU OFF alone, so
+  the scratchpad is saved at the low rate before the WFI and again after it, as for CORE OFF. A sign that the ROM leaves
+  at least the SDRC alone then: `SDRC_POWER` kept our 0x49 on v54 and did not get the scratchpad's value.
+- **M2 goes back up only when DPLL3 is locked.** After MPU OFF nothing else waited for that.
+- **I2C:** the hwmod code no longer waits for RESETDONE. The TRM says that bit is set only after I2C_EN, which the driver
+  sets later. The reference port measured 14 ms with interrupts off at the first access to each bus after CORE OFF. The
+  reset at boot still waits, in `omap_i2c_reset()`.
+- **SSI:** the stale status after a context loss is cleared before the interrupts are enabled. The reference port got one
+  word from the modem that was never sent after each OFF. Not covered: a loss while no interrupt was enabled.
+
+To watch on the phone: after C6 the SRAM routine waits for the SDRC's DLL without a limit, and without the restart that
+the wake-up from retention does first. After CORE OFF the same path worked 2,919 times.
+
+### How the drivers in CORE and PER come back after OFF
+
+From the code of v55, not measured for each driver. CORE cannot go OFF while a functional clock in CORE, or one of McBSP2
+to 4, is on (`omap3_core_clocks_off()`), so a driver that is active there keeps its registers. The notifiers
+(`cpu_cluster_pm_*`) run whenever PER is to go OFF, which with OFF mode on is each time CORE is.
+
+| Module | Restored by | Note |
+|---|---|---|
+| I2C1-3 | runtime resume, always | wait for RESETDONE removed in v55 |
+| McSPI1-4 | runtime resume, always | |
+| SSI | runtime resume, always | stale status fixed in v55 |
+| UART2, UART3 | runtime resume, if `SCR` reads 0 | UART1 and UART4 are disabled |
+| HSMMC2, HSMMC3 | runtime resume, if registers differ | |
+| McBSP2, McBSP3 | nothing | the clock is on while a stream is open; each new stream writes all registers |
+| SDMA | notifier | a running channel refuses OFF |
+| GPMC (OneNAND) | notifier | |
+| GPIO2-6 | notifier or runtime resume | outputs held by the pads, see v52 |
+| GP timers in PER | notifier, if in use | |
+| Temperature sensor | notifier | |
+| Mailbox | nothing | not in use on the N9: a user would keep it active, and its interrupt enable would be lost |
+| USB (musb) | runtime resume | CORE stays on while its interface clock runs |
+| INTC, control module, CM, SMS, `SDRC_POWER` | `omap_sram_idle()` | pads by the hardware, SDRC and DPLLs by the ROM |
+
+No driver in use needs another patch. The mailbox needs one before the DSP is used; the reference port has it (`df1eb9813`).
+
 ## v54, CORE and PER OFF in idle (2026-12-29)
 
 **CORE OFF works in the rescue system, but it costs power for now.** Off by default: it needs `pm_debug/enable_off_mode`

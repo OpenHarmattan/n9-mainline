@@ -37,12 +37,12 @@
 
 **Files:** modify `arch/arm/mach-omap2/pm34xx.c`, `dpll3-idle.c`, `scripts/off-host/dpll3_idle_test.c`, `arch/arm/mach-omap2/omap_hwmod_3xxx_data.c`, `drivers/hsi/controllers/omap_ssi_port.c`
 
-- [ ] **Step 1:** List every driver of the N9 in CORE and PER (I2C, McSPI, SSI, UART, McBSP, SDMA, HSMMC, GPMC, GPIO, mailbox) with how it restores itself after OFF: runtime resume, `cpu_pm` notifier, `omap3_core_restore_context()`, or nothing. Put the table into `docs/hardware/power.md`. A driver with "nothing" gets a patch here, or a line that says why CORE cannot go OFF while it is in use.
-- [ ] **Step 2:** Remove `SYSS_HAS_RESET_STATUS` from `i2c_sysc`. After OFF the I2C sets RESETDONE only once I2C_EN is set, so `_enable_sysc()` waits its whole timeout with interrupts off. First check that `omap_i2c_reset()` still waits for RESETDONE itself, and which other users of `i2c_sysc` depend on the flag at boot.
-- [ ] **Step 3:** SSI port, runtime resume: if `sys_mpu_enable` is set and `SSI_MPU_ENABLE_REG` differs from it, write `0xffffff00` to `SSI_MPU_STATUS_REG` before the enable register is restored.
-- [ ] **Step 4:** `omap3_dpll3_idle_exit()` waits until `CM_IDLEST_CKGEN` bit 0 shows DPLL3 locked, before the SRAM routine changes M2. After an MPU OFF the CPU comes back through the ROM and skips `wait_dpll3_lock`. Failing test first: with the bit at 0, M2 must not change.
-- [ ] **Step 5:** Let DPLL3 stop in C6 (MPU OFF, CORE at retention), as its own patch. First read in the TRM and the reference port what the ROM restores from the scratchpad when only the MPU was OFF; if it can touch DPLL3 or the SDRC, save the scratchpad at the low rate as for CORE OFF. The reference stops DPLL3 for every CORE state below ON (`omap3_l3_idle_enter()`).
-- [ ] **Step 6:** All PC tests and KUnit pass, build without warnings, keep as v55, export, commit.
+- [x] **Step 1:** List every driver of the N9 in CORE and PER (I2C, McSPI, SSI, UART, McBSP, SDMA, HSMMC, GPMC, GPIO, mailbox) with how it restores itself after OFF: runtime resume, `cpu_pm` notifier, `omap3_core_restore_context()`, or nothing. Put the table into `docs/hardware/power.md`. A driver with "nothing" gets a patch here, or a line that says why CORE cannot go OFF while it is in use.
+- [x] **Step 2:** Remove `SYSS_HAS_RESET_STATUS` from `i2c_sysc`. After OFF the I2C sets RESETDONE only once I2C_EN is set, so `_enable_sysc()` waits its whole timeout with interrupts off. First check that `omap_i2c_reset()` still waits for RESETDONE itself, and which other users of `i2c_sysc` depend on the flag at boot.
+- [x] **Step 3:** SSI port, runtime resume: if `sys_mpu_enable` is set and `SSI_MPU_ENABLE_REG` differs from it, write `0xffffff00` to `SSI_MPU_STATUS_REG` before the enable register is restored.
+- [x] **Step 4:** `omap3_dpll3_idle_exit()` waits until `CM_IDLEST_CKGEN` bit 0 shows DPLL3 locked, before the SRAM routine changes M2. After an MPU OFF the CPU comes back through the ROM and skips `wait_dpll3_lock`. Failing test first: with the bit at 0, M2 must not change.
+- [x] **Step 5:** Let DPLL3 stop in C6 (MPU OFF, CORE at retention), as its own patch. First read in the TRM and the reference port what the ROM restores from the scratchpad when only the MPU was OFF; if it can touch DPLL3 or the SDRC, save the scratchpad at the low rate as for CORE OFF. The reference stops DPLL3 for every CORE state below ON (`omap3_l3_idle_enter()`).
+- [x] **Step 6:** All PC tests and KUnit pass, build without warnings, keep as v55, export, commit.
 
 ### Task 2: v55 on the phone (owner present)
 
