@@ -1,0 +1,61 @@
+From 8ec789d8950c7ed7c5d3d716d366e22cd11cf8c7 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Tue, 29 Dec 2026 11:57:33 +0100
+Subject: [PATCH 95/97] HSI: omap_ssi_port: Check that a PIO interrupt is still
+ valid
+
+ssi_pio_thread() reads the interrupt status once and then calls
+ssi_pio_complete() for every channel. The port can be flushed in between:
+a message on channel 0 can make ssi_protocol reset the link from its
+complete callback, and the reset line of the modem does the same from a
+tasklet. ssi_flush() empties the queues and clears the interrupts, but
+the thread goes on with the old status. ssi_pio_complete() then takes the
+list head of an empty queue for a message and calls its "complete"
+pointer, or it moves a word of a message that was queued since.
+
+Look at the queue and at the interrupt again with the lock held, and
+leave if they are gone.
+
+Found by review, not seen on hardware.
+---
+ drivers/hsi/controllers/omap_ssi_port.c | 22 ++++++++++++++++++----
+ 1 file changed, 18 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/hsi/controllers/omap_ssi_port.c b/drivers/hsi/controllers/omap_ssi_port.c
+index 7a9379170dd..d097775bdb3 100644
+--- a/drivers/hsi/controllers/omap_ssi_port.c
++++ b/drivers/hsi/controllers/omap_ssi_port.c
+@@ -925,15 +925,29 @@ static void ssi_pio_complete(struct hsi_port *port, struct list_head *queue)
+ 	u32 val;
+ 
+ 	spin_lock_bh(&omap_port->lock);
+-	msg = list_first_entry(queue, struct hsi_msg, link);
+-	if ((!msg->sgt.nents) || (!msg->sgt.sgl->length)) {
+-		msg->actual_len = 0;
+-		msg->status = HSI_STATUS_PENDING;
++	/*
++	 * The port may have been flushed since the caller read the status, and
++	 * a client may have queued a new message after that.
++	 */
++	if (list_empty(queue)) {
++		spin_unlock_bh(&omap_port->lock);
++		return;
+ 	}
++	msg = list_first_entry(queue, struct hsi_msg, link);
+ 	if (msg->ttype == HSI_MSG_WRITE)
+ 		val = SSI_DATAACCEPT(msg->channel);
+ 	else
+ 		val = SSI_DATAAVAILABLE(msg->channel);
++	reg = readl(omap_ssi->sys + SSI_MPU_STATUS_REG(port->num, 0));
++	reg &= readl(omap_ssi->sys + SSI_MPU_ENABLE_REG(port->num, 0));
++	if (!(reg & val)) {
++		spin_unlock_bh(&omap_port->lock);
++		return;
++	}
++	if ((!msg->sgt.nents) || (!msg->sgt.sgl->length)) {
++		msg->actual_len = 0;
++		msg->status = HSI_STATUS_PENDING;
++	}
+ 	if (msg->status == HSI_STATUS_PROCEEDING) {
+ 		buf = sg_virt(msg->sgt.sgl) + msg->actual_len;
+ 		if (msg->ttype == HSI_MSG_WRITE)

@@ -1,7 +1,7 @@
 From 2b1c7411dffb17992940a524aa2e7fbe44461497 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 24 Dec 2026 10:58:11 +0100
-Subject: [PATCH 90/96] ARM: OMAP3: PM: Let DPLL3 stop in CORE retention on
+Subject: [PATCH 90/97] ARM: OMAP3: PM: Let DPLL3 stop in CORE retention on
  3630
 
 DPLL3 is kept locked because of DM3730 advisory 1.85 (SPRZ319). This also

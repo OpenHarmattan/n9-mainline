@@ -1,7 +1,7 @@
 From 6bc2b4f3711d6c363f0060951250023bccf8528d Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 24 Dec 2026 11:26:32 +0100
-Subject: [PATCH 93/96] ARM: dts: ti: omap3-n9: Hold the modem link still
+Subject: [PATCH 93/97] ARM: dts: ti: omap3-n9: Hold the modem link still
  around SSI clock changes
 
 The SSI port switches to its "idle" pin state around a change of its
