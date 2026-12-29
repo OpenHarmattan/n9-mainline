@@ -24,6 +24,18 @@ The kernel refuses OFF. Logs `build/hw/v52-20261229-165018/`, `power-20261229-16
 - Not tested: Wi-Fi association, a Bluetooth connection, vibration, and the fixed build's idle current (only boot code
   changed). The `pm_wkup` rate is only known from rescue, about 27 a second, below the limit of 100.
 
+Small issues found by the review of v52, left alone:
+
+- The scratchpad is saved just before the DPLL1 notifier is registered. Fixed by Task 1 of the plan for stages 3 and 4.
+- Suspend states are picked before the kernel knows whether CORE OFF is possible.
+- `omap3_pm_idle()` calls `omap3_do_wfi()` from C, so switching the cpuidle governor can crash. A mainline bug.
+- The N950 gets the pads' wake bits too, but not the N9's rule for them: it may see extra PRCM interrupts.
+- `reboot-test.sh` takes any command line with `wait-nolo.sh` in it for a running waiter.
+- Without the reserved secure RAM area the ROM is still called with a `kmalloc()` buffer.
+
+Choices to know: GPIO outputs in a bank whose interface clock is off are not held over PER OFF, as reading such a bank
+aborts. Pad wake-ups only in CORE idle are for the N9 alone, since other boards may use them for UARTs.
+
 ## Older notes
 
 **Idle power: 19 mA dark with a SIM in and the modem off (v46a, 2026-12-24); the 35-36 mA below were without a SIM.** **35-36 mA dark on v36 (2026-12-20). Chips and unused domains ruled out since.

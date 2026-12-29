@@ -4,7 +4,27 @@ The current state, for whoever continues the work. Keep it short: findings go in
 decisions in [decisions.md](decisions.md). Everything older is in [history.md](history.md).
 
 **Last updated: 2026-12-29.** Baseline: Linux v7.4 + 97 patches, kernel version **v50** (branch `n9-v50` in
-`external/linux`, image `build/zImage-n9-v50`, rescue image `build/zImage-n9-v50-rescue`).
+`external/linux`, image `build/zImage-n9-v50`, rescue image `build/zImage-n9-v50-rescue`). Work in progress: **v52**,
+107 patches, on the project branch `n9-off-mode`. It is not merged into `main` and not pushed.
+
+## Start here: OFF mode
+
+- **Done:** stages 1 and 2 of the [design](superpowers/specs/2026-12-29-n9-off-mode-design.md), by
+  [this plan](superpowers/plans/2026-12-29-n9-off-mode-stages-1-2.md). v51 reboots with the global software reset, and
+  v52 adds the groundwork but still refuses OFF. Both ran on the phone: [boot.md](hardware/boot.md),
+  [power.md](hardware/power.md).
+- **Next:** [the plan for stages 3 and 4](superpowers/plans/2026-12-29-n9-off-mode-stages-3-4.md): v53 with MPU OFF, then
+  v54 with CORE and PER OFF. The owner has it but **has not approved it yet: ask first.** Suggested: as before, all tasks
+  in one session and one fresh reviewer at the end. Task 1 is desk work and needs no phone.
+- **Kernel branches** in `external/linux`: `n9-off` is the working branch, equal to `n9-v52`. Images
+  `build/zImage-n9-v52[-rescue]`, modules `build/modules-v52`. `zImage-n9-v52-storm-rescue` is v52 before its interrupt
+  fix: do not use it. Debian runs v52 with the modules already installed.
+- **One boot of v51 in 36 hung** before the initramfs, cause unknown. From v52 on the watchdog runs during boot, so a
+  hang should end in a reset with its log in pstore: look there first. `sh build/hang-hunt.sh 20` repeats the test
+  with a diagnostic v51 (about 15 minutes, owner's OK).
+- **Do not** switch the cpuidle governor: it can crash the phone.
+- The owner has not decided whether v52 becomes the baseline, nor when to merge and push.
+- State at the end of the session: phone sent `systemctl poweroff`, no waiter running, nothing uncommitted.
 
 ## Goal
 
@@ -17,12 +37,7 @@ What works is listed in the [README](../README.md#what-works), with test details
 
 ## Next steps
 
-1. **Kernel (the focus here):** OFF mode first (Harmattan idles at 3 mA, we at 16-19), see
-   [power.md](hardware/power.md). Branch `n9-off-mode`, [design](superpowers/specs/2026-12-29-n9-off-mode-design.md),
-   [plan for stages 1 and 2](superpowers/plans/2026-12-29-n9-off-mode-stages-1-2.md). v51 (safe reboot)
-   passed on the phone, except for one unexplained boot hang in 35 boots ([boot.md](hardware/boot.md)). v52
-   (groundwork, OFF refused, watchdog on during boot) passed too ([power.md](hardware/power.md)): images
-   `build/zImage-n9-v52[-rescue]`, kernel branch `n9-v52`. Next: OFF for real, [plan for stages 3 and 4](superpowers/plans/2026-12-29-n9-off-mode-stages-3-4.md), waiting for the owner's review. Then cameras, NFC, GPS, FM radio, TV out and Bluetooth call audio.
+1. **Kernel (the focus here):** OFF mode, see above. Then cameras, NFC, GPS, FM radio, TV out and Bluetooth call audio.
 2. **Harmattan on Qt 6:** a friend of the owner is doing the recompilation, so it is not a task here. The GPU moves
    up if that work needs it. Background in [desktop.md](desktop.md).
 
@@ -41,7 +56,8 @@ What works is listed in the [README](../README.md#what-works), with test details
 - **Audio:** the speaker amplifier may stay on after a crash into the rescue system until
   `scripts/audio-rescue-load.sh` runs, see [audio.md](hardware/audio.md).
 - **The one-hour Debian uptime test:** only when the owner asks.
-- **Reboot from our kernel skips NOLO's USB mode** at times, cause unknown.
+- **v52 on Debian:** Wi-Fi association, a Bluetooth connection and vibration are untested; scans work.
+- **Reboot skipping NOLO's USB mode:** seen at times up to v50. With v51's reset all 32 requested resets came up in it.
 - **Upstream:** nothing is sent until everything on the N9 works (owner, 2026-12-19). The owner then adds
   `Signed-off-by`. The Bluetooth and serial series wait in `kernel/upstream/`, and the steps before sending are
   in [bluetooth.md](hardware/bluetooth.md). Patches 0001 and 0002 also need a check on the
@@ -75,7 +91,7 @@ ssh -o UserKnownHostsFile=build/reference/known_hosts_debian -o HostKeyAlias=n9-
 - The accelerometer of this phone is broken. Ignore `st-accel` errors.
 - If VirtualBox has a USB filter for Nokia, it grabs the phone and the transfer stops.
 
-**After changing the kernel**, export the patches again and keep the two `LOCAL` ones last:
+**After changing the kernel**, export the patches again and keep the `LOCAL` ones last (three since v52):
 
 ```sh
 rm kernel/patches/*.patch
@@ -123,7 +139,7 @@ Wi-Fi passwords. The repository is public.
 - `st_accel` failed with -121 on two v41e boots and `ak8975` with -110 on one of them (rescue, staged load); both not investigated.
 - How SPI vibration behaves next to audio and Bluetooth (SDMA channels, CPU load): the reference port ran out of SDMA channels with all four McSPI enabled, as they are here.
 - Whether NOLO R&D mode has side effects on the N9.
-- Why `0xFFFF -b "<cmdline>"` breaks booting on NOLO 2.3.6, and why a reboot from 7.4 skips NOLO's USB stage.
+- Why `0xFFFF -b "<cmdline>"` breaks booting on NOLO 2.3.6.
 - Whether ramoops survives a manual power cycle (it does survive a warm reboot).
 - Whether dual-role MUSB works with a bare `-b` boot (never tested).
 - 7.4 logs `onenand_wait: controller error = 0x0400` once at OneNAND probe (3.7 s). Probably a read-ECC

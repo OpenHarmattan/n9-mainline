@@ -36,5 +36,8 @@ Who decided what, and why. Add new decisions at the end of the table.
 | 2026-12-16 | MUSB gadget-only (`USB_MUSB_GADGET`) for now, like the reference. Dual-role was never tested with a bare `-b` boot, so it is not known to be broken; revisit when USB host mode matters. | Claude |
 | 2026-12-29 | **No custom phone UI.** Long-term goal: Harmattan ported to Qt 6. LXQt is a temporary screen; order: LXQt, a small Qt 6 trial, kernel (OFF mode, cameras), full port. | user |
 | 2026-12-29 | **This project focuses on the kernel, OFF mode first.** The Harmattan recompilation for Qt 6 is done by a friend of the owner. Replaces the order above. | user |
+| 2026-12-29 | **OFF mode by approach A:** lower L3 right before the WFI in `dpll3-idle.c`. The reference port's L3 scaling is the fallback after one wrong checksum or unexplained reset. Off by default. | user |
+| 2026-12-29 | **The N9 reboots with the global software reset** (v51), with the SDRAM in self-refresh first (SPRZ319 advisory 1.51). The DPLL3 reset runs the TWL's sleep script and left the reference phone dead. | user (design), Claude |
+| 2026-12-29 | **The OMAP watchdog runs during boot** from v52 on, because one boot of v51 hung where nothing could reset it. | user |
 
 The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Phase 1a (the mainline kernel and rescue initramfs) passed its hardware exit checks on 2026-12-16. MyDocs (eMMC p1) was omitted from the backup at the owner's direction.
