@@ -4,11 +4,16 @@ Moved from `docs/HANDOFF.md` on 2026-12-29, wording unchanged.
 
 ## v59, activate all TWL resources at boot (2026-12-29)
 
-**Built and tested on the PC only, not booted.** From the review of v55 to v58. After `reboot` on v58, VDD1, VDD2, VPLL1, VIO, the
+**Works in rescue (v59d, OFF disabled, one `reboot`). Debian has not run it.** From the review of v55 to v58. After `reboot` on v58, VDD1, VDD2, VPLL1, VIO, the
 internal supplies and the clocks stay in the state "warm reset" (0xf) that Nokia's warm reset script sets, and not in "active" (0xe)
 as after a cold start (`v58-20261229-210823/twl.txt`). What VDD1 and VDD2 do in that state when the CPU rate changes is not known.
-Nokia's driver broadcasts "active" to everything at each boot; v59 does the same on the N9. **To check on the phone:** after a
-`reboot`, all of them must read 0xe (v59d prints them as `TWLDUMP`), then load at all CPU rates.
+Nokia's driver broadcasts "active" to everything at each boot; v59 does the same on the N9. On the phone, no
+resource is left in "warm reset" after a `reboot`, and all read the same as after a cold start: "active", or off for the unused ones
+(`v59-20261229-213619/` cold, `-213749/` after `reboot`).
+
+Load after that `reboot` (`v59-20261229-213749/rate-load.txt`): 8 s each at 300, 600, 800 and again 300 MHz, then 10 s with 9,485
+rate changes. VDD1 reported by the regulator framework: 1.0125, 1.2 and 1.325 V (not measured). 56 checksums, none wrong, no kernel
+error. The cable was out for most of it.
 
 Also from the review: at boot the scripts are loaded about 1 s in, but the kernel sets the polarity of `sys_off_mode` only at
 `late_initcall`. In between it depends on NOLO. Every start so far was fine.

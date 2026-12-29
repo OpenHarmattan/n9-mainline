@@ -6,7 +6,7 @@ decisions in [decisions.md](decisions.md). Everything older is in [history.md](h
 **Last updated: 2026-12-29.** Baseline: Linux v7.4 + 97 patches, kernel version **v50** (branch `n9-v50` in
 `external/linux`, image `build/zImage-n9-v50`, rescue image `build/zImage-n9-v50-rescue`). `main` has **v54**, 110
 patches, merged on 2026-12-29 (OFF is off by default); it has not run Debian yet. Work in progress: **v59**, 119 patches, on
-branch `n9-off-mode-2`, not booted yet; v55 to v58 ran in rescue only, v56 to v58 as the diagnostic images v56d to v58d. Do not use v56: its idle table keeps CORE awake.
+branch `n9-off-mode-2`; v55 to v59 ran in rescue only, v56 to v59 as the diagnostic images v56d to v59d. Do not use v56: its idle table keeps CORE awake.
 
 ## Start here: OFF mode
 
@@ -28,8 +28,8 @@ branch `n9-off-mode-2`, not booted yet; v55 to v58 ran in rescue only, v56 to v5
     off at once with the signal on, and comparing the PRM and pad registers with stock's.
   - Left of Tasks 4 to 6: the four wake-ups from OFF on v58, `reboot` after OFF, and the acceptance runs.
   - **Once v58 has run, do not `reboot` from v50 or older** (cold DPLL3 reset): the phone could stay dead. Power off first.
-- **Before merging `n9-off-mode-2` into `main`** (proposed, the owner decides): boot v59d, `reboot`, and check that all TWL
-  resources read 0xe; then boot Debian once with v59 and OFF disabled, with load at all CPU rates. v58 and later
+- **Before merging `n9-off-mode-2` into `main`** (proposed, the owner decides): boot Debian once with v59 and OFF
+  disabled. The rescue check of v59d passed: TWL resources right after `reboot`, load at all CPU rates. v58 and later
   load Nokia's TWL scripts and sleep states at every boot, also with OFF disabled, and only the rescue system has run it. Its
   modules are not installed in Debian yet. Check for new errors against v52, Wi-Fi, Bluetooth, sound, display, and one `reboot`.
   The final review is done (2026-12-29): one important finding, fixed in v59, nothing critical.
