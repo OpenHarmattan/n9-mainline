@@ -5,7 +5,7 @@ decisions in [decisions.md](decisions.md). Everything older is in [history.md](h
 
 **Last updated: 2026-12-29.** Baseline: Linux v7.4 + 97 patches, kernel version **v50** (branch `n9-v50` in
 `external/linux`, image `build/zImage-n9-v50`, rescue image `build/zImage-n9-v50-rescue`). Work in progress: **v54**,
-110 patches, on the project branch `n9-off-mode`. It is not merged into `main` and not pushed.
+110 patches, merged into `main` on 2026-12-29 (OFF is off by default). It has not run Debian yet.
 
 ## Start here: OFF mode
 
@@ -18,9 +18,11 @@ decisions in [decisions.md](decisions.md). Everything older is in [history.md](h
   by RTC, keys and USB, normal reboot afterwards. **It costs power for now:** 20 to 34 mA against 13 mA with only the DPLL3
   stop. OFF needs both `pm_debug/enable_off_mode` and a number in `pm_debug/core_off_budget`, which are 0 at boot. Debian has
   run neither v53 nor v54.
-- **Next:** [the plan for stages 5 to 7](superpowers/plans/2026-12-29-n9-off-mode-stages-5-7.md), **not yet approved by the
-  owner**. It starts with the two likely causes of the extra current: DPLL3 stays locked in C6, and the I2C waits after
-  each CORE OFF.
+- **Next, in a new session:** [the plan for stages 5 to 7](superpowers/plans/2026-12-29-n9-off-mode-stages-5-7.md), from
+  Task 1 (v55, on the PC), on a new branch such as `n9-off-mode-2`. It starts with the two likely causes of the extra
+  current: DPLL3 stays locked in C6, and the I2C waits after each CORE OFF. The owner wants to go on with these stages, but
+  has not commented on the plan itself. **Its Task 5, Nokia's TWL scripts, needs the owner's explicit OK.**
+- **Test on the side:** boot Debian once with v54 and OFF disabled. Its modules are not installed there yet.
 - **Kernel branches** in `external/linux`: `n9-off` is the working branch, equal to `n9-v54`. Images
   `build/zImage-n9-v54[-rescue]`, modules `build/modules-v54`; the same for v52 and v53.
   `zImage-n9-v52-storm-rescue` is v52 before its interrupt fix: do not use it. Debian runs v52 with the modules already installed.
@@ -28,7 +30,7 @@ decisions in [decisions.md](decisions.md). Everything older is in [history.md](h
   hang should end in a reset with its log in pstore: look there first. `sh build/hang-hunt.sh 20` repeats the test
   with a diagnostic v51 (about 15 minutes, owner's OK).
 - **Do not** switch the cpuidle governor: it can crash the phone.
-- The owner has not decided whether v52 becomes the baseline, nor when to merge and push.
+- The owner has not decided which version becomes the next baseline (now v50); its kernel branch is then published.
 - State at the end of the session: phone sent `poweroff`, no waiter running, nothing uncommitted.
 
 ## Goal
