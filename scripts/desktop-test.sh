@@ -40,9 +40,10 @@ offline() {
         "$CONF/openbox/rc.xml" "$CONF/pcmanfm-qt/lxqt/settings.conf" \
         "$CONF/autostart/lxqt-policykit-agent.desktop" "$CONF/autostart/lxqt-xscreensaver-autostart.desktop" \
         usr/share/glib-2.0/schemas/99_n9.gschema.override usr/local/share/applications/n9-keyboard.desktop \
-        usr/local/libexec/n9-desktop-session usr/local/bin/n9-keyboard; do
+        usr/local/libexec/n9-desktop-session usr/local/libexec/n9-desktop-ended usr/local/bin/n9-keyboard; do
         check "file $f" same "$f"
     done
+    check "Qt can draw SVG icons (menu button)" installed qt6-svg-plugins
     check "scripts are executable" test -x "$NFSROOT/usr/local/libexec/n9-desktop-session" -a -x "$NFSROOT/usr/local/bin/n9-keyboard"
     check "Onboard's settings are compiled in" grep -q /usr/share/onboard/layouts/Small.onboard "$NFSROOT/usr/share/glib-2.0/schemas/gschemas.compiled"
     check "desktop does not start at boot" not wanted n9-desktop.service
@@ -123,9 +124,12 @@ run() {
 down() {
     phone 'i=0; while pgrep -x "'"$PROCS"'" >/dev/null && [ $i -lt 20 ]; do sleep 0.5; i=$((i + 1)); done
         echo "left: $(pgrep -lx "'"$PROCS"'" | tr "\n" " ")"
+        echo "session processes: $(for s in $(loginctl list-sessions --no-legend | awk "/ tty7 /{print \$1}"); do
+            cat "/sys/fs/cgroup/user.slice/user-1000.slice/session-$s.scope/cgroup.procs"; done 2>/dev/null | tr "\n" " ")"
         echo "vt $(cat /sys/class/tty/tty0/active)"
         echo "service $(systemctl is-active n9-desktop)"' >"$OUT/$1.txt" 2>&1
     check "$1: no process left" have '^left: $' "$1.txt"
+    check "$1: the login session is empty" have '^session processes: $' "$1.txt"
     check "$1: tty1 is in front" have '^vt tty1$' "$1.txt"
     check "$1: the service is not running" not have '^service (active|activating)' "$1.txt"
 }
@@ -134,6 +138,7 @@ stop() {
     new_dir stop
     phone systemctl is-active -q n9-desktop || start
     phone systemctl stop n9-desktop; down stop
+    check "stop: the service did not fail" have '^service inactive$' stop.txt
     start; check "it starts again" have '^panel mapped' start.txt
     phone pkill -KILL -x Xorg; sleep 3; down killed-X
 }

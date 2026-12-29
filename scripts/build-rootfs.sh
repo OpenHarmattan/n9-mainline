@@ -38,7 +38,7 @@ NVS=build/wifi/wl127x-nvs.bin
 # Wi-Fi: firmware (wl127x-fw-5-sr.bin, non-free-firmware) and tools; also in the build's --include.
 PACKAGES="firmware-ti-connectivity iw wpasupplicant iperf3 alsa-utils alsa-ucm-conf python3-evdev ofono python3-dbus python3-gi"
 DESKTOP_PACKAGES="lxqt-core openbox qterminal pcmanfm-qt onboard xserver-xorg-core xserver-xorg-input-libinput
-xserver-xorg-legacy xinit x11-xserver-utils xinput x11-utils kbd breeze-icon-theme fonts-dejavu-core lxqt-themes"
+xserver-xorg-legacy xinit x11-xserver-utils xinput x11-utils kbd qt6-svg-plugins breeze-icon-theme fonts-dejavu-core lxqt-themes"
 BEFORE=build/rootfs/nfsroot-before-desktop.tar.zst
 PACKAGES_CSV=$(echo "$PACKAGES" | tr ' ' ,)
 

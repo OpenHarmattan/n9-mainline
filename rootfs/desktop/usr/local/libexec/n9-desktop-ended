@@ -1,0 +1,11 @@
+#!/bin/sh
+# ExecStopPost of n9-desktop.service, as root. logind keeps the desktop's programs in a login
+# session outside the service, so end that too, then show the console again. By its scope:
+# loginctl terminate-session does nothing once the session is closing. A program that lost X can
+# hang on SIGTERM, so kill after 2 s.
+scopes=$(loginctl list-sessions --no-legend | awk '/ tty7 /{print "session-" $1 ".scope"}')
+if [ -n "$scopes" ]; then
+    # shellcheck disable=SC2086  # a word list
+    { systemctl kill $scopes; sleep 2; systemctl kill -s KILL $scopes; } 2>/dev/null
+fi
+exec chvt 1

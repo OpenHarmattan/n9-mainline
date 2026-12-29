@@ -19,6 +19,11 @@ TTYVHangup=yes
 UtmpIdentifier=tty7
 UtmpMode=user
 ExecStart=/usr/bin/xinit /usr/local/libexec/n9-desktop-session -- /usr/bin/Xorg :0 vt7 -keeptty -nolisten tcp
-ExecStopPost=+/usr/bin/chvt 1
+# Log out first, so that X ends without an error.
+ExecStop=-+/usr/bin/pkill -x lxqt-session
+ExecStop=-+/usr/bin/pidwait -x xinit
+ExecStopPost=+/usr/local/libexec/n9-desktop-ended
+# xinit exits 1 on a clean logout and 0 when X is killed, so its status means nothing.
+SuccessExitStatus=1
 Restart=no
 TimeoutStopSec=10
