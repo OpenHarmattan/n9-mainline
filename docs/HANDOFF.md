@@ -1264,6 +1264,11 @@ fix the vblank wait, and blank + poweroff.
 ### Next steps
 
 **Modem, part 2: call sound (in progress, 2026-12-24).** [Design](superpowers/specs/2026-12-24-n9-call-sound-design.md), [plan](superpowers/plans/2026-12-24-n9-call-sound.md), run inline with superpowers:executing-plans on branch `n9-callsound`. The ledger with every ruling is `.superpowers/sdd/2026-12-24-n9-call-sound/progress.md` (git-ignored, keep it: the final message must list the rulings). Task 6 is open, its base commit is `511bedb`.
+- **2026-12-29 (newest, replaces steps 1 and 2 below).** Phone on v49.
+  - Call 2 passed twice (the other side hung up). The microphone is accepted by the owner ("relatively understandable", quality still poor). `n9-callpipe` now sends only the left microphone, the right one is 15-28 dB weaker above 2500 Hz, with +30 dB.
+  - **Echo, open:** the other side's voice comes back after 1.3 s (uplink peak -19 dBFS for a downlink peak of -2). Idea: turn the microphone down while only the other side talks. The owner has not said whether it bothers.
+  - **Call 3 (headphones) must be repeated.** Routing was right but the headphones were silent: McBSP2 takes 640 frames ahead and the call's blocks are 512, so the output underran all the time. Fixed with `api.alsa.headroom = 1024` in `81-n9-audio.conf`, checked on the phone with silence, not yet in a call. `call-sound` now fails if more than 10 % of the sound is lost.
+  - The accelerometer of this phone is broken: ignore st-accel errors.
 - **Resume here.**
   0. Start `NOLO_WAIT=14400 build/reference/wait-nolo.sh build/zImage-n9-v49` in the background before any modem test. Without it a reset ends in Harmattan; sometimes the loader does not show on USB and it ends there anyway, then the owner restarts the phone.
   1. **Ask the owner about the 15:28 call:** loud enough and clear, did the other side hear an echo of itself, hiss? Too quiet or too loud: change `MIC_GAIN` in `rootfs/callaudio/micgain.h`, build, install, one more call. Echo: less gain or a quieter earpiece first; no echo cancelling exists.
