@@ -65,6 +65,7 @@ x() { runuser -u n9 -- env DISPLAY=:0 XAUTHORITY="$(ls -t /home/n9/.serverauth.*
 ticks() { awk "/^cpu /{print \$2+\$3+\$4+\$7+\$8, \$5+\$6}" /proc/stat; }
 xticks() { awk "{print \$14+\$15}" "/proc/$(pgrep -x Xorg)/stat"; }
 cpu() {
+    pgrep -x Xorg >/dev/null || { echo "X is not running"; return 1; }
     set -- "$1" $(ticks) $(xticks); sleep "$1"; set -- "$@" $(ticks) $(xticks)
     all=$(($5 + $6 - $2 - $3))
     echo "cpu total $((100 * ($5 - $2) / all)) % Xorg $((100 * ($7 - $4) / all)) %"
@@ -75,7 +76,7 @@ have() { grep -Eq "$1" "$OUT/$2"; }
 
 start() {
     phone "$REMOTE"'
-        dmesg | wc -l >/run/n9-desktop-dmesg
+        echo "n9-desktop-test: start" >/dev/kmsg
         echo "mem before $(awk "/^MemAvailable/{print int(\$2/1024)}" /proc/meminfo) MB"
         t0=$(cut -d" " -f1 /proc/uptime)
         systemctl reset-failed n9-desktop 2>/dev/null
@@ -87,6 +88,13 @@ start() {
             sleep 0.5; i=$((i + 1))
         done
         echo "start seconds $(awk -v a="$t0" "{print \$1 - a}" /proc/uptime)"' >"$OUT/start.txt" 2>&1
+}
+
+# kernel_log: what the kernel said since the last start; the marker proves that it was read.
+kernel_log() {
+    phone 'dmesg | tac | sed "/n9-desktop-test: start/q" | tac' >"$OUT/dmesg.txt" 2>&1
+    check "the kernel log was read" have 'n9-desktop-test: start' dmesg.txt
+    check "no new kernel warnings" not have 'WARNING|Framedone|timed out|Oops|BUG' dmesg.txt
 }
 
 run() {
@@ -106,7 +114,6 @@ run() {
         true' >"$OUT/state.txt" 2>&1
     phone 'cat /home/n9/.local/share/xorg/Xorg.0.log /var/log/Xorg.0.log 2>/dev/null' >"$OUT/Xorg.0.log"
     phone 'journalctl -b -u n9-desktop --no-pager' >"$OUT/journal.txt" 2>&1
-    phone 'dmesg | tail -n +$(($(cat /run/n9-desktop-dmesg) + 1))' >"$OUT/dmesg.txt" 2>&1
     check "the panel appears" have '^panel mapped' start.txt
     check "X uses modesetting" have 'modeset\(0\)' Xorg.0.log
     check "X runs at 480x854" have 'current 480 x 854' state.txt
@@ -116,7 +123,7 @@ run() {
     check "nothing of the eMMC is writable" not have '^block mmcblk.* ro 0' state.txt
     check "nothing of the eMMC is mounted" not have '^mounted ' state.txt
     check "oFono is off" have '^ofono inactive' state.txt
-    check "no new kernel warnings" not have 'WARNING|Framedone|timed out|Oops|BUG' dmesg.txt
+    kernel_log
     grep -hE '^(start seconds|mem|cpu)' "$OUT/start.txt" "$OUT/state.txt" | tee "$OUT/summary.txt"
 }
 
@@ -141,6 +148,7 @@ stop() {
     check "stop: the service did not fail" have '^service inactive$' stop.txt
     start; check "it starts again" have '^panel mapped' start.txt
     phone pkill -KILL -x Xorg; sleep 3; down killed-X
+    kernel_log
 }
 
 scroll() {

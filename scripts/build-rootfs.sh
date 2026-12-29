@@ -151,7 +151,7 @@ if [ "$STEP" = inner-desktop ]; then
     [ -x /target/sbin/init ] || { echo "$NFSROOT holds no rootfs (run install first)" >&2; exit 1; }
     cp -p /target/etc/resolv.conf /tmp/resolv.conf.n9
     # Put the root back in order however this ends.
-    trap 'rm -f /target/usr/sbin/policy-rc.d; umount /target/dev /target/proc; cp -p /tmp/resolv.conf.n9 /target/etc/resolv.conf' EXIT
+    trap 'rc=$?; set +e; rm -f /target/usr/sbin/policy-rc.d; cp -p /tmp/resolv.conf.n9 /target/etc/resolv.conf; umount /target/dev /target/proc; exit $rc' EXIT
     cp /etc/resolv.conf /target/etc/resolv.conf
     mount -t proc proc /target/proc
     mount --bind /dev /target/dev
@@ -243,6 +243,7 @@ desktop) [ -d "$NFSROOT" ] || { echo "$NFSROOT missing: run sudo host/n9-nfs-set
          if [ ! -e "$BEFORE" ]; then
              # tar's exit status is lost in the pipe, so it reports success through a file.
              rm -f "$BEFORE.ok"
+             umask 077   # it holds the phone's SSH host keys
              { in_root_container -v "$NFSROOT:/target:ro" n9-build tar -C /target --numeric-owner -cpf - . && : >"$BEFORE.ok"; } |
                  zstd -q -T0 -f -o "$BEFORE.tmp"
              [ -e "$BEFORE.ok" ] || { echo "archiving $NFSROOT failed" >&2; exit 1; }

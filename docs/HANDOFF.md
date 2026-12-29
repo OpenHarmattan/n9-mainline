@@ -1282,7 +1282,7 @@ fix the vblank wait, and blank + poweroff.
 - **Numbers:** starts in 20 s (54 s the first time after boot, over NFS), about 75 MB of memory, CPU 1-4 % idle, 34 % dragging the file list's scroll bar (Xorg 9 %), 96 % drag-selecting in it (Xorg 15 %).
 - **Found on the way:** logind moves the desktop's programs out of the service into a login session, and `loginctl terminate-session` does nothing once that is closing, so `n9-desktop-ended` kills the session's scope. Qt needs `qt6-svg-plugins` for the menu icon.
 - **Known limits:** the touch that wakes the screen may also click; the clock shows UTC; a desktop that never starts shows as inactive, not failed (reason in `journalctl -u n9-desktop`).
-- **Undo:** with the phone off, empty `/srv/n9-rootfs` and unpack `build/rootfs/nfsroot-before-desktop.tar.zst` into it as root (`tar --numeric-owner -xp`). It holds the phone's SSH host keys: do not share it.
+- **Undo:** with the phone off, empty `/srv/n9-rootfs` and unpack `build/rootfs/nfsroot-before-desktop.tar.zst` into it as root (`tar --numeric-owner -xp`). This takes the root back to 2026-12-29 13:56: everything installed or saved on the phone since then is lost, so run `scripts/build-rootfs.sh modules` afterwards. It holds the phone's SSH host keys: do not share it.
 
 **Modem, part 2: call sound (done and merged 2026-12-29).** [Design](superpowers/specs/2026-12-24-n9-call-sound-design.md), [plan](superpowers/plans/2026-12-24-n9-call-sound.md), run inline with superpowers:executing-plans on branch `n9-callsound`. The ledger with every ruling is `.superpowers/sdd/2026-12-24-n9-call-sound/progress.md` (git-ignored, keep it: the final message must list the rulings). Task 6 is open, its base commit is `511bedb`.
 - **Calls on 2026-12-29, v49.**
