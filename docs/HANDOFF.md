@@ -24,7 +24,8 @@ branch `n9-off-mode-2`, run in rescue only.
   **CORE OFF still does, and the reason is found: the OFF signal to the TWL (`AUTO_OFF`) wakes the phone after 9.6 ms, nearly
   every time.** Without that signal CORE OFF lasts until the timer ([power.md](hardware/power.md)). Task 3 (v56: shorter
   wake-up, Nokia's idle latencies) does not fix that. Task 5, Nokia's TWL scripts, may, and **needs the owner's explicit
-  OK.** Without it: measure CORE OFF without the signal, or with the OFF voltage sent over I2C4 (`SEL_OFF` 0).
+  OK.** Without the signal CORE OFF saves about
+  1 mA so far (goal: 3). Untried: the OFF voltage sent over I2C4 (`SEL_OFF` 0).
 - **Test on the side:** boot Debian once with v54 and OFF disabled. Its modules are not installed there yet.
 - **Kernel branches** in `external/linux`: `n9-off` is the working branch, equal to `n9-v55`. Images
   `build/zImage-n9-v55[-rescue]`, modules `build/modules-v55`; the same for v52 to v54.

@@ -28,15 +28,18 @@ unbound, modem off. Debian has not run v55.
 
   Why the signal wakes the SoC is not known. Likely: we load no sleep and wake-up scripts into the TWL, and the reference port
   and stock do.
-- **So no current measured with OFF so far, v54's included, is that of a phone resting in OFF.** v55d took only 3 samples per
-  phase and had no phase without OFF, so it says nothing about a saving either.
+- **So no current measured with that signal, v54's included, is that of a phone resting in OFF.**
+- **Without the signal CORE OFF saves a little** (v55d with `off_skip` 4, no limit, 30 s per phase, same boot): 11.5 / 12.8 mA
+  against 13.4 / 13.1 with only the DPLL3 stop, on average 1.1 mA less; the two pairs differ a lot (1.9 and 0.3)
+  (`power-20261229-201013/`). 263 CORE OFF entries, no error. Most quiet samples in OFF are 10 mA, without OFF 13; peaks up to
+  21 mA raise the average. VDD1 and VDD2 get only the retention voltage this way.
 - **Current, v55, cable out, same boot, two phases each:** one CORE OFF per phase: 12.3 / 13.7 mA against 14.5 / 14.5 with only
   the DPLL3 stop, so the MPU OFF part no longer costs power (v54: 3 mA more) (`power-20261229-191158/`). No limit: 23.2 / 17.5
   against 14.8 / 14.6 (`-191603/`), with samples from 12 to 77 mA.
 - **DPLL3 now stops with the MPU OFF:** 139 and 144 times in the phases with one CORE OFF, v54 3 and 6.
 - **Not the cause of the extra current:** the I2C resume takes 0.03 ms at most after OFF (the wait is gone), the secure RAM save
   0.03 ms, sometimes about 7 ms.
-- **No errors:** 1,721 CORE OFF entries on v55 and 415 on v55d, no wrong checksum, no failed secure RAM save, no reset.
+- **No errors:** 1,721 CORE OFF entries on v55 and 678 on v55d, no wrong checksum, no failed secure RAM save, no reset.
 - **The CPU keeps its rate over MPU OFF:** `CM_CLKSEL1_PLL_MPU`, `CM_CLKSEL2_PLL_MPU` and `CM_CLKEN_PLL_MPU` are the same before
   and after 17-21 entries at 300, 600 and 800 MHz (v55d, cable in, `offwake-20261229-194315/rate-off.txt`).
 - Not tested on v55: wake-up by keys, RTC and USB from OFF, the modem link after OFF, 1 GHz.
