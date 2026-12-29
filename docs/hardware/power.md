@@ -13,10 +13,15 @@ eMMC unbound, SIM in, modem off. Debian has not run v54.
   same as before. Budget 1, 10, 100 and no limit: `build/hw/power-20261229-174917/`, `-175346/`, `-175611/`, `-180128/`.
 - **Current, no limit, 30 s per phase, same boot:** DPLL3 stop only 13.3 / 13.0 mA, CORE OFF 20.3 / 34.4 mA. The samples
   with OFF spread from 16 to 80 mA, so the averages are rough. The design asks for 3 mA less, not more.
-- **Likely causes, not measured:** the CPU enters idle twice as often with OFF on (834 and 975 times in 30 s against 468),
-  about a quarter of those in C4, which keeps DPLL3 locked. After CORE OFF the first access to each I2C bus waits for a
-  reset flag that the I2C sets only once it is enabled; the reference port measured 14 ms with interrupts off, and our
-  `omap_hwmod_3xxx_data.c` has the same flag set.
+- **Likely causes.** (1) With OFF on, idles that would stop DPLL3 in C5 go to C6 or C4 instead, and both keep DPLL3
+  locked: `omap_sram_idle()` lets it stop only with the MPU not OFF, or with CORE OFF. With a single CORE OFF entry per
+  phase, C6 had 198 of 351 idles and the phone already drew 3 mA more. Without a limit, C4 and C6 had 399 of 834 and 449
+  of 975 idles. (2) After CORE OFF the first access to each I2C bus waits for a reset flag that the I2C sets only once it
+  is enabled; the reference port measured 14 ms with interrupts off, and our `omap_hwmod_3xxx_data.c` has the same flag
+  set. (3) Without Nokia's TWL scripts VDD1 and VDD2 are probably not lowered in OFF, but they are in retention. The
+  counts are measured; how much each cause costs is not.
+- **Not every try reached OFF:** the kernel used 896 of the budgeted tries and CORE's counter rose by 894. In the other
+  two the wake-up came first, and the checksums stayed right.
 - **Wake-up from OFF** by RTC alarm, volume up, volume down, power key and USB plug, one each, with CORE going OFF
   several times a second before each (`power-20261229-180852/`). In the first try (`-180419/`) the first key press lit the
   console, and CORE cannot go OFF with the screen on.
@@ -40,7 +45,8 @@ stay in retention. All runs in the rescue image (build `f59e2e1fb038f0f9`), eMMC
 - **It works: 1607 MPU OFF entries, no wrong checksum, no reset, no new kernel message against v52.** CORE and PER OFF
   stayed at 0. Back at 0, the switch stops it at once.
 - Cable in, 30 s: 457 entries. Cable in, two rounds of 300, 600 and 800 MHz with 4 s each: 48-60 entries at each rate,
-  so the ROM relocks DPLL1 after a change of rate. `cpufreq-dt.ko` has to be loaded in rescue for this.
+  so OFF entries survive a change of rate. Whether DPLL1 then runs at the new rate was not read back. `cpufreq-dt.ko`
+  has to be loaded in rescue for this.
 - `power-log.sh mpuoff`, cable out, CPU held at 600 MHz: 826 entries, 15 checksums. Retention 19.5 and 20.2 mA, MPU OFF
   18.8 and 19.5 mA. That is 0.7 mA less in both pairs, but with 6 samples a phase and a spread of 0.5-1.4 mA it proves
   no saving. None was expected: DPLL3 stays locked in this state.

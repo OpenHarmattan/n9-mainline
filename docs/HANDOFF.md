@@ -19,7 +19,8 @@ decisions in [decisions.md](decisions.md). Everything older is in [history.md](h
   stop. OFF needs both `pm_debug/enable_off_mode` and a number in `pm_debug/core_off_budget`, which are 0 at boot. Debian has
   run neither v53 nor v54.
 - **Next:** [the plan for stages 5 to 7](superpowers/plans/2026-12-29-n9-off-mode-stages-5-7.md), **not yet approved by the
-  owner**. It starts with a wait of the I2C after each CORE OFF, the likely cause of the extra current.
+  owner**. It starts with the two likely causes of the extra current: DPLL3 stays locked in C6, and the I2C waits after
+  each CORE OFF.
 - **Kernel branches** in `external/linux`: `n9-off` is the working branch, equal to `n9-v54`. Images
   `build/zImage-n9-v54[-rescue]`, modules `build/modules-v54`; the same for v52 and v53.
   `zImage-n9-v52-storm-rescue` is v52 before its interrupt fix: do not use it. Debian runs v52 with the modules already installed.
@@ -28,7 +29,7 @@ decisions in [decisions.md](decisions.md). Everything older is in [history.md](h
   with a diagnostic v51 (about 15 minutes, owner's OK).
 - **Do not** switch the cpuidle governor: it can crash the phone.
 - The owner has not decided whether v52 becomes the baseline, nor when to merge and push.
-- State at the end of the session: phone sent `systemctl poweroff`, no waiter running, nothing uncommitted.
+- State at the end of the session: phone sent `poweroff`, no waiter running, nothing uncommitted.
 
 ## Goal
 
