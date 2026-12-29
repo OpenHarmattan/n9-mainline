@@ -69,14 +69,14 @@
 - [ ] **Step 4:** Wake-up by RTC, volume keys, power key and USB, one each, as in v54.
 - [ ] **Step 5:** Docs, commit. **Report to the owner: the saving so far, and is Task 5 worth its risk? Say plainly that a missed 3 mA goal here does not mean OFF is useless: the voltages are not lowered without Task 5.** Stock's 5 mA was measured with the scripts. If possible, measure VDD1 and VDD2 in OFF first.
 
-### Task 5: v57, Nokia's TWL scripts (owner's OK first)
+### Task 5: v58 (v57 is v56 without the idle table), Nokia's TWL scripts (owner's OK first)
 
 **Files:** modify `drivers/mfd/twl4030-power.c`, `drivers/regulator/twl-regulator.c`, `omap3-n9.dts`, the binding of `twl4030-power`
 
-- [ ] **Step 1:** Add the compatible `nokia,twl5031-power-n9` with Nokia's warm reset script, `omap3_idle`'s sleep and wake-up scripts, and the resource table of the reference port. Check every entry against Nokia's published 2.6.32 source, not only against the port. `dtbs_check` shows no new warning.
-- [ ] **Step 2:** The regulator driver does not write `VREG_REMAP` on the N9, which would undo that table.
-- [ ] **Step 3:** Leave the power-off path as it is. Show by reading the code that `reboot`, power-off and both watchdogs do not run the sleep script; write the argument into the patch.
-- [ ] **Step 4:** Tests, build, keep as v57, export, commit.
+- [x] **Step 1:** Add the compatible `nokia,twl5031-power-n9` with Nokia's warm reset script, `omap3_idle`'s sleep and wake-up scripts, and the resource table of the reference port. Check every entry against Nokia's published 2.6.32 source, not only against the port. `dtbs_check` shows no new warning.
+- [x] **Step 2:** The regulator driver does not write `VREG_REMAP` on the N9, which would undo that table.
+- [x] **Step 3:** Leave the power-off path as it is. Show by reading the code that `reboot`, power-off and both watchdogs do not run the sleep script; write the argument into the patch.
+- [x] **Step 4:** Tests, build, keep as v57, export, commit.
 - [ ] **Step 5, phone, battery over 80 %, cable in, switch at 0:** boot, read the scripts and remaps back, then `reboot`, power-off and start, and one watchdog reset. The phone must come back each time. Stop at the first one that does not.
 - [ ] **Step 6, phone:** `power-log.sh off` with budget 1, 10, 100, then without a limit, and the four wake-ups.
 

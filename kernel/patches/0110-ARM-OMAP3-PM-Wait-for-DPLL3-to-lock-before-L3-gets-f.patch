@@ -1,7 +1,7 @@
 From 2cf9675a0a25b7bd9527eb7d447d40a91d67bdd6 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 29 Dec 2026 18:49:06 +0100
-Subject: [PATCH 110/115] ARM: OMAP3: PM: Wait for DPLL3 to lock before L3 gets
+Subject: [PATCH 110/119] ARM: OMAP3: PM: Wait for DPLL3 to lock before L3 gets
  faster
 
 omap3_dpll3_idle_exit() relies on wait_dpll3_lock in sleep34xx.S. After an

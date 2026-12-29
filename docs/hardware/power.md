@@ -2,6 +2,29 @@
 
 Moved from `docs/HANDOFF.md` on 2026-12-29, wording unchanged.
 
+## v58, Nokia's scripts for the TWL5031 (2026-12-29)
+
+**Built and tested on the PC only, not booted.** v57 + 4 patches: Nokia's sleep, wake-up and warm reset scripts and the sleep
+state of 22 supplies (VDD1, VDD2 and VPLL1 off, the LDOs active), and the regulator driver leaves those states alone. OFF stays
+disabled at boot.
+
+- **Checked against Nokia's own source,** not only the reference port: `scripts/test_twl_n9.py` compiles our tables and compares
+  the bytes with those of `arch/arm/mach-omap2/nokia-twl4030.c` (github.com/harmattan/kernel-plus-harmattan). All the same; only
+  the order in which the scripts are loaded differs, as this driver wants wake-up before sleep.
+- **Before v58 the TWL has no scripts at all:** its four sequence pointers read 0x3f, the end mark (read on v57d, phone on).
+- **Which resets run the sleep script** (TRM SPRUGN4, `PRM_POLCTRL`): only a cold reset clears that register, and then
+  `sys_off_mode` is active high, so its idle level tells the TWL to sleep. That explains the dead phone of the reference port:
+  mainline's DPLL3 reset is a cold reset.
+  - `reboot`, panic and SysRq-B: global software reset since v51, a warm reset. Polarity kept.
+  - Watchdog of the SoC: warm reset. Polarity kept.
+  - Power-off (DEVOFF) and the TWL's watchdog: the TWL cuts the power itself. From the code, not from a TWL manual.
+  - **Left:** a panic before `omap3xxx_prm_init()` still uses the DPLL3 reset, and the TWL may still hold the scripts from the
+    boot before.
+- **Not to do:** `reboot` from v50 or older after v58 without a power-off in between. Those use the DPLL3 reset, and the scripts
+  may survive a warm reset. Whether a power-off clears them is not known.
+- Not ported: Nokia's driver also sets a bit in `PB_CFG` and broadcasts "all resources active" at boot. The reference port works
+  without it.
+
 ## v56 and v57, oscillator start-up time; Nokia's idle table does not fit (2026-12-29)
 
 - **v56** = v55 + the oscillator start-up time from Nokia's board files (`PRM_CLKSETUP` 113 instead of 328, read back) + Nokia's

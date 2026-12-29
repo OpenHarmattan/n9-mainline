@@ -1,7 +1,7 @@
 From 2cf42857d843c816581192b3bd35e0688e7b5da1 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 24 Dec 2026 10:58:11 +0100
-Subject: [PATCH 089/115] ARM: OMAP3: Bring back the SRAM routine for DPLL3's
+Subject: [PATCH 089/119] ARM: OMAP3: Bring back the SRAM routine for DPLL3's
  M2 divider
 
 DPLL3's M2 divider sets the rate of CORE, L3 and the SDRAM controller, so

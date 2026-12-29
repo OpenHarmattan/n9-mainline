@@ -1,0 +1,117 @@
+From 91185ed1c579df7ac1e36315c42adad12822f513 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Tue, 29 Dec 2026 21:03:01 +0100
+Subject: [PATCH 114/119] mfd: twl4030-power: Add the scripts and sleep states
+ of the Nokia N9
+
+For OFF mode the TWL5031 has to turn VDD1 and VDD2 off when the SoC asserts
+sys_off_mode, and on again afterwards. Without scripts it does neither.
+
+Take the scripts and the resource configuration from Nokia's 2.6.32 kernel
+(arch/arm/mach-omap2/nokia-twl4030.c). The sleep and wakeup scripts are the
+same as in the generic idle configuration. The scripts are loaded in the
+order this driver asks for, wakeup before sleep.
+
+After a cold reset sys_off_mode is active high (PRM_POLCTRL), so its idle
+level tells the TWL to sleep. With VDD1 and VDD2 off in sleep, the phone
+then stays dead until the battery is removed. A warm reset keeps the
+polarity. Reboot is safe, as the N9 uses the global software reset, and so
+is the watchdog of the SoC. Power-off and the watchdog of the TWL cut the
+power and do not use the sleep script.
+
+The rm696 port of Linux 6.18 uses the same configuration and found out
+about the reset.
+
+Link: https://github.com/zsavajji/linux_mainline_rm696
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/mfd/twl4030-power.c | 75 +++++++++++++++++++++++++++++++++++++
+ 1 file changed, 75 insertions(+)
+
+diff --git a/drivers/mfd/twl4030-power.c b/drivers/mfd/twl4030-power.c
+index fc1cf316c23..2fb42d30cf6 100644
+--- a/drivers/mfd/twl4030-power.c
++++ b/drivers/mfd/twl4030-power.c
+@@ -847,7 +847,82 @@ static struct twl4030_power_data omap3_idle_ac_quirk_osc_off = {
+ 	.ac_charger_quirk	= true,
+ };
+ 
++/*
++ * The TWL5031 of the Nokia N9, as set up by Nokia's kernel. Its sleep and
++ * wakeup scripts are the generic ones above, the warm reset script differs.
++ *
++ * In sleep VDD1, VDD2 and VPLL1 are off. A cold reset of the SoC, such as the
++ * DPLL3 software reset, asserts sys_off_mode and so turns them off for good:
++ * the board must reboot with a warm reset.
++ */
++static struct twl4030_ins n9_wrst_seq[] = {
++	TWL_RESOURCE_OFF(RES_RESET),
++	{ MSG_BROADCAST(DEV_GRP_NULL, RES_GRP_ALL, RES_TYPE_R0, RES_TYPE2_R2,
++			RES_STATE_WRST), 1 },
++	TWL_RESOURCE_RESET(RES_VPLL1),
++	{ MSG_SINGULAR(DEV_GRP_NULL, RES_VDD2, RES_STATE_WRST), 7 },
++	{ MSG_SINGULAR(DEV_GRP_NULL, RES_VDD1, RES_STATE_WRST), 7 },
++	{ MSG_BROADCAST(DEV_GRP_NULL, RES_GRP_ALL, RES_TYPE_R0, RES_TYPE2_R1,
++			RES_STATE_WRST), 1 },
++	TWL_RESOURCE_ON(RES_RESET),
++};
++
++static struct twl4030_script n9_wrst_script = {
++	.script	= n9_wrst_seq,
++	.size	= ARRAY_SIZE(n9_wrst_seq),
++	.flags	= TWL4030_WRST_SCRIPT,
++};
++
++static struct twl4030_script *n9_scripts[] = {
++	&omap3_idle_wakeup_p12_script,
++	&omap3_idle_wakeup_p3_script,
++	&n9_wrst_script,
++	&omap3_idle_sleep_on_script,
++};
++
++#define TWL_REMAP_ACTIVE(res, devgrp, typ, typ2)			\
++	{ .resource = (res), .devgroup = (devgrp),			\
++	  .type = (typ), .type2 = (typ2),				\
++	  .remap_off = TWL_REMAP_OFF,					\
++	  .remap_sleep = TWL_REMAP_ACTIVE, }
++
++static struct twl4030_resconfig n9_rconfig[] = {
++	TWL_REMAP_OFF(RES_VDD1, DEV_GRP_P1, 4, 0),
++	TWL_REMAP_OFF(RES_VDD2, DEV_GRP_P1, 3, 0),
++	TWL_REMAP_OFF(RES_VPLL1, DEV_GRP_P1, 3, 0),
++	TWL_REMAP_ACTIVE(RES_VPLL2, TWL4030_RESCONFIG_UNDEF, 0, 0),
++	TWL_REMAP_ACTIVE(RES_VAUX1, TWL4030_RESCONFIG_UNDEF, 0, 0),
++	TWL_REMAP_ACTIVE(RES_VAUX2, TWL4030_RESCONFIG_UNDEF, 0, 0),
++	TWL_REMAP_ACTIVE(RES_VAUX3, TWL4030_RESCONFIG_UNDEF, 0, 0),
++	TWL_REMAP_ACTIVE(RES_VAUX4, TWL4030_RESCONFIG_UNDEF, 0, 0),
++	TWL_REMAP_ACTIVE(RES_VMMC1, TWL4030_RESCONFIG_UNDEF, 0, 0),
++	TWL_REMAP_ACTIVE(RES_VMMC2, TWL4030_RESCONFIG_UNDEF, 0, 0),
++	TWL_REMAP_ACTIVE(RES_VDAC, TWL4030_RESCONFIG_UNDEF, 0, 0),
++	TWL_REMAP_ACTIVE(RES_VUSB_1V5, TWL4030_RESCONFIG_UNDEF, 0, 0),
++	TWL_REMAP_ACTIVE(RES_VUSB_1V8, TWL4030_RESCONFIG_UNDEF, 0, 0),
++	TWL_REMAP_ACTIVE(RES_VUSB_3V1, TWL4030_RESCONFIG_UNDEF, 0, 0),
++	TWL_REMAP_SLEEP(RES_VINTANA1, DEV_GRP_P1 | DEV_GRP_P2, 1, 2),
++	TWL_REMAP_SLEEP(RES_VINTANA2, DEV_GRP_P1 | DEV_GRP_P2, 0, 2),
++	TWL_REMAP_SLEEP(RES_VINTDIG, DEV_GRP_P1 | DEV_GRP_P2, 1, 2),
++	TWL_REMAP_SLEEP(RES_VIO, DEV_GRP_P1 | DEV_GRP_P2, 2, 2),
++	TWL_REMAP_SLEEP(RES_CLKEN, DEV_GRP_P1 | DEV_GRP_P3, 3, 2),
++	TWL_REMAP_SLEEP(RES_HFCLKOUT, DEV_GRP_P3, 0, 1),
++	TWL_REMAP_SLEEP(RES_NRES_PWRON, DEV_GRP_P1 | DEV_GRP_P3, 0, 1),
++	TWL_REMAP_ACTIVE(RES_REGEN, TWL_DEV_GRP_P123, 2, 0),
++	{ /* Terminator */ },
++};
++
++static struct twl4030_power_data n9_power = {
++	.scripts		= n9_scripts,
++	.num			= ARRAY_SIZE(n9_scripts),
++	.resource_config	= n9_rconfig,
++};
++
+ static const struct of_device_id twl4030_power_of_match[] = {
++	{
++		.compatible = "nokia,twl5031-power-n9",
++		.data = &n9_power,
++	},
+ 	{
+ 		.compatible = "ti,twl4030-power",
+ 	},

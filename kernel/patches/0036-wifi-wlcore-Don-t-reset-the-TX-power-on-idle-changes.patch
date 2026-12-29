@@ -1,7 +1,7 @@
 From a1c3ea5c42bdc649ebede6b736482ed0509cc765 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Sat, 19 Dec 2026 16:18:39 +0100
-Subject: [PATCH 036/115] wifi: wlcore: Don't reset the TX power on idle
+Subject: [PATCH 036/119] wifi: wlcore: Don't reset the TX power on idle
  changes
 
 wl1271_op_config() sends hw->conf.power_level to the firmware whenever

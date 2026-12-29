@@ -1,0 +1,31 @@
+From ef95635691077fba8fb46c03818822a17ef37f2f Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Tue, 29 Dec 2026 21:03:01 +0100
+Subject: [PATCH 116/119] ARM: dts: ti: omap3-n9: Load Nokia's scripts into the
+ TWL5031
+
+They are needed for OFF mode, which stays disabled. The sleep script can
+turn the phone off for good if the SoC goes through a cold reset, so this
+needs the global software reset for reboot.
+
+Link: https://github.com/zsavajji/linux_mainline_rm696
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ arch/arm/boot/dts/ti/omap/omap3-n9.dts | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/arch/arm/boot/dts/ti/omap/omap3-n9.dts b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+index da9eaed4cca..99970dff763 100644
+--- a/arch/arm/boot/dts/ti/omap/omap3-n9.dts
++++ b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+@@ -443,6 +443,10 @@ &lis302 {
+ 	st,max-limit-z = <46>;
+ };
+ 
++&twl_power {
++	compatible = "nokia,twl5031-power-n9", "ti,twl4030-power";
++};
++
+ &twl_keypad {
+ 	linux,keymap = < MATRIX_KEY(6, 8, KEY_VOLUMEUP)
+ 			 MATRIX_KEY(7, 8, KEY_VOLUMEDOWN)

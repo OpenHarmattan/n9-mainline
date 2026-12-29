@@ -1,7 +1,7 @@
 From a24b6b215e9c833554609fef7973592323df5f8f Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Fri, 18 Dec 2026 22:31:28 +0100
-Subject: [PATCH 033/115] Bluetooth: hci_nokia: Suspend the UART only after 100
+Subject: [PATCH 033/119] Bluetooth: hci_nokia: Suspend the UART only after 100
  ms of quiet
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8

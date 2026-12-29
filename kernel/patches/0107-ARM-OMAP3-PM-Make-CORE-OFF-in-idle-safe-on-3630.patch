@@ -1,7 +1,7 @@
 From 1b3ff33167deb79aa47da6092796e441314f4c13 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 29 Dec 2026 17:35:09 +0100
-Subject: [PATCH 107/115] ARM: OMAP3: PM: Make CORE OFF in idle safe on 3630
+Subject: [PATCH 107/119] ARM: OMAP3: PM: Make CORE OFF in idle safe on 3630
 
 Allow CORE OFF only when DPLL3 can stop (advisory 1.84), and only when the
 domains that it resets as well, CAM, DSS, IVA2, SGX and USBHOST, are OFF or
