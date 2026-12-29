@@ -1,4 +1,4 @@
-# n9-refresh build environment: Debian 13 (trixie) with an armhf cross toolchain.
+# n9-mainline build environment: Debian 13 (trixie) with an armhf cross toolchain.
 FROM debian:trixie
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \

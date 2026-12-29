@@ -1,0 +1,37 @@
+diff --git a/drivers/bus/omap_l3_smx.c b/drivers/bus/omap_l3_smx.c
+index ee260c1fc08..3ee5a57103a 100644
+--- a/drivers/bus/omap_l3_smx.c
++++ b/drivers/bus/omap_l3_smx.c
+@@ -180,6 +180,32 @@ static irqreturn_t omap3_l3_app_irq(int irq, void *_l3)
+ 		ret |= omap3_l3_block_irq(l3, error, error_addr);
+ 	}
+ 
++	/*
++	 * DEBUG (n9-dbg only, not for upstream): name the SDMA channel behind
++	 * an SDMA error. OMAP3 SDMA at 0x48056000, statically mapped at
++	 * 0xfa056000; channel ch at 0x80 + 0x60 * ch.
++	 */
++	{
++		void __iomem *sdma = (void __iomem *)0xfa056000;
++		int ch;
++
++		pr_err("l3 dbg: status %llx error %llx\n", status, error);
++		for (ch = 0; ch < 32; ch++) {
++			void __iomem *c = sdma + 0x80 + 0x60 * ch;
++			u32 ccr = readl_relaxed(c + 0x00);
++			u32 csr = readl_relaxed(c + 0x0c);
++
++			if (!(ccr & BIT(7)) && !csr)
++				continue;
++			pr_err("l3 dbg: ch%02d ccr %08x csr %08x csdp %08x cen %08x cfn %08x cssa %08x cdsa %08x csac %08x cdac %08x ccen %08x ccfn %08x\n",
++			       ch, ccr, csr, readl_relaxed(c + 0x10),
++			       readl_relaxed(c + 0x14), readl_relaxed(c + 0x18),
++			       readl_relaxed(c + 0x1c), readl_relaxed(c + 0x20),
++			       readl_relaxed(c + 0x34), readl_relaxed(c + 0x38),
++			       readl_relaxed(c + 0x3c), readl_relaxed(c + 0x40));
++		}
++	}
++
+ 	/*
+ 	 * if we have a timeout error, there's nothing we can
+ 	 * do besides rebooting the board. So let's BUG on any

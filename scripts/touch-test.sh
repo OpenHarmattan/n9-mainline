@@ -3,7 +3,7 @@
 # Usage: scripts/touch-test.sh [--keep]
 #        scripts/touch-test.sh --marker W H STRIDE BPP CORNER >file.raw   (off the phone: one marker frame)
 #        scripts/touch-test.sh --summary DIR                              (off the phone: redo summary.txt)
-#   Boot the Debian image first (build/reference/wait-nolo.sh build/zImage-n9-v29) and wait for SSH.
+#   Boot the Debian image first (scripts/wait-nolo.sh build/zImage-n9-v29) and wait for SSH.
 #   --keep: leave the phone running at the end (default: blank fb0, then systemctl poweroff).
 #
 # The chip runs its own factory (NVM) settings. Nothing is written to it: the script refuses to

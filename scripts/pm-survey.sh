@@ -3,7 +3,7 @@
 # Usage: scripts/pm-survey.sh
 # Snapshot, 20 s idle, snapshot, 15 s of CPU load with the clock and VDD1 sampled, 5 s after it.
 # Changes no setting. Never write 1 to pm_debug/enable_off_mode on the way: CORE OFF on this HS
-# chip is not safe on mainline yet (docs/HANDOFF.md, Next steps 0).
+# chip is not safe on mainline yet (docs/hardware/power.md).
 # USB is the link, so musb is active and CORE may well stay on: this is not a standby measurement.
 # Results: build/hw/pm-<time>/survey.txt.
 # shellcheck disable=SC2016  # single-quoted commands are meant to expand on the phone

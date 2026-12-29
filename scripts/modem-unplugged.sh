@@ -13,7 +13,7 @@ r() {
 }
 LOG=build/hw/load-$(date +%Y%m%d-%H%M%S).log
 echo "plug the phone in"
-NOLO_WAIT=${NOLO_WAIT:-1800} build/reference/wait-nolo.sh "$IMAGE" >"$LOG" 2>&1 || { echo "not loaded, see $LOG" >&2; exit 1; }
+NOLO_WAIT=${NOLO_WAIT:-1800} scripts/wait-nolo.sh "$IMAGE" >"$LOG" 2>&1 || { echo "not loaded, see $LOG" >&2; exit 1; }
 ! grep -qi failed "$LOG" || { echo "transfer failed, see $LOG" >&2; exit 1; }
 i=0; until r true 2>/dev/null; do i=$((i + 1)); [ $i -lt 40 ] || { echo "no SSH" >&2; exit 1; }; sleep 2; done
 r 'uname -v; echo "modem line $(cat /sys/bus/hsi/devices/n9-modem/cmt_en/value)"'

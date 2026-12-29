@@ -12,7 +12,7 @@ cd "$(dirname "$0")"
 install -d -m 755 /srv/n9-rootfs
 install -d /etc/exports.d
 cat >/etc/exports.d/n9.exports <<'EOF'
-# Nokia N9 Debian root over USB ECM (n9-refresh, host/n9-nfs-setup.sh)
+# Nokia N9 Debian root over USB ECM (n9-mainline, host/n9-nfs-setup.sh)
 /srv/n9-rootfs 192.168.2.15(rw,sync,no_root_squash,no_subtree_check,insecure)
 EOF
 systemctl enable --now nfs-server

@@ -2,7 +2,7 @@
 # One short Wi-Fi session on Debian (kernel v30+, WL1271 on mmc2 = DT mmc3, mainline wlcore).
 # Usage: scripts/wifi-test.sh [--keep] [probe|connect|stress|idle|all|rxdiag|authdbg|txauth|firstjoin|coexab|btab]   (default all)
 #        scripts/wifi-test.sh --summary DIR      (off the phone: redo summary.txt from DIR/results.txt)
-#   Boot the Debian image first (build/reference/wait-nolo.sh build/zImage-n9-v30) and wait for SSH.
+#   Boot the Debian image first (scripts/wait-nolo.sh build/zImage-n9-v30) and wait for SSH.
 #   A single stage leaves the phone running and appends to $OUT (default: a new build/hw/wifi-<time>/;
 #   OUT=build/hw/wifi-... continues one). "all" blanks fb0 and powers off at the end, unless --keep.
 #
@@ -438,7 +438,7 @@ stage_txauth() {
     log "txauth: lease $lease"
 }
 # --- firstjoin: what makes the first auth after a firmware boot fail? (experiment) ---
-# Loads build/wifi/exp/wlcore.ko (build/dbg-wlcore-first-join.patch) from the phone's RAM. Per variant
+# Loads build/wifi/exp/wlcore.ko (kernel/debug/wlcore-first-join.patch) from the phone's RAM. Per variant
 # mode:ms (FJ overrides the list): 0 control, 1 throwaway STA role first, 2 wait ms between the role
 # start and the auth, 3 throwaway device role + ROC first. acked/no-ack as in txauth; first_tx and the
 # later auths' "failures" are in the dmesg files. ~15-20 s per variant. Ends on the normal module.

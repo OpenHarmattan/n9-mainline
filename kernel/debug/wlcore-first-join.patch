@@ -1,0 +1,95 @@
+diff --git a/drivers/net/wireless/ti/wlcore/main.c b/drivers/net/wireless/ti/wlcore/main.c
+index 974d02c18e2..6055221a438 100644
+--- a/drivers/net/wireless/ti/wlcore/main.c
++++ b/drivers/net/wireless/ti/wlcore/main.c
+@@ -2913,10 +2913,55 @@ static int wl12xx_op_change_interface(struct ieee80211_hw *hw,
+ 	return ret;
+ }
+ 
++/*
++ * EXPERIMENT, not for the series: what makes the first STA session after a firmware boot
++ * go unacked? 0 nothing; 1 a throwaway STA role start/stop first; 2 wait between the role
++ * start and the ROC + auth; 3 a throwaway device role + ROC first. first_join_ms: the wait.
++ */
++static int first_join;
++module_param(first_join, int, 0600);
++static int first_join_ms;
++module_param(first_join_ms, int, 0600);
++
++static bool wlcore_first_join(struct wl1271 *wl)
++{
++	return !memchr_inv(wl->session_ids, 0, sizeof(wl->session_ids));
++}
++
++static int wlcore_throwaway(struct wl1271 *wl, struct wl12xx_vif *wlvif)
++{
++	bool timeout = false;
++	int ret;
++
++	wl1271_info("first_join: mode %d, %d ms, channel %d", first_join,
++		    first_join_ms, wlvif->channel);
++
++	if (first_join == 1) {
++		ret = wl12xx_cmd_role_start_sta(wl, wlvif);
++		if (ret < 0)
++			return ret;
++		msleep(first_join_ms);
++		ret = wl12xx_cmd_role_stop_sta(wl, wlvif);
++		if (ret < 0)
++			return ret;
++		ret = wl->ops->wait_for_event(wl, WLCORE_EVENT_ROLE_STOP_COMPLETE,
++					      &timeout);
++	} else {
++		ret = wl12xx_start_dev(wl, wlvif, wlvif->band, wlvif->channel);
++		if (ret < 0)
++			return ret;
++		msleep(first_join_ms);
++		ret = wl12xx_stop_dev(wl, wlvif);
++	}
++	wl1271_info("first_join: throwaway done, ret %d timeout %d", ret, timeout);
++	return ret;
++}
++
+ static int wlcore_join(struct wl1271 *wl, struct wl12xx_vif *wlvif)
+ {
+ 	int ret;
+ 	bool is_ibss = (wlvif->bss_type == BSS_TYPE_IBSS);
++	bool first = wlcore_first_join(wl);
+ 
+ 	/*
+ 	 * One of the side effects of the JOIN command is that is clears
+@@ -2938,6 +2983,12 @@ static int wlcore_join(struct wl1271 *wl, struct wl12xx_vif *wlvif)
+ 	else
+ 		ret = wl12xx_cmd_role_start_sta(wl, wlvif);
+ 
++	if (first && first_join == 2) {
++		msleep(first_join_ms);
++		wl1271_info("first_join: waited %d ms after the role start",
++			    first_join_ms);
++	}
++
+ 	return ret;
+ }
+ 
+@@ -4302,6 +4353,21 @@ static int wlcore_set_bssid(struct wl1271 *wl, struct wl12xx_vif *wlvif,
+ 	     bss_conf->beacon_int,
+ 	     bss_conf->basic_rates, sta_rate_set);
+ 
++	if (wlvif->bss_type == BSS_TYPE_STA_BSS && wlcore_first_join(wl) &&
++	    first_join == 4) {
++		/* only start at session 2, no throwaway */
++		wl->session_ids[find_first_zero_bit(wl->links_map,
++						    wl->num_links)] = 1;
++		wl1271_info("first_join: skipped session 1");
++	}
++
++	if (wlvif->bss_type == BSS_TYPE_STA_BSS && wlcore_first_join(wl) &&
++	    (first_join == 1 || first_join == 3)) {
++		ret = wlcore_throwaway(wl, wlvif);
++		if (ret < 0)
++			return ret;
++	}
++
+ 	wlvif->beacon_int = bss_conf->beacon_int;
+ 	rates = bss_conf->basic_rates;
+ 	wlvif->basic_rate_set =
