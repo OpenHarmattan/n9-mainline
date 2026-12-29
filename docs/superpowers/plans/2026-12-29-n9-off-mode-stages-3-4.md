@@ -108,11 +108,11 @@ Each step only if the one before passed. The watchdogs run, `wait-nolo.sh` runs 
 - [x] **Step 2:** Find out whether CORE can go OFF with the cable in and the USB gadget unbound for 60 s. If yes, do step 3 that way first, since the PC then catches a reset.
 - [x] **Step 3:** `power-log.sh off 20 1`: one CORE OFF entry per phase. Pass: CORE's OFF count is 2, checksums right, M2, refresh and `SDRC_POWER` as before, SSH back after the replug.
 - [x] **Step 4:** Budget 10, then 100. Pass: as step 3, no failed secure save left unhandled, no new kernel errors except from the drivers of stage 5 (I2C, SSI, mailbox, UART), which are listed.
-- [ ] **Step 5:** `power-log.sh off 30` without a limit, about 3 minutes. Write down the current against the DPLL3 stop.
-- [ ] **Step 6:** Wake-up from OFF by RTC alarm, volume key, power key and USB plug, one each.
-- [ ] **Step 7:** With the owner's OK for the time: enough runs for 1,000 CORE OFF entries with checksums.
-- [ ] **Step 8:** Reboot once after OFF entries: back in NOLO, no interrupt storm (`pm_io` count under 10).
-- [ ] **Step 9:** `docs/hardware/power.md`, `docs/HANDOFF.md`, commit. Write the plan for stages 5 to 7.
+- [x] **Step 5:** `power-log.sh off 30` without a limit, about 3 minutes. Write down the current against the DPLL3 stop.
+- [x] **Step 6:** Wake-up from OFF by RTC alarm, volume key, power key and USB plug, one each.
+- [x] **Step 7:** With the owner's OK for the time: enough runs for 1,000 CORE OFF entries with checksums.
+- [x] **Step 8:** Reboot once after OFF entries: back in NOLO, no interrupt storm (`pm_io` count under 10).
+- [x] **Step 9:** `docs/hardware/power.md`, `docs/HANDOFF.md`, commit. Write the plan for stages 5 to 7.
 
 ## Not in this plan
 

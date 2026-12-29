@@ -13,13 +13,13 @@ decisions in [decisions.md](decisions.md). Everything older is in [history.md](h
   [this plan](superpowers/plans/2026-12-29-n9-off-mode-stages-1-2.md). v51 reboots with the global software reset, and
   v52 adds the groundwork but still refuses OFF. Both ran on the phone: [boot.md](hardware/boot.md),
   [power.md](hardware/power.md).
-- **Next:** [the plan for stages 3 and 4](superpowers/plans/2026-12-29-n9-off-mode-stages-3-4.md): v53 with MPU OFF, then
-  v54 with CORE and PER OFF. Approved by the owner. Tasks 1 to 3 are done: v53 lets MPU and NEON go OFF in idle while
-  `pm_debug/enable_off_mode` is 1. **It passes on the phone in rescue** (1607 entries, [power.md](hardware/power.md)); Debian
-  has not run v53. Tasks 4 and 5 are done on the PC: v54 has CORE and PER OFF, and
-  `scripts/power-log.sh off` tests it. **CORE OFF works in rescue** (221 entries, no error), but it has
-  not shown a saving yet. It needs both `enable_off_mode` and a number in `pm_debug/core_off_budget`, which are 0 at boot.
-  Next is Task 6 from step 5 on, with the owner present. One fresh reviewer at the end.
+- **Done:** stages 3 and 4, by [this plan](superpowers/plans/2026-12-29-n9-off-mode-stages-3-4.md). v53 lets MPU and NEON
+  go OFF in idle, v54 also CORE and PER. **CORE OFF works in rescue:** 2,919 entries in one boot without an error, wake-up
+  by RTC, keys and USB, normal reboot afterwards. **It costs power for now:** 20 to 34 mA against 13 mA with only the DPLL3
+  stop. OFF needs both `pm_debug/enable_off_mode` and a number in `pm_debug/core_off_budget`, which are 0 at boot. Debian has
+  run neither v53 nor v54.
+- **Next:** [the plan for stages 5 to 7](superpowers/plans/2026-12-29-n9-off-mode-stages-5-7.md), **not yet approved by the
+  owner**. It starts with a wait of the I2C after each CORE OFF, the likely cause of the extra current.
 - **Kernel branches** in `external/linux`: `n9-off` is the working branch, equal to `n9-v54`. Images
   `build/zImage-n9-v54[-rescue]`, modules `build/modules-v54`; the same for v52 and v53.
   `zImage-n9-v52-storm-rescue` is v52 before its interrupt fix: do not use it. Debian runs v52 with the modules already installed.
