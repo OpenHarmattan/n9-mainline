@@ -1,7 +1,7 @@
 From 8f8c0875c892242b073c91e51cda8860954b5728 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 23 Dec 2026 11:56:43 +0100
-Subject: [PATCH 066/116] dt-bindings: input: Add Nokia N9 vibrator
+Subject: [PATCH 066/115] dt-bindings: input: Add Nokia N9 vibrator
 
 The amplifier takes a pulse density stream from the data line of an SPI
 controller. A GPIO powers it.

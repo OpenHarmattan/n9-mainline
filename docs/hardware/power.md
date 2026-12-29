@@ -2,6 +2,19 @@
 
 Moved from `docs/HANDOFF.md` on 2026-12-29, wording unchanged.
 
+## v56 and v57, oscillator start-up time; Nokia's idle table does not fit (2026-12-29)
+
+- **v56** = v55 + the oscillator start-up time from Nokia's board files (`PRM_CLKSETUP` 113 instead of 328, read back) + Nokia's
+  cpuidle latencies and residencies for the N9 (read back in sysfs). Run as v56d, v56 + the switches of v55d.
+- **Nokia's table made idle much worse, so it is out again (v57).** Same run as on v55d (30 s phases, no limit, no OFF signal):
+  no CORE OFF at all, CORE in retention 26 / 20 % without OFF (v55d: 97 / 94 %), 17.5 / 18.4 mA there and 16.5 / 16.5 with OFF
+  allowed (`power-20261229-203119/`, against `-201013/`; two boots, so compare the shares, not the currents).
+- **Why:** C3 to C7 ask for 29 to 99 ms there, more than a tick (10 ms). Our `menu` governor guesses from the last idles, takes
+  C1 or C2 for a short guess and keeps the tick: over 400 such idles per phase instead of about 30. The kernel's own count
+  says that C3 was too shallow in 5,380 of 6,531 cases. Nokia's kernel took the deepest state that the next timer allowed
+  whenever CORE and PER were idle, and the reference port copies that (`chip_idle_deepest`).
+- v57 on the phone: not run yet.
+
 ## v55, DPLL3 stop with the MPU OFF, drivers after OFF (2026-12-29)
 
 v54 + 4 patches, for the likely causes of the extra current of v54. Rescue image (build `ffa4aff7cb03ae3f`), eMMC

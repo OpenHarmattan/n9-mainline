@@ -57,6 +57,7 @@
 
 - [x] **Step 1:** `omap_pm_get_oscillator()`: start-up time 3448 us on `nokia,omap3-n9` and `nokia,omap3-n950` (113 cycles of 32 kHz, Nokia's board files). Expected registers: `PRM_CLKSETUP` 113, `PRM_VOLTSETUP2` 97.
 - [x] **Step 2:** On `nokia,omap3-n9`, Nokia's measured latencies, as exit latency / target residency in us: C1 102/101, C2 146/183, C3 252/29177, C4 2309/42648, C5 5611/56119, C6 7685/77616, C7 15818/99114.
+  **Taken out again in v57 after the first run of Task 4:** the menu governor then stays in C1 to C3 (`docs/hardware/power.md`).
 - [x] **Step 3:** Do not port the reference's `chip_idle_deepest` yet: it overrides the governor. Only if Task 4 shows idles over 100 ms spent in C3 to C6.
 - [x] **Step 4:** Tests, build, keep as v56, export, commit.
 

@@ -5,8 +5,8 @@ decisions in [decisions.md](decisions.md). Everything older is in [history.md](h
 
 **Last updated: 2026-12-29.** Baseline: Linux v7.4 + 97 patches, kernel version **v50** (branch `n9-v50` in
 `external/linux`, image `build/zImage-n9-v50`, rescue image `build/zImage-n9-v50-rescue`). `main` has **v54**, 110
-patches, merged on 2026-12-29 (OFF is off by default); it has not run Debian yet. Work in progress: **v56**, 116 patches, on
-branch `n9-off-mode-2`; v55 ran in rescue only, v56 is built.
+patches, merged on 2026-12-29 (OFF is off by default); it has not run Debian yet. Work in progress: **v57**, 115 patches, on
+branch `n9-off-mode-2`; v55 ran in rescue only, v57 is built. Do not use v56: its idle table keeps CORE awake.
 
 ## Start here: OFF mode
 
@@ -22,13 +22,13 @@ branch `n9-off-mode-2`; v55 ran in rescue only, v56 is built.
 - **In progress:** [the plan for stages 5 to 7](superpowers/plans/2026-12-29-n9-off-mode-stages-5-7.md), approved by the
   owner on 2026-12-29. Tasks 1 and 2 are done: v55 ran in rescue without an error, and its MPU OFF no longer costs power.
   **CORE OFF still does, and the reason is found: the OFF signal to the TWL (`AUTO_OFF`) wakes the phone after 9.6 ms, nearly
-  every time.** Without that signal CORE OFF lasts until the timer ([power.md](hardware/power.md)). Task 3 (v56: shorter
-  wake-up, Nokia's idle latencies) does not fix that. Task 5, Nokia's TWL scripts, may, and **needs the owner's explicit
+  every time.** Without that signal CORE OFF lasts until the timer ([power.md](hardware/power.md)). Task 3 (v57: shorter
+  wake-up) does not fix that. Task 5, Nokia's TWL scripts, may, and **needs the owner's explicit
   OK.** Without the signal CORE OFF saves about
   1 mA so far (goal: 3). Untried: the OFF voltage sent over I2C4 (`SEL_OFF` 0).
 - **Test on the side:** boot Debian once with v54 and OFF disabled. Its modules are not installed there yet.
-- **Kernel branches** in `external/linux`: `n9-off` is the working branch, equal to `n9-v56`. Images
-  `build/zImage-n9-v56[-rescue]`, modules `build/modules-v56`; the same for v52 to v55.
+- **Kernel branches** in `external/linux`: `n9-off` is the working branch, equal to `n9-v57`. Images
+  `build/zImage-n9-v57[-rescue]`, modules `build/modules-v57`; the same for v52 to v56.
   `zImage-n9-v52-storm-rescue` is v52 before its interrupt fix: do not use it. Debian runs v52 with the modules already installed.
 - **One boot of v51 in 36 hung** before the initramfs, cause unknown. From v52 on the watchdog runs during boot, so a
   hang should end in a reset with its log in pstore: look there first. `sh build/hang-hunt.sh 20` repeats the test

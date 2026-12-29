@@ -1,7 +1,7 @@
 From 126b9fd3a8a48a8b4885c5d723ccc23d1cdc400c Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 23 Dec 2026 16:54:22 +0100
-Subject: [PATCH 076/116] iio: light: tsl2772: Adapt the gain to the light
+Subject: [PATCH 076/115] iio: light: tsl2772: Adapt the gain to the light
  behind a dark glass
 
 No fixed gain covers both a dim room and sunlight. Behind a dark glass

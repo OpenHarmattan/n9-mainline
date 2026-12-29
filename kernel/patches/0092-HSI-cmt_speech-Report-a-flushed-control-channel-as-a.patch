@@ -1,7 +1,7 @@
 From 0e4dee1d2c52ee630bd16d9261704f043af4f810 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 24 Dec 2026 11:26:32 +0100
-Subject: [PATCH 092/116] HSI: cmt_speech: Report a flushed control channel as
+Subject: [PATCH 092/115] HSI: cmt_speech: Report a flushed control channel as
  a peer reset
 
 When ssi_protocol resets the port, for example after a modem reset, the
