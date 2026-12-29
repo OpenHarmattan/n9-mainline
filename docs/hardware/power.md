@@ -19,6 +19,8 @@ Moved from `docs/HANDOFF.md` on 2026-12-29, wording unchanged.
   goal of 3 mA is missed. 233 CORE OFF entries, 6 checksums right, no failed save, no reset. Without OFF, CORE is in retention
   94 / 97 % of the time again.
 - Quiet samples are again 10 mA with OFF and 13 without; peaks up to 26 mA use up the gain. What causes them is not known.
+- `PRM_VOLTSETUP2` still read 312, not Nokia's 97 (v56d, before any OFF): the kernel writes it only at a CORE OFF with the OFF
+  signal, which these runs left out. So 97 is not confirmed.
 - Not tested on v57: one CORE OFF per phase, wake-up by RTC, keys and USB, Debian. The voltages are not lowered below retention
   in any of these runs.
 
