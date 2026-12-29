@@ -20,7 +20,11 @@ Log `build/hw/reboot-20261229-160554/`.
   OMAP watchdog runs from 1.3 s until rcS feeds it. sysrq-b and 20 of 20 orderly reboots back in NOLO after 3-6 s,
   log `build/hw/hang-20261229-162959/`. In all, 1 hang in 34 boots of v51 and v51d. The cause is still unknown, and
   the changed command line may hide it. `build/hang-hunt.sh` (not in git) repeats the test and saves a hung boot's log.
-- Not tested: `systemctl reboot` from Debian.
+- **Debian passes:** `build/zImage-n9-v51` (`0d1e0fa299cd5a70`, v50's modules in the NFS root) reached "running" with
+  no failed units, both watchdogs fed and the eMMC read-only. One `systemctl reboot` was back in NOLO after 11 s.
+  Log `build/hw/debian-reboot-20261229-164639/`.
+- **From v52 on the OMAP watchdog stays on during boot** (`omap_wdt.early_enable=1`, no kernel pings before rcS), so
+  a hang after 1.3 s should end in a reset with its log in pstore. Not seen working on a real hang yet.
 
 ## Summary
 
