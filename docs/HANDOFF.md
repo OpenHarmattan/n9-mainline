@@ -17,11 +17,10 @@ What works is listed in the [README](../README.md#what-works), with test details
 
 ## Next steps
 
-1. **A small Harmattan trial on Qt 6:** port a button, a list and a page transition, and measure them on the
-   phone, to learn how much the port depends on the GPU. Not designed yet. See [desktop.md](desktop.md).
-2. **Kernel:** OFF mode (Harmattan idles at 3 mA, we at 16-19), cameras, then NFC, GPS, FM radio, TV out
-   and Bluetooth call audio. The GPU moves up if the trial is too slow.
-3. **The full port,** starting with the QML components and the theme.
+1. **Kernel (the focus here):** OFF mode first (Harmattan idles at 3 mA, we at 16-19), see
+   [power.md](hardware/power.md). Then cameras, NFC, GPS, FM radio, TV out and Bluetooth call audio.
+2. **Harmattan on Qt 6:** a friend of the owner is doing the recompilation, so it is not a task here. The GPU moves
+   up if that work needs it. Background in [desktop.md](desktop.md).
 
 ### Open items
 

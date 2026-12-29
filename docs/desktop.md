@@ -4,7 +4,7 @@ Moved from `docs/HANDOFF.md` on 2026-12-29, wording unchanged.
 
 **Phone UI (direction decided by the owner, 2026-12-29).** The long-term goal is Harmattan recompiled for Qt 6 and new Qt Quick, keeping its look and elements, with closed parts reverse-engineered or rewritten. That is a separate, huge task, so no custom UI is built before it. Order:
 1. *Done:* a temporary LXQt desktop, below.
-2. **Next: a small trial.** Port a Harmattan button, a list and a page transition to Qt 6 and measure them on the phone, to learn how much the port depends on the GPU. No design yet: start with superpowers:brainstorming.
+2. *Not a task here since 2026-12-29: a friend of the owner is doing the recompilation, and this project focuses on the kernel.* **A small trial.** Port a Harmattan button, a list and a page transition to Qt 6 and measure them on the phone, to learn how much the port depends on the GPU. No design yet: start with superpowers:brainstorming.
 3. Kernel: OFF mode (stock idles at 3 mA, we at 16-19), cameras, then NFC, GPS, FM, TV-out, Bluetooth call audio. The GPU moves up if the trial is too slow.
 4. The full port, starting with the QML components and the theme.
 

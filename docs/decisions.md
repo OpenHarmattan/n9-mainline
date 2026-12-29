@@ -35,5 +35,6 @@ Who decided what, and why. Add new decisions at the end of the table.
 | 2026-12-23 | **Light/proximity: extend mainline `tsl2772`**, no new driver. | Claude, approved by user |
 | 2026-12-16 | MUSB gadget-only (`USB_MUSB_GADGET`) for now, like the reference. Dual-role was never tested with a bare `-b` boot, so it is not known to be broken; revisit when USB host mode matters. | Claude |
 | 2026-12-29 | **No custom phone UI.** Long-term goal: Harmattan ported to Qt 6. LXQt is a temporary screen; order: LXQt, a small Qt 6 trial, kernel (OFF mode, cameras), full port. | user |
+| 2026-12-29 | **This project focuses on the kernel, OFF mode first.** The Harmattan recompilation for Qt 6 is done by a friend of the owner. Replaces the order above. | user |
 
 The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Phase 1a (the mainline kernel and rescue initramfs) passed its hardware exit checks on 2026-12-16. MyDocs (eMMC p1) was omitted from the backup at the owner's direction.
