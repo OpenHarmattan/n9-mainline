@@ -63,10 +63,10 @@
 
 ### Task 3: v53 on the phone (owner present)
 
-- [ ] **Step 1, cable in:** no new warnings against v52. Write 1, wait 30 s, write 0. Pass: the MPU's OFF count grows, CORE's OFF count is 0, SSH still answers, a checksum is right.
-- [ ] **Step 2, cable in:** the same while `scaling_setspeed` or the governor's limits step through all CPU rates. Pass: as step 1.
-- [ ] **Step 3, cable out:** `scripts/power-log.sh mpuoff`, about 3 minutes. Pass: at least 100 MPU OFF entries, no wrong checksum, CORE OFF 0. Write down the current; no gain is required here, as DPLL3 stays locked in this state.
-- [ ] **Step 4:** `docs/hardware/power.md`, commit. **Any hang or wrong checksum: debug it before Task 4.**
+- [x] **Step 1, cable in:** no new warnings against v52. Write 1, wait 30 s, write 0. Pass: the MPU's OFF count grows, CORE's OFF count is 0, SSH still answers, a checksum is right.
+- [x] **Step 2, cable in:** the same while `scaling_setspeed` or the governor's limits step through all CPU rates. Pass: as step 1.
+- [x] **Step 3, cable out:** `scripts/power-log.sh mpuoff`, about 3 minutes. Pass: at least 100 MPU OFF entries, no wrong checksum, CORE OFF 0. Write down the current; no gain is required here, as DPLL3 stays locked in this state.
+- [x] **Step 4:** `docs/hardware/power.md`, commit. **Any hang or wrong checksum: debug it before Task 4.**
 
 ### Task 4: CORE and PER OFF, approach A
 

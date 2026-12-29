@@ -2,6 +2,21 @@
 
 Moved from `docs/HANDOFF.md` on 2026-12-29, wording unchanged.
 
+## v53, MPU OFF in idle (2026-12-29)
+
+Off by default: `echo 1 >/sys/kernel/debug/pm_debug/enable_off_mode` turns it on. Only MPU and NEON go OFF; CORE and PER
+stay in retention. All runs in the rescue image (build `f59e2e1fb038f0f9`), eMMC unbound, one boot, SIM in, modem off. Logs
+`build/hw/v53-20261229-172515/`, `v53-20261229-172645/` and `power-20261229-173040/`.
+
+- **It works: 1607 MPU OFF entries, no wrong checksum, no reset, no new kernel message against v52.** CORE and PER OFF
+  stayed at 0. Back at 0, the switch stops it at once.
+- Cable in, 30 s: 457 entries. Cable in, two rounds of 300, 600 and 800 MHz with 4 s each: 48-60 entries at each rate,
+  so the ROM relocks DPLL1 after a change of rate. `cpufreq-dt.ko` has to be loaded in rescue for this.
+- `power-log.sh mpuoff`, cable out, CPU held at 600 MHz: 826 entries, 15 checksums. Retention 19.5 and 20.2 mA, MPU OFF
+  18.8 and 19.5 mA. That is 0.7 mA less in both pairs, but with 6 samples a phase and a spread of 0.5-1.4 mA it proves
+  no saving. None was expected: DPLL3 stays locked in this state.
+- Not tested: Debian with MPU OFF, wake-up by keys or touch, 1 GHz, and rate changes by the governor while idle.
+
 ## v52, groundwork for OFF mode (2026-12-29)
 
 The kernel refuses OFF. Logs `build/hw/v52-20261229-165018/`, `power-20261229-165408/`, `v52-debian-20261229-165423/`,
@@ -26,7 +41,6 @@ The kernel refuses OFF. Logs `build/hw/v52-20261229-165018/`, `power-20261229-16
 
 Small issues found by the review of v52, left alone:
 
-- The scratchpad is saved just before the DPLL1 notifier is registered. Fixed by Task 1 of the plan for stages 3 and 4.
 - Suspend states are picked before the kernel knows whether CORE OFF is possible.
 - `omap3_pm_idle()` calls `omap3_do_wfi()` from C, so switching the cpuidle governor can crash. A mainline bug.
 - The N950 gets the pads' wake bits too, but not the N9's rule for them: it may see extra PRCM interrupts.
@@ -186,7 +200,7 @@ First half done on v34 (2026-12-19; v33 before it: `build/hw/pm-20261219-231544/
 - CPU sensor 60 degC, as on v33 (62); mainline calls this bandgap unreliable. Power not measured.
 - **OFF mode is off**, because our `twl_power` is plain `ti,twl4030-power`: `enable_off_mode` = 0, so
   retention is the deepest state. The chip is ES1.2, so erratum i583 does not block CORE OFF in the code.
-  **Do not write 1 to `pm_debug/enable_off_mode`**, nor use a `ti,twl4030-power-idle*` compatible, yet:
+  **Do not write 1 to `pm_debug/enable_off_mode`** before v53, nor use a `ti,twl4030-power-idle*` compatible, yet:
   the reference needed many fixes first, among them the HS secure RAM saved before every CORE OFF
   into memory below 0x90000000 (mainline: once at boot, kmalloc), SDRC_POWER restored on 3630 too, GPIO
   pads held over PER OFF (erratum 1.45), L2 AUX restored through the PPA, wake-enabled pads, Nokia's TWL
