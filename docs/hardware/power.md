@@ -2,9 +2,57 @@
 
 Moved from `docs/HANDOFF.md` on 2026-12-29, wording unchanged.
 
+## What ends CORE OFF early: still open, three causes ruled out (2026-12-30)
+
+Two runs in rescue, cable out, eMMC not mounted. All checksums right, no failed secure RAM save, no reset.
+
+- **Not the wake-up sources** (v59d, `offcause-20261230-112637/`): with only GPTIMER1 allowed to wake the SoC and no pads, 62 of 64 CORE OFF
+  entries still ended early, after 9.6 ms. As is: 96 of 102 and 49 of 52. The phases "irq" and "all" say nothing (CORE never slept),
+  and "deps" and "emu" neither: their settings did not stick.
+- **Not the debug domain (EMU), but it is a real fault.** On v59d EMU was ON at the CORE OFF entries. It is OFF until the first MPU OFF, and
+  after that `CM_CLKSTCTRL_EMU` reads 2 (forced on), probably set by the ROM code. The TRM feeds EMU from VDD3, which must sleep for
+  VDD1 OFF. Nokia puts the register back after every MPU OFF, our kernel only saves and restores it around CORE OFF.
+  **v60d** (v59d + the same in `omap_sram_idle()`) keeps EMU OFF (0x100) at the CORE OFF exits (`offemu-20261230-113702/`), yet **344 of 362
+  entries ended early**, again after 9.6 ms. 2 s samples in the 20 s phase: 8 to 51 mA. No run without the patch in that boot, so
+  whether it saves anything is not known. Committed on the kernel branch `n9-v60d`, not in the patch series yet.
+- **Not IVA2, SGX or CAM:** all three read OFF once OFF mode is allowed (v60d, live, cable in, limit 0).
+- **The reference kernel (6.18, `build/reference/zImage-n9-reference`) in the rescue shell gave no answer, and the phone went dark.
+  Do not repeat this run without a new reason and the owner's OK.**
+  - Run 1 (`offref-20261230-115418/`): no CORE OFF at all, 25 times MPU OFF with CORE in retention. It refuses CORE OFF while IVA2 is not
+    OFF, and leaves IVA2 to Harmattan's DSP driver. Checksums right, 18 to 26 mA with OFF mode on. EMU gets stuck on there too
+    (`CM_CLKSTCTRL_EMU` 2, 0x103).
+  - Run 2, same boot, IVA2 put into OFF by hand (`PM_PWSTCTRL_IVA2`, `CM_CLKSTCTRL_IVA2`; it read OFF, and so did SGX and CAM with OFF mode on):
+    **the phone reset by itself after the cable was pulled,** by the owner's guess after 5 to 10 s or more. The first OFF phase starts about
+    11 s after the unplug, so whether CORE OFF did it is not known. It began to start Harmattan, then went dark. Plugging in the cable a few minutes
+    later was enough to start it (charging screen). No log: the test ran from RAM, and the phone did not come back in rescue.
+  - Checked afterwards in v60d rescue, OFF disabled (`health-20261230-120044/`): boots normally, battery 100 % and 4.15 V, the TWL's dump is the
+    same as after the cold start of v59d. pstore is empty, so the reset left no log.
+  - Not known: the cause of the reset, and why the start after it failed. This kernel loads Nokia's TWL scripts, as v58 and later do.
+- **For later tests without the cable:** let the phone show when each phase starts (light or vibration), and wait 30 s before the first OFF.
+  A reset without the cable starts Harmattan, and the log in RAM is most likely lost.
+
+### From the PC, before those runs
+
+Compared: Nokia's source (github.com/harmattan/kernel-plus-harmattan),
+the reference port, TI's TRM (SPRUGN4S) and errata (SPRZ319F), and the logs so far.
+
+- **The OFF signal works on this phone with stock.** Nokia's source uses `SEL_OFF` with `AUTO_OFF` by default (`voltage_off_while_idle` is 1),
+  and stock was in CORE OFF 97-98 % of the time at about 3 mA (`stock-power-20261220-163052/`). So OFF over I2C4 is not Nokia's way.
+- **Our SoC probably never gets as far as `sys_off_mode`** (from timing, not measured). The reference port's wake-ups from CORE OFF (its
+  `docs/power.md`: 16.8 and 23.3 ms) fit `PRM_CLKSETUP` + `PRM_VOLTSETUP2` + about 10 ms. Ours take 9.6 ms in all (315 cycles of
+  32 kHz), so neither the clock nor the voltage was off. In the TRM (3.5.7.4.1) the signal comes after all domains are OFF and
+  the DPLLs are stopped.
+- For VDD1 OFF, TRM table 3-81 wants all domains of VDD1 and VDD2 OFF, all DPLLs stopped and VDD4 off; retention wants less. Which of
+  these holds at our WFI is not known.
+- **Unlikely, not excluded:** DSS and USBHOST are still ON when the MPU goes to sleep and follow it, because of their dependency on it.
+  Nokia's code allows CORE OFF only with both OFF already. The reference port has them ON as well, and its OFF lasts. The phase
+  "nodomains" on v55d cleared only their wake-up enables, not that dependency.
+- Not the cause, from reading: the pads of `sys_off_mode` and `sys_clkreq` and the signal's polarity (the same in the register dumps of
+  both kernels, 2026-12-20), and advisory 1.71 (pads with a pull-down wake the SoC: silicon 1.0 only, this is 1.2).
+
 ## v59, activate all TWL resources at boot (2026-12-29)
 
-**Works in rescue (v59d, OFF disabled, one `reboot`). Debian has not run it.** From the review of v55 to v58. After `reboot` on v58, VDD1, VDD2, VPLL1, VIO, the
+**Works in rescue (v59d, OFF disabled, one `reboot`).** Debian ran it once, see below. From the review of v55 to v58. After `reboot` on v58, VDD1, VDD2, VPLL1, VIO, the
 internal supplies and the clocks stay in the state "warm reset" (0xf) that Nokia's warm reset script sets, and not in "active" (0xe)
 as after a cold start (`v58-20261229-210823/twl.txt`). What VDD1 and VDD2 do in that state when the CPU rate changes is not known.
 Nokia's driver broadcasts "active" to everything at each boot; v59 does the same on the N9. On the phone, no
@@ -17,6 +65,13 @@ error. The cable was out for most of it.
 
 Also from the review: at boot the scripts are loaded about 1 s in, but the kernel sets the polarity of `sys_off_mode` only at
 `late_initcall`. In between it depends on NOLO. Every start so far was fine.
+
+**Debian on v59, OFF disabled** (`v59-debian-20261229-214145/`; found in the logs on 2026-12-30, that session did not write it down): it booted,
+no new kernel errors against v52, Wi-Fi scan (9 networks), Bluetooth up, touch events, both sound cards, modem probe
+(`modem-20261229-214433-probe/`). 300 to 800 MHz and 9,281 rate changes: 110 checksums, none wrong. **Open:**
+- The quiet tones were played without errors (`audio-20261229-215854/`) and the owner heard them. The "n" in the log is only the
+  unanswered question.
+- The `reboot` test has no log. The owner thinks that the phone came back, and on 2026-12-30 it was found running Harmattan.
 
 ## v58, Nokia's scripts for the TWL5031 (2026-12-29)
 

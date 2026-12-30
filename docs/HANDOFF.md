@@ -3,10 +3,10 @@
 The current state, for whoever continues the work. Keep it short: findings go in [hardware/](hardware/README.md),
 decisions in [decisions.md](decisions.md). Everything older is in [history.md](history.md).
 
-**Last updated: 2026-12-29.** Baseline: Linux v7.4 + 97 patches, kernel version **v50** (branch `n9-v50` in
+**Last updated: 2026-12-30.** Baseline: Linux v7.4 + 97 patches, kernel version **v50** (branch `n9-v50` in
 `external/linux`, image `build/zImage-n9-v50`, rescue image `build/zImage-n9-v50-rescue`). `main` has **v54**, 110
 patches, merged on 2026-12-29 (OFF is off by default); it has not run Debian yet. Work in progress: **v59**, 119 patches, on
-branch `n9-off-mode-2`; v55 to v59 ran in rescue only, v56 to v59 as the diagnostic images v56d to v59d. Do not use v56: its idle table keeps CORE awake.
+branch `n9-off-mode-2`; v55 to v59 ran in rescue, v56 to v59 as the diagnostic images v56d to v59d, and v59 once in Debian. Do not use v56: its idle table keeps CORE awake.
 
 ## Start here: OFF mode
 
@@ -17,35 +17,37 @@ branch `n9-off-mode-2`; v55 to v59 ran in rescue only, v56 to v59 as the diagnos
 - **Done:** stages 3 and 4, by [this plan](superpowers/plans/2026-12-29-n9-off-mode-stages-3-4.md). v53 lets MPU and NEON
   go OFF in idle, v54 also CORE and PER. **CORE OFF works in rescue:** 2,919 entries in one boot without an error, wake-up
   by RTC, keys and USB, normal reboot afterwards. OFF needs both `pm_debug/enable_off_mode` and a number in `pm_debug/core_off_budget`, which are 0 at boot. Debian has
-  run none of v53 to v58.
+  run none of v53 to v58, and v59 once, with OFF disabled.
 - **In progress:** [the plan for stages 5 to 7](superpowers/plans/2026-12-29-n9-off-mode-stages-5-7.md), approved by the
   owner on 2026-12-29. All of it so far in rescue, details in [power.md](hardware/power.md):
   - v55: MPU OFF no longer costs power. v57: shorter wake-up (v56, with Nokia's idle table, kept CORE awake: do not use).
   - v58: Nokia's TWL scripts. `reboot`, watchdog reset and power-off all came back without a battery pull.
   - **Open: CORE OFF still saves nothing.** With the OFF signal (`AUTO_OFF`, `sys_off_mode`) nearly every CORE OFF turns back
     before the oscillator stops, also with the scripts. Without the signal it lasts until the timer and saves 0.5 to 1 mA.
-    **Next (PC first):** find what turns it back. Untried: the OFF voltage over I2C4 (`SEL_OFF` 0), several wake-up sources
-    off at once with the signal on, and comparing the PRM and pad registers with stock's.
+    Stock uses the same signal and rests in OFF, so the cause is on our side ([power.md](hardware/power.md), 2026-12-30).
+    Ruled out on the phone on 2026-12-30: wake-up sources, the EMU domain (v60d), IVA2, SGX and CAM.
+    **The reference kernel with OFF mode reset the phone, which then stayed dark for some minutes (2026-12-30): do not repeat that run.**
+    It gave no answer. **Next:** on the PC, and the owner decides before any further OFF test on the phone.
   - Left of Tasks 4 to 6: the four wake-ups from OFF on v58, `reboot` after OFF, and the acceptance runs.
   - **Once v58 has run, do not `reboot` from v50 or older** (cold DPLL3 reset): the phone could stay dead. Power off first.
-- **Before merging `n9-off-mode-2` into `main`** (proposed, the owner decides): boot Debian once with v59 and OFF
-  disabled. The rescue check of v59d passed: TWL resources right after `reboot`, load at all CPU rates. v58 and later
-  load Nokia's TWL scripts and sleep states at every boot, also with OFF disabled, and only the rescue system has run it. Its
-  modules are not installed in Debian yet. Check for new errors against v52, Wi-Fi, Bluetooth, sound, display, and one `reboot`.
-  The final review is done (2026-12-29): one important finding, fixed in v59, nothing critical.
+- **Before merging `n9-off-mode-2` into `main`** (proposed, the owner decides): Debian ran v59 on 2026-12-29 with OFF disabled, without
+  new errors ([power.md](hardware/power.md)). The owner heard the quiet tones. The `reboot` at 22:00 has no
+  log; the owner thinks that the phone came back. v58 and later load Nokia's TWL scripts and sleep states at every boot, also with OFF
+  disabled. The final review is done (2026-12-29): one important finding, fixed in v59, nothing critical.
 - **Diagnostic kernels, not for `main`:** `n9-v55d` to `n9-v59d` are the version plus switches in
   `/sys/module/pm34xx/parameters/off_skip` (1: PER does not wake with WKUP, 2: no pad wake-ups, 4: no OFF signal), images
   `build/zImage-n9-v5Xd-rescue`. v58d and v59d also print the TWL's contents (`TWLDUMP`). The tests for them are in the ignored `build/`:
-  `off-wake.sh`, `off-ladder.sh`, `v58-cycle.sh`.
+  `off-wake.sh`, `off-ladder.sh`, `off-cause.sh`, `off-emu.sh` (v60d), `v58-cycle.sh`.
 - **Kernel branches** in `external/linux`: `n9-off` is the working branch, equal to `n9-v59`. Images
   `build/zImage-n9-v59[-rescue]`, modules `build/modules-v59`; the same for v52 to v58.
-  `zImage-n9-v52-storm-rescue` is v52 before its interrupt fix: do not use it. Debian runs v52 with the modules already installed.
+  `zImage-n9-v52-storm-rescue` is v52 before its interrupt fix: do not use it. Debian has v59's modules installed.
 - **One boot of v51 in 36 hung** before the initramfs, cause unknown. From v52 on the watchdog runs during boot, so a
   hang should end in a reset with its log in pstore: look there first. `sh build/hang-hunt.sh 20` repeats the test
   with a diagnostic v51 (about 15 minutes, owner's OK).
 - **Do not** switch the cpuidle governor: it can crash the phone.
 - The owner has not decided which version becomes the next baseline (now v50); its kernel branch is then published.
-- State at the end of the session: phone sent `poweroff`, no waiter running, nothing uncommitted.
+- State on 2026-12-30: phone healthy in v60d rescue, then sent `poweroff`, no waiter running. The EMU fix is
+  committed on the kernel branch `n9-v60d` (on top of v59d, not in `kernel/patches/`).
 
 ## Goal
 
