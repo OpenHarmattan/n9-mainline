@@ -1,7 +1,7 @@
 From f55d1639085d2234aa16218c904bb0ce5f82de33 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 30 Dec 2026 20:57:32 +0100
-Subject: [PATCH 130/134] phy: twl4030-usb: Fix the state after system suspend
+Subject: [PATCH 130/142] phy: twl4030-usb: Fix the state after system suspend
 
 twl4030_usb_resume() clears runtime_suspended even if the PHY was runtime
 suspended before system suspend and still is. The next system suspend then

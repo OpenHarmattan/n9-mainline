@@ -1,0 +1,307 @@
+From f5a71fefcb57ffdbbf98636b2c0c3dc7f13ee413 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 30 Dec 2026 22:05:14 +0100
+Subject: [PATCH 135/142] ARM: OMAP3: PM: Let a driver limit the length of a
+ sleep
+
+The Nokia N9 has a watchdog in its power chip that cannot be stopped and
+must be fed every 30 s, also in system suspend.
+
+Add omap_pm_limit_suspend(). A driver calls it from suspend_late, and then
+the clockevent timer wakes the SoC after that time. If nothing else has
+happened, suspend_again lets the system suspend again without a full
+resume, and the suspend_late callback runs before each sleep.
+
+While the system is awake in between, wakeup interrupts are not armed, so
+the PM core does not notice an alarm or a key then. Some drivers do not
+report an event either, such as twl4030-usb. Compare the counts of all
+wakeup interrupts and of the wakeup events before each new sleep, with
+interrupts off, and resume if one has changed.
+
+An interrupt that its driver has disabled for the suspend, as twl-core does
+with that of the TWL, is not counted. The handler only masks it, and then
+it cannot wake the SoC any more. Look for that too, also before the first
+sleep. Without this a Nokia N9 slept on through its alarm, the power key
+and the USB cable.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ arch/arm/mach-omap2/pm.c                 | 12 ++++
+ arch/arm/mach-omap2/pm.h                 |  6 ++
+ arch/arm/mach-omap2/pm34xx.c             | 75 +++++++++++++++++++++++-
+ arch/arm/mach-omap2/suspend-again-3xxx.h | 54 +++++++++++++++++
+ include/linux/platform_data/pm-omap.h    | 14 +++++
+ 5 files changed, 160 insertions(+), 1 deletion(-)
+ create mode 100644 arch/arm/mach-omap2/suspend-again-3xxx.h
+ create mode 100644 include/linux/platform_data/pm-omap.h
+
+diff --git a/arch/arm/mach-omap2/pm.c b/arch/arm/mach-omap2/pm.c
+index 0118bf932af..8c9da734ba3 100644
+--- a/arch/arm/mach-omap2/pm.c
++++ b/arch/arm/mach-omap2/pm.c
+@@ -124,11 +124,23 @@ static void omap_pm_wake(void)
+ 		omap_prcm_irq_complete();
+ }
+ 
++static bool omap_pm_suspend_again(void)
++{
++	if (!soc_is_omap34xx() || !omap3_pm_suspend_again())
++		return false;
++
++	/* omap_pm_wake() has undone this */
++	omap_prcm_irq_prepare();
++
++	return true;
++}
++
+ static const struct platform_suspend_ops omap_pm_ops = {
+ 	.begin		= omap_pm_begin,
+ 	.end		= omap_pm_end,
+ 	.enter		= omap_pm_enter,
+ 	.wake		= omap_pm_wake,
++	.suspend_again	= omap_pm_suspend_again,
+ 	.valid		= suspend_valid_only_mem,
+ };
+ 
+diff --git a/arch/arm/mach-omap2/pm.h b/arch/arm/mach-omap2/pm.h
+index 6d0168bccdc..fa5efdeaa2f 100644
+--- a/arch/arm/mach-omap2/pm.h
++++ b/arch/arm/mach-omap2/pm.h
+@@ -38,6 +38,7 @@ extern int omap_pm_clkdms_setup(struct clockdomain *clkdm, void *unused);
+ #ifdef CONFIG_ARCH_OMAP3
+ extern int omap3_pm_suspend_begin(void);
+ extern void omap3_pm_suspend_end(void);
++extern bool omap3_pm_suspend_again(void);
+ #else
+ static inline int omap3_pm_suspend_begin(void)
+ {
+@@ -47,6 +48,11 @@ static inline int omap3_pm_suspend_begin(void)
+ static inline void omap3_pm_suspend_end(void)
+ {
+ }
++
++static inline bool omap3_pm_suspend_again(void)
++{
++	return false;
++}
+ #endif
+ 
+ extern int omap3_pm_get_suspend_state(struct powerdomain *pwrdm);
+diff --git a/arch/arm/mach-omap2/pm34xx.c b/arch/arm/mach-omap2/pm34xx.c
+index efa38434d64..85a14f4f3aa 100644
+--- a/arch/arm/mach-omap2/pm34xx.c
++++ b/arch/arm/mach-omap2/pm34xx.c
+@@ -19,6 +19,8 @@
+ #include <linux/pm.h>
+ #include <linux/suspend.h>
+ #include <linux/interrupt.h>
++#include <linux/irq.h>
++#include <linux/kernel_stat.h>
+ #include <linux/module.h>
+ #include <linux/list.h>
+ #include <linux/err.h>
+@@ -29,6 +31,9 @@
+ #include <linux/of.h>
+ #include <linux/of_reserved_mem.h>
+ #include <linux/cpuidle.h>
++#include <linux/platform_data/pm-omap.h>
++
++#include <clocksource/timer-ti-dm.h>
+ 
+ #include <trace/events/power.h>
+ 
+@@ -51,6 +56,7 @@
+ #include "control.h"
+ #include "gpio-pads-3xxx.h"
+ #include "idle-policy-3xxx.h"
++#include "suspend-again-3xxx.h"
+ #include "vc.h"
+ 
+ /* pm34xx errata defined in pm.h */
+@@ -617,6 +623,50 @@ static void omap3_pm_idle(void)
+ #ifdef CONFIG_SUSPEND
+ static struct clk *gpio_hold_clks[GPIO_HOLD_BANKS];
+ static int gpio_hold_clks_on;
++static struct omap3_suspend_again suspend_again;
++
++/**
++ * omap_pm_limit_suspend - limit how long the SoC sleeps in this suspend
++ * @secs: longest sleep in seconds
++ *
++ * For a driver whose device needs attention in suspend, to be called from its
++ * suspend callbacks. After that time the system wakes up only as far as the
++ * early resume and then suspends again, so the driver's suspend_late callback
++ * is called before each sleep. The limit ends with the suspend.
++ */
++void omap_pm_limit_suspend(unsigned int secs)
++{
++	if (!suspend_again.limit || secs < suspend_again.limit)
++		suspend_again.limit = secs;
++}
++EXPORT_SYMBOL_GPL(omap_pm_limit_suspend);
++
++static struct omap3_wake_events omap3_wake_events(void)
++{
++	struct omap3_wake_events now = {};
++	struct irq_data *data;
++	unsigned int irq;
++
++	for (irq = 0; irq < irq_get_nr_irqs(); irq++) {
++		data = irq_get_irq_data(irq);
++		if (!data || !irqd_is_wakeup_set(data))
++			continue;
++		now.irqs += kstat_irqs_usr(irq);
++		/* disable_irq() does not mask, the interrupt itself does */
++		if (irqd_is_wakeup_armed(data) && irqd_irq_disabled(data) &&
++		    irqd_irq_masked(data))
++			now.missed = irq;
++	}
++	now.active = !pm_get_wakeup_count(&now.wakeups, false);
++
++	return now;
++}
++
++/* Sleep on? Wakeups that come after this are seen by omap3_pm_suspend() */
++bool omap3_pm_suspend_again(void)
++{
++	return suspend_again.again && !pm_wakeup_pending();
++}
+ 
+ /**
+  * omap3_pm_suspend_begin - prepare for a suspend, before the devices suspend
+@@ -630,6 +680,8 @@ int omap3_pm_suspend_begin(void)
+ {
+ 	int i, ret;
+ 
++	suspend_again = (struct omap3_suspend_again){};
++
+ 	if (!gpio_hold_base)
+ 		return 0;
+ 
+@@ -715,9 +767,24 @@ static int omap3_suspend_limit_core_off(void)
+ 
+ static int omap3_pm_suspend(void)
+ {
++	struct omap3_wake_events now = omap3_wake_events();
+ 	struct power_state *pwrst;
++	bool timer = false;
+ 	int state, ret = 0;
+ 
++	if (now.missed)
++		pr_info("PM: IRQ %u came during suspend, resume\n", now.missed);
++	if (omap3_suspend_woken(&suspend_again, now))
++		return 0;
++
++	if (suspend_again.limit) {
++		ret = dmtimer_suspend_timer_start(suspend_again.limit);
++		if (ret) {
++			pr_err("PM: no timer to limit the sleep, no suspend\n");
++			return ret;
++		}
++	}
++
+ 	/* Read current next_pwrsts */
+ 	list_for_each_entry(pwrst, &pwrst_list, node)
+ 		pwrst->saved_state = pwrdm_read_next_pwrst(pwrst->pwrdm);
+@@ -740,6 +807,9 @@ static int omap3_pm_suspend(void)
+ 	omap_sram_idle(false);
+ 
+ restore:
++	if (suspend_again.limit)
++		timer = dmtimer_suspend_timer_stop();
++
+ 	/* Restore next_pwrsts */
+ 	list_for_each_entry(pwrst, &pwrst_list, node) {
+ 		state = pwrdm_read_prev_pwrst(pwrst->pwrdm);
+@@ -755,7 +825,10 @@ static int omap3_pm_suspend(void)
+ 	else
+ 		pr_info("Successfully put all powerdomains to target state\n");
+ 
+-	return ret;
++	omap3_suspend_slept(&suspend_again, timer, omap3_wake_events());
++
++	/* An error would end the suspend */
++	return suspend_again.again ? 0 : ret;
+ }
+ #else
+ #define omap3_pm_suspend NULL
+diff --git a/arch/arm/mach-omap2/suspend-again-3xxx.h b/arch/arm/mach-omap2/suspend-again-3xxx.h
+new file mode 100644
+index 00000000000..ce123428907
+--- /dev/null
++++ b/arch/arm/mach-omap2/suspend-again-3xxx.h
+@@ -0,0 +1,54 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++ * OMAP3: when to sleep on after a short wakeup in system suspend
++ */
++#ifndef __ARCH_ARM_MACH_OMAP2_SUSPEND_AGAIN_3XXX_H
++#define __ARCH_ARM_MACH_OMAP2_SUSPEND_AGAIN_3XXX_H
++
++/* What came so far, to be read with interrupts off */
++struct omap3_wake_events {
++	unsigned int irqs;	/* of all interrupts enabled for wakeup */
++	unsigned int wakeups;	/* wakeup events that have ended */
++	bool active;		/* one has not ended yet */
++	unsigned int missed;	/* IRQ that came while it was disabled, or 0 */
++};
++
++struct omap3_suspend_again {
++	unsigned int limit;	/* longest sleep in seconds, 0 for no limit */
++	bool again;		/* the last sleep ended at the limit */
++	struct omap3_wake_events seen;	/* at the end of the last sleep */
++};
++
++/* After each sleep; @timer: the timer for the limit has fired */
++static inline void omap3_suspend_slept(struct omap3_suspend_again *s,
++				       bool timer, struct omap3_wake_events now)
++{
++	s->again = s->limit && timer;
++	s->seen = now;
++}
++
++/*
++ * Before each sleep. While the system is awake between two sleeps, wakeup
++ * interrupts are not armed: they run their handlers and the PM core does not
++ * notice. So true if any came, or any wakeup event. Then stay awake.
++ *
++ * An interrupt that its driver has disabled for the suspend is not even
++ * counted when it comes, only masked. It could not wake the SoC any more, so
++ * never sleep then, not even for the first time.
++ */
++static inline bool omap3_suspend_woken(struct omap3_suspend_again *s,
++				       struct omap3_wake_events now)
++{
++	bool again = s->again;
++
++	s->again = false;
++	if (now.missed)
++		return true;
++	if (!again)
++		return false;
++
++	return now.irqs != s->seen.irqs || now.wakeups != s->seen.wakeups ||
++	       (now.active && !s->seen.active);
++}
++
++#endif
+diff --git a/include/linux/platform_data/pm-omap.h b/include/linux/platform_data/pm-omap.h
+new file mode 100644
+index 00000000000..0e6b289096f
+--- /dev/null
++++ b/include/linux/platform_data/pm-omap.h
+@@ -0,0 +1,14 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++ * OMAP system suspend: what drivers may ask for
++ */
++#ifndef _LINUX_PLATFORM_DATA_PM_OMAP_H
++#define _LINUX_PLATFORM_DATA_PM_OMAP_H
++
++#if defined(CONFIG_ARCH_OMAP3) && defined(CONFIG_SUSPEND)
++void omap_pm_limit_suspend(unsigned int secs);
++#else
++static inline void omap_pm_limit_suspend(unsigned int secs) { }
++#endif
++
++#endif

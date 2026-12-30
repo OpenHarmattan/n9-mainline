@@ -1,0 +1,166 @@
+From c60e797b29302f89bbb239358e844afffe7e5b68 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 30 Dec 2026 22:04:48 +0100
+Subject: [PATCH 132/142] watchdog: twl4030_wdt: Feed a watchdog that cannot be
+ stopped
+
+The watchdog of the TWL5031 in the Nokia N9 cannot be stopped. It ignores
+the 0 that twl4030_wdt_stop() writes, and resets the phone at most 31 s
+after it was last fed, although the driver calls it inactive. That happens
+when a program closes the watchdog. The register reads as the seconds that
+are left.
+
+Read it back after writing 0. If it still counts, start it afresh and set
+WDOG_HW_RUNNING, so that the core feeds it while no program does. If no
+program has opened it since boot, the core does so only with
+CONFIG_WATCHDOG_HANDLE_BOOT_ENABLED or watchdog.handle_boot_enabled.
+
+In the kernel for Maemo Leste, a patch by Sebastian Matkovich feeds this
+watchdog from the driver. Its message says that Nokia's 2.6.32 also did so.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/watchdog/twl4030_wdt.c | 74 ++++++++++++++++++++++++++--------
+ 1 file changed, 57 insertions(+), 17 deletions(-)
+
+diff --git a/drivers/watchdog/twl4030_wdt.c b/drivers/watchdog/twl4030_wdt.c
+index 377ac2a55f7..5b46d66f15c 100644
+--- a/drivers/watchdog/twl4030_wdt.c
++++ b/drivers/watchdog/twl4030_wdt.c
+@@ -16,11 +16,18 @@
+ 
+ #define TWL4030_WATCHDOG_CFG_REG_OFFS	0x3
+ 
++#define TWL4030_WDT_MAX_TIMEOUT		30
++
+ static bool nowayout = WATCHDOG_NOWAYOUT;
+ module_param(nowayout, bool, 0);
+ MODULE_PARM_DESC(nowayout, "Watchdog cannot be stopped once started "
+ 	"(default=" __stringify(WATCHDOG_NOWAYOUT) ")");
+ 
++struct twl4030_wdt {
++	struct watchdog_device wdt;
++	bool unstoppable;	/* still ran after the last stop */
++};
++
+ static int twl4030_wdt_write(unsigned char val)
+ {
+ 	return twl_i2c_write_u8(TWL_MODULE_PM_RECEIVER, val,
+@@ -32,9 +39,32 @@ static int twl4030_wdt_start(struct watchdog_device *wdt)
+ 	return twl4030_wdt_write(wdt->timeout + 1);
+ }
+ 
++/*
++ * The watchdog of the TWL5031 ignores the 0 and counts on. Then tell the core
++ * to feed it, which it does for the first time after half the timeout.
++ */
+ static int twl4030_wdt_stop(struct watchdog_device *wdt)
+ {
+-	return twl4030_wdt_write(0);
++	struct twl4030_wdt *twl = container_of(wdt, struct twl4030_wdt, wdt);
++	u8 left;
++	int ret;
++
++	ret = twl4030_wdt_write(0);
++	if (ret)
++		return ret;
++
++	ret = twl_i2c_read_u8(TWL_MODULE_PM_RECEIVER, &left,
++			      TWL4030_WATCHDOG_CFG_REG_OFFS);
++	if (ret)
++		return ret;
++
++	twl->unstoppable = left;
++	if (!twl->unstoppable)
++		return 0;
++
++	set_bit(WDOG_HW_RUNNING, &wdt->status);
++
++	return twl4030_wdt_start(wdt);
+ }
+ 
+ static int twl4030_wdt_set_timeout(struct watchdog_device *wdt,
+@@ -59,46 +89,57 @@ static const struct watchdog_ops twl4030_wdt_ops = {
+ static int twl4030_wdt_probe(struct platform_device *pdev)
+ {
+ 	struct device *dev = &pdev->dev;
++	struct twl4030_wdt *twl;
+ 	struct watchdog_device *wdt;
+ 
+-	wdt = devm_kzalloc_obj(dev, *wdt);
+-	if (!wdt)
++	twl = devm_kzalloc_obj(dev, *twl);
++	if (!twl)
+ 		return -ENOMEM;
+ 
++	wdt = &twl->wdt;
++
+ 	wdt->info		= &twl4030_wdt_info;
+ 	wdt->ops		= &twl4030_wdt_ops;
+ 	wdt->status		= 0;
+-	wdt->timeout		= 30;
++	wdt->timeout		= TWL4030_WDT_MAX_TIMEOUT;
+ 	wdt->min_timeout	= 1;
+-	wdt->max_timeout	= 30;
++	wdt->max_timeout	= TWL4030_WDT_MAX_TIMEOUT;
+ 	wdt->parent = dev;
+ 
+ 	watchdog_set_nowayout(wdt, nowayout);
+-	platform_set_drvdata(pdev, wdt);
++	platform_set_drvdata(pdev, twl);
+ 
+-	twl4030_wdt_stop(wdt);
++	if (twl4030_wdt_stop(wdt))
++		dev_warn(dev, "could not stop it\n");
++	else if (twl->unstoppable)
++		dev_info(dev, "cannot be stopped\n");
+ 
+ 	return devm_watchdog_register_device(dev, wdt);
+ }
+ 
+-static int twl4030_wdt_suspend(struct platform_device *pdev, pm_message_t state)
++static int twl4030_wdt_suspend(struct device *dev)
+ {
+-	struct watchdog_device *wdt = platform_get_drvdata(pdev);
+-	if (watchdog_active(wdt))
+-		return twl4030_wdt_stop(wdt);
++	struct twl4030_wdt *twl = dev_get_drvdata(dev);
++
++	if (watchdog_active(&twl->wdt))
++		return twl4030_wdt_stop(&twl->wdt);
+ 
+ 	return 0;
+ }
+ 
+-static int twl4030_wdt_resume(struct platform_device *pdev)
++static int twl4030_wdt_resume(struct device *dev)
+ {
+-	struct watchdog_device *wdt = platform_get_drvdata(pdev);
+-	if (watchdog_active(wdt))
+-		return twl4030_wdt_start(wdt);
++	struct twl4030_wdt *twl = dev_get_drvdata(dev);
++
++	if (watchdog_active(&twl->wdt) || twl->unstoppable)
++		return twl4030_wdt_start(&twl->wdt);
+ 
+ 	return 0;
+ }
+ 
++static DEFINE_SIMPLE_DEV_PM_OPS(twl4030_wdt_pm_ops, twl4030_wdt_suspend,
++				twl4030_wdt_resume);
++
+ static const struct of_device_id twl_wdt_of_match[] = {
+ 	{ .compatible = "ti,twl4030-wdt", },
+ 	{ },
+@@ -107,10 +148,9 @@ MODULE_DEVICE_TABLE(of, twl_wdt_of_match);
+ 
+ static struct platform_driver twl4030_wdt_driver = {
+ 	.probe		= twl4030_wdt_probe,
+-	.suspend	= pm_ptr(twl4030_wdt_suspend),
+-	.resume		= pm_ptr(twl4030_wdt_resume),
+ 	.driver		= {
+ 		.name		= "twl4030_wdt",
++		.pm		= pm_sleep_ptr(&twl4030_wdt_pm_ops),
+ 		.of_match_table	= twl_wdt_of_match,
+ 	},
+ };

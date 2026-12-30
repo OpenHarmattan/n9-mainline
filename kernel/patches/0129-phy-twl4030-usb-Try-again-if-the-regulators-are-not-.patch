@@ -1,7 +1,7 @@
 From c78c48dafd82e96bb0337fa6e7246ec54518f4db Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 30 Dec 2026 19:12:31 +0100
-Subject: [PATCH 129/134] phy: twl4030-usb: Try again if the regulators are not
+Subject: [PATCH 129/142] phy: twl4030-usb: Try again if the regulators are not
  there yet
 
 The TWL regulators are probed asynchronously, so they can come after the

@@ -1,0 +1,37 @@
+From 33f7ab0e5a7d3c2f7c0cafa30b6611daa52ff826 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 30 Dec 2026 22:16:48 +0100
+Subject: [PATCH 131/142] ARM: OMAP3: PM: Handle PRCM interrupts again after a
+ failed suspend
+
+omap_pm_begin() tells the PRCM interrupt handler that the system is
+suspended, and only omap_pm_wake() takes that back. The PM core does not
+call it if a device fails to suspend, or in the first two pm_test levels.
+The next PRCM interrupt is then masked, and pad wakeups are not handled
+until the next suspend.
+
+Do it in omap_pm_end() too, which is always called. A second call does
+nothing.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ arch/arm/mach-omap2/pm.c | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm/mach-omap2/pm.c b/arch/arm/mach-omap2/pm.c
+index afdd8295c0d..0118bf932af 100644
+--- a/arch/arm/mach-omap2/pm.c
++++ b/arch/arm/mach-omap2/pm.c
+@@ -110,8 +110,11 @@ static int omap_pm_begin(suspend_state_t state)
+ 
+ static void omap_pm_end(void)
+ {
+-	if (soc_is_omap34xx())
++	if (soc_is_omap34xx()) {
++		/* Not done yet if the suspend failed before omap_pm_wake() */
++		omap_prcm_irq_complete();
+ 		omap3_pm_suspend_end();
++	}
+ 	cpu_idle_poll_ctrl(false);
+ }
+ 

@@ -1,7 +1,7 @@
 From 4c9e78061ed237286ec774bf888fe139df0ddc79 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 23 Dec 2026 11:56:43 +0100
-Subject: [PATCH 067/134] Input: Add Nokia N9 vibrator driver
+Subject: [PATCH 067/142] Input: Add Nokia N9 vibrator driver
 
 Expose the vibrator as a rumble device. The driver generates the stream,
 so standard evdev clients work without a waveform of their own.

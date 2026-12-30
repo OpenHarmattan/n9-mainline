@@ -1,0 +1,77 @@
+From 6e833c29560357342135e2643e0c02772449f51c Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 30 Dec 2026 23:02:26 +0100
+Subject: [PATCH 142/142] LOCAL: ARM: OMAP3: PM: Limit the sleeps in one
+ suspend for tests
+
+With a watchdog that is fed in suspend, a lost wakeup leaves the phone
+asleep and nothing resets it. That happened on the Nokia N9, which had to
+be opened to take the battery out. pm_debug/suspend_max_sleeps sets after
+how many sleeps the system resumes on its own. It is 0 at boot, no limit.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ arch/arm/mach-omap2/pm-debug.c | 2 ++
+ arch/arm/mach-omap2/pm.h       | 1 +
+ arch/arm/mach-omap2/pm34xx.c   | 9 +++++++++
+ 3 files changed, 12 insertions(+)
+
+diff --git a/arch/arm/mach-omap2/pm-debug.c b/arch/arm/mach-omap2/pm-debug.c
+index 14ac97a6844..5e7e9156f7e 100644
+--- a/arch/arm/mach-omap2/pm-debug.c
++++ b/arch/arm/mach-omap2/pm-debug.c
+@@ -244,6 +244,8 @@ static int __init pm_dbg_init(void)
+ 				   &omap3_core_off_budget);
+ 		debugfs_create_u32("suspend_off_budget", 0644, d,
+ 				   &omap3_suspend_off_budget);
++		debugfs_create_u32("suspend_max_sleeps", 0644, d,
++				   &omap3_suspend_max_sleeps);
+ 		debugfs_create_u32("secure_ram_saves", 0444, d,
+ 				   &omap3_secure_ram_saves);
+ 		debugfs_create_u32("secure_ram_save_fails", 0444, d,
+diff --git a/arch/arm/mach-omap2/pm.h b/arch/arm/mach-omap2/pm.h
+index b463a070715..dfbb6a54e08 100644
+--- a/arch/arm/mach-omap2/pm.h
++++ b/arch/arm/mach-omap2/pm.h
+@@ -30,6 +30,7 @@ static inline int omap4_idle_init(void)
+ extern phys_addr_t omap3_secure_ram_storage;
+ extern bool omap3_core_off_allowed(void);
+ extern u32 omap3_core_off_budget, omap3_suspend_off_budget;
++extern u32 omap3_suspend_max_sleeps;
+ extern u32 omap3_secure_ram_saves, omap3_secure_ram_save_fails;
+ extern u32 omap3_secure_ram_save_ret;
+ extern void omap3_pm_off_mode_enable(int);
+diff --git a/arch/arm/mach-omap2/pm34xx.c b/arch/arm/mach-omap2/pm34xx.c
+index 8fd5a61dc0e..8afe9fa5dbc 100644
+--- a/arch/arm/mach-omap2/pm34xx.c
++++ b/arch/arm/mach-omap2/pm34xx.c
+@@ -636,6 +636,10 @@ static struct clk *gpio_hold_clks[GPIO_HOLD_BANKS];
+ static int gpio_hold_clks_on;
+ static struct omap3_suspend_again suspend_again;
+ 
++/* For tests: sleeps in one suspend before a full resume, 0 for no limit */
++u32 omap3_suspend_max_sleeps;
++static u32 suspend_sleeps;
++
+ /**
+  * omap_pm_limit_suspend - limit how long the SoC sleeps in this suspend
+  * @secs: longest sleep in seconds
+@@ -692,6 +696,7 @@ int omap3_pm_suspend_begin(void)
+ 	int i, ret;
+ 
+ 	suspend_again = (struct omap3_suspend_again){};
++	suspend_sleeps = 0;
+ 
+ 	if (!gpio_hold_base)
+ 		return 0;
+@@ -838,6 +843,10 @@ static int omap3_pm_suspend(void)
+ 		pr_info("Successfully put all powerdomains to target state\n");
+ 
+ 	omap3_suspend_slept(&suspend_again, timer, omap3_wake_events());
++	if (++suspend_sleeps == omap3_suspend_max_sleeps && suspend_again.again) {
++		pr_warn("PM: suspend_max_sleeps reached, resume\n");
++		suspend_again.again = false;
++	}
+ 
+ 	/* An error would end the suspend */
+ 	return suspend_again.again ? 0 : ret;

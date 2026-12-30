@@ -1,7 +1,7 @@
 From 3b6f9c00656dc06322822fcfab72b9801719fba9 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 30 Dec 2026 19:01:28 +0100
-Subject: [PATCH 128/134] i2c: omap: Refuse transfers while the controller is
+Subject: [PATCH 128/142] i2c: omap: Refuse transfers while the controller is
  suspended
 
 A transfer after the noirq phase of system suspend uses registers without

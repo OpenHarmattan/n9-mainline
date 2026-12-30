@@ -1,0 +1,74 @@
+From 2ba16a0a88c8eb200abc30a58d6506abee57363e Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 30 Dec 2026 22:05:14 +0100
+Subject: [PATCH 136/142] watchdog: twl4030_wdt: Feed a watchdog that cannot be
+ stopped in suspend
+
+The watchdog of the TWL5031 runs on in system suspend and resets the Nokia
+N9 after 30 s. Feed it before each sleep and limit the sleep to 25 s. The
+core must not feed it during suspend, when the I2C controller may be off.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/watchdog/twl4030_wdt.c | 23 +++++++++++++++++++++--
+ 1 file changed, 21 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/watchdog/twl4030_wdt.c b/drivers/watchdog/twl4030_wdt.c
+index 5b46d66f15c..48e9941183e 100644
+--- a/drivers/watchdog/twl4030_wdt.c
++++ b/drivers/watchdog/twl4030_wdt.c
+@@ -13,10 +13,13 @@
+ #include <linux/platform_device.h>
+ #include <linux/mfd/twl.h>
+ #include <linux/stringify.h>
++#include <linux/platform_data/pm-omap.h>
+ 
+ #define TWL4030_WATCHDOG_CFG_REG_OFFS	0x3
+ 
+ #define TWL4030_WDT_MAX_TIMEOUT		30
++/* Longest sleep in system suspend while it runs, leaves 6 s to feed it */
++#define TWL4030_WDT_SLEEP_SECS		25
+ 
+ static bool nowayout = WATCHDOG_NOWAYOUT;
+ module_param(nowayout, bool, 0);
+@@ -107,6 +110,7 @@ static int twl4030_wdt_probe(struct platform_device *pdev)
+ 	wdt->parent = dev;
+ 
+ 	watchdog_set_nowayout(wdt, nowayout);
++	watchdog_stop_ping_on_suspend(wdt);
+ 	platform_set_drvdata(pdev, twl);
+ 
+ 	if (twl4030_wdt_stop(wdt))
+@@ -127,6 +131,19 @@ static int twl4030_wdt_suspend(struct device *dev)
+ 	return 0;
+ }
+ 
++/* Called again before each sleep, see omap_pm_limit_suspend() */
++static int twl4030_wdt_suspend_late(struct device *dev)
++{
++	struct twl4030_wdt *twl = dev_get_drvdata(dev);
++
++	if (!twl->unstoppable)
++		return 0;
++
++	omap_pm_limit_suspend(TWL4030_WDT_SLEEP_SECS);
++
++	return twl4030_wdt_write(TWL4030_WDT_MAX_TIMEOUT + 1);
++}
++
+ static int twl4030_wdt_resume(struct device *dev)
+ {
+ 	struct twl4030_wdt *twl = dev_get_drvdata(dev);
+@@ -137,8 +154,10 @@ static int twl4030_wdt_resume(struct device *dev)
+ 	return 0;
+ }
+ 
+-static DEFINE_SIMPLE_DEV_PM_OPS(twl4030_wdt_pm_ops, twl4030_wdt_suspend,
+-				twl4030_wdt_resume);
++static const struct dev_pm_ops twl4030_wdt_pm_ops = {
++	SYSTEM_SLEEP_PM_OPS(twl4030_wdt_suspend, twl4030_wdt_resume)
++	LATE_SYSTEM_SLEEP_PM_OPS(twl4030_wdt_suspend_late, NULL)
++};
+ 
+ static const struct of_device_id twl_wdt_of_match[] = {
+ 	{ .compatible = "ti,twl4030-wdt", },

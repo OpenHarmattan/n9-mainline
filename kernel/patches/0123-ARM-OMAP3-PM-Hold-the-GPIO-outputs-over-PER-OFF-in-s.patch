@@ -1,7 +1,7 @@
 From 2a2b11a981893bc936442a3e2f65315556eff452 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 30 Dec 2026 17:15:36 +0100
-Subject: [PATCH 123/134] ARM: OMAP3: PM: Hold the GPIO outputs over PER OFF in
+Subject: [PATCH 123/142] ARM: OMAP3: PM: Hold the GPIO outputs over PER OFF in
  suspend too
 
 On 3630 the pads hold the levels of the GPIO outputs while PER is OFF

@@ -1,7 +1,7 @@
-From cd4da2e37015ba9e7590edcd965c3b9a04ea5363 Mon Sep 17 00:00:00 2001
+From 5567df7f4eeab18f2bfa00a0edec31f3d3a5660b Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 30 Dec 2026 17:03:02 +0100
-Subject: [PATCH 134/134] LOCAL: watchdog: omap_wdt, twl4030_wdt: Keep them
+Subject: [PATCH 141/142] LOCAL: watchdog: omap_wdt, twl4030_wdt: Keep them
  running in suspend for tests
 
 Suspend to OFF is new on the Nokia N9, whose battery cannot be removed. Let
@@ -21,9 +21,9 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
  drivers/bus/ti-sysc.c                 | 11 +++++++++++
  drivers/watchdog/omap_wdt.c           | 11 +++++++++--
- drivers/watchdog/twl4030_wdt.c        |  4 +++-
+ drivers/watchdog/twl4030_wdt.c        |  8 ++++++--
  include/linux/platform_data/ti-sysc.h |  2 ++
- 4 files changed, 25 insertions(+), 3 deletions(-)
+ 4 files changed, 28 insertions(+), 4 deletions(-)
 
 diff --git a/drivers/bus/ti-sysc.c b/drivers/bus/ti-sysc.c
 index 12285ad9ef5..28d7d022413 100644
@@ -98,26 +98,37 @@ index c60bc678262..eddb9ce6b49 100644
  		omap_wdt_enable(wdev);
  		omap_wdt_reload(wdev);
 diff --git a/drivers/watchdog/twl4030_wdt.c b/drivers/watchdog/twl4030_wdt.c
-index 377ac2a55f7..7f1f0493f49 100644
+index 48e9941183e..db37d4fdac0 100644
 --- a/drivers/watchdog/twl4030_wdt.c
 +++ b/drivers/watchdog/twl4030_wdt.c
-@@ -13,6 +13,7 @@
- #include <linux/platform_device.h>
+@@ -14,6 +14,7 @@
  #include <linux/mfd/twl.h>
  #include <linux/stringify.h>
+ #include <linux/platform_data/pm-omap.h>
 +#include <linux/platform_data/ti-sysc.h>
  
  #define TWL4030_WATCHDOG_CFG_REG_OFFS	0x3
  
-@@ -85,7 +86,8 @@ static int twl4030_wdt_suspend(struct platform_device *pdev, pm_message_t state)
- {
- 	struct watchdog_device *wdt = platform_get_drvdata(pdev);
- 	if (watchdog_active(wdt))
--		return twl4030_wdt_stop(wdt);
-+		return ti_sysc_wdt_in_suspend ? twl4030_wdt_start(wdt) :
-+						twl4030_wdt_stop(wdt);
+@@ -126,7 +127,8 @@ static int twl4030_wdt_suspend(struct device *dev)
+ 	struct twl4030_wdt *twl = dev_get_drvdata(dev);
+ 
+ 	if (watchdog_active(&twl->wdt))
+-		return twl4030_wdt_stop(&twl->wdt);
++		return ti_sysc_wdt_in_suspend ? twl4030_wdt_start(&twl->wdt) :
++						twl4030_wdt_stop(&twl->wdt);
  
  	return 0;
+ }
+@@ -139,7 +141,9 @@ static int twl4030_wdt_suspend_late(struct device *dev)
+ 	if (!twl->unstoppable)
+ 		return 0;
+ 
+-	omap_pm_limit_suspend(TWL4030_WDT_SLEEP_SECS);
++	/* For tests: with a limit it would never reset a phone that sleeps on */
++	if (!ti_sysc_wdt_in_suspend)
++		omap_pm_limit_suspend(TWL4030_WDT_SLEEP_SECS);
+ 
+ 	return twl4030_wdt_write(TWL4030_WDT_MAX_TIMEOUT + 1);
  }
 diff --git a/include/linux/platform_data/ti-sysc.h b/include/linux/platform_data/ti-sysc.h
 index d8f15770a52..34c8b8837a1 100644

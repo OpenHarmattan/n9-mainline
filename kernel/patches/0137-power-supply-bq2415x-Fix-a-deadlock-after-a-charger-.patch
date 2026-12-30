@@ -1,0 +1,43 @@
+From 570415bc8f8b89e18be2b64605db6f9dd1574789 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 30 Dec 2026 22:25:36 +0100
+Subject: [PATCH 137/142] power: supply: bq2415x: Fix a deadlock after a
+ charger fault
+
+bq2415x_timer_error() stops the poll work with cancel_delayed_work_sync(),
+but it is only called from that work, so the work waits for itself forever.
+The charger then stays off, and as the work is on a freezable workqueue,
+every system suspend fails after 20 s:
+
+  bq2415x-charger 1-006b: Battery overvoltage protection
+  Freezing remaining freezable tasks failed after 20.011 seconds
+    in-flight: 63:bq2415x_timer_work for 72s
+
+  __flush_work from cancel_delayed_work_sync+0x70/0xb0
+  cancel_delayed_work_sync from bq2415x_timer_error+0x74/0x8c
+
+Only clear autotimer. The work returns without queueing itself again. Seen
+on the Nokia N9 after a suspend of 60 s with the USB cable in.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/power/supply/bq2415x_charger.c | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/power/supply/bq2415x_charger.c b/drivers/power/supply/bq2415x_charger.c
+index 2473a4adfb5..2cb063fac2c 100644
+--- a/drivers/power/supply/bq2415x_charger.c
++++ b/drivers/power/supply/bq2415x_charger.c
+@@ -996,7 +996,11 @@ static void bq2415x_timer_error(struct bq2415x_device *bq, const char *msg)
+ 	if (bq->automode > 0)
+ 		bq->automode = 0;
+ 	bq2415x_set_mode(bq, BQ2415X_MODE_OFF);
+-	bq2415x_set_autotimer(bq, 0);
++	/*
++	 * Not bq2415x_set_autotimer(), which waits for the work that is
++	 * running now. The work does not queue itself again after an error.
++	 */
++	bq->autotimer = 0;
+ }
+ 
+ /* delayed work function for auto resetting chip timer */

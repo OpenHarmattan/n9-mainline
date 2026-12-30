@@ -1,0 +1,59 @@
+From 44d1c85ee4c7ebf1ef49533503f0335b55a7017e Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 30 Dec 2026 22:05:14 +0100
+Subject: [PATCH 133/142] usb: musb: omap2430: Wait for the PHY only once it is
+ on
+
+Early in system resume omap2430_runtime_resume() waits 200 ms for musb to
+get oriented, but the PHY is still off then: an I2C PHY can only be turned
+on later, in omap2430_resume(). So the wait is of no use, and it makes up
+nearly all of the early resume of the Nokia N9 (240 of 250 ms).
+
+Wait in omap2430_resume() instead, after the PHY is on.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/usb/musb/omap2430.c | 16 ++++++++++++++--
+ 1 file changed, 14 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/usb/musb/omap2430.c b/drivers/usb/musb/omap2430.c
+index 8d2c5b2cd65..65054747cc4 100644
+--- a/drivers/usb/musb/omap2430.c
++++ b/drivers/usb/musb/omap2430.c
+@@ -37,6 +37,7 @@ struct omap2430_glue {
+ 	unsigned int		is_runtime_suspended:1;
+ 	unsigned int		needs_resume:1;
+ 	unsigned int		phy_suspended:1;
++	unsigned int		needs_wait:1;
+ };
+ #define glue_to_musb(g)		platform_get_drvdata(g->musb)
+ 
+@@ -520,8 +521,14 @@ static int omap2430_runtime_resume(struct device *dev)
+ 	musb_writel(musb->mregs, OTG_INTERFSEL,
+ 		    musb->context.otg_interfsel);
+ 
+-	/* Wait for musb to get oriented. Otherwise we can get babble */
+-	usleep_range(200000, 250000);
++	/*
++	 * Wait for musb to get oriented. Otherwise we can get babble. Early in
++	 * system resume the PHY is still off: then omap2430_resume() waits.
++	 */
++	if (glue->phy_suspended)
++		glue->needs_wait = 1;
++	else
++		usleep_range(200000, 250000);
+ 
+ 	glue->is_runtime_suspended = 0;
+ 
+@@ -575,6 +582,11 @@ static int omap2430_resume(struct device *dev)
+ 	phy_power_on(musb->phy);
+ 	glue->phy_suspended = 0;
+ 
++	if (glue->needs_wait) {
++		glue->needs_wait = 0;
++		usleep_range(200000, 250000);
++	}
++
+ 	return 0;
+ }
+ 

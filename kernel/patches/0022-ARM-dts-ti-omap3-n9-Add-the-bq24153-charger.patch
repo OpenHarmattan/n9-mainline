@@ -1,7 +1,7 @@
 From d0c9283d2a38e39bd1899e727fa4256eaecd3cf8 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 20:56:22 +0100
-Subject: [PATCH 022/134] ARM: dts: ti: omap3-n9: Add the bq24153 charger
+Subject: [PATCH 022/142] ARM: dts: ti: omap3-n9: Add the bq24153 charger
 
 Add the bq24153 charger behind the TWL5031 BCC, which tells it when
 VBUS is passed through, at a 500 mA input limit, 4.20 V and 650 mA

@@ -1,7 +1,7 @@
 From 71b9617b259fca3445f9057e86bc59695bb71dec Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 30 Dec 2026 19:01:28 +0100
-Subject: [PATCH 127/134] phy: twl4030-usb: Do not poll the ID pin during
+Subject: [PATCH 127/142] phy: twl4030-usb: Do not poll the ID pin during
  system suspend
 
 The ID workaround reads the PHY's status over I2C one second after the PHY

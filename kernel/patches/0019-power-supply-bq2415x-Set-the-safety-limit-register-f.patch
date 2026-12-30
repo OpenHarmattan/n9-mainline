@@ -1,7 +1,7 @@
 From 763f7b7ba05d81ab013d8dd76b5d1e67e97fc863 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 20:55:43 +0100
-Subject: [PATCH 019/134] power: supply: bq2415x: Set the safety limit register
+Subject: [PATCH 019/142] power: supply: bq2415x: Set the safety limit register
  first at probe
 
 The bq24153, bq24155, bq24156 and bq24158 have a safety limit register

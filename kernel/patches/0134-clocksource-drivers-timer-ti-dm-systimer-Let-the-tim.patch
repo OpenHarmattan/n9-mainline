@@ -1,0 +1,102 @@
+From 10b91f09430f32e8b149df2a800c142939951bba Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 30 Dec 2026 22:05:14 +0100
+Subject: [PATCH 134/142] clocksource/drivers/timer-ti-dm-systimer: Let the
+ timer end a system suspend
+
+The clockevent of OMAP3 is a timer in the WKUP domain on the 32 kHz clock.
+It runs in all power states and can wake the SoC. Let the platform's
+suspend code use it to limit how long the SoC sleeps, while the tick is
+suspended.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/clocksource/timer-ti-dm-systimer.c | 52 ++++++++++++++++++++++
+ include/clocksource/timer-ti-dm.h          |  4 ++
+ 2 files changed, 56 insertions(+)
+
+diff --git a/drivers/clocksource/timer-ti-dm-systimer.c b/drivers/clocksource/timer-ti-dm-systimer.c
+index 3804c123452..2908a0c83d5 100644
+--- a/drivers/clocksource/timer-ti-dm-systimer.c
++++ b/drivers/clocksource/timer-ti-dm-systimer.c
+@@ -481,6 +481,55 @@ static int dmtimer_clockevent_shutdown(struct clock_event_device *evt)
+ 	return 0;
+ }
+ 
++/* The clockevent if it runs in all power states, so that it can end a suspend */
++static struct dmtimer_clockevent *dmtimer_suspend_clkevt;
++
++/**
++ * dmtimer_suspend_timer_start - let the clockevent timer end a system suspend
++ * @secs: time until the interrupt, in seconds
++ *
++ * Only for the platform's suspend code, while the tick is suspended and
++ * interrupts are off. The interrupt must not be served: call
++ * dmtimer_suspend_timer_stop() before interrupts are enabled again.
++ *
++ * Return: 0, or -ENODEV without an always-on timer.
++ */
++int dmtimer_suspend_timer_start(unsigned int secs)
++{
++	struct dmtimer_clockevent *clkevt = dmtimer_suspend_clkevt;
++	u64 cycles;
++
++	if (!clkevt)
++		return -ENODEV;
++
++	cycles = min_t(u64, (u64)secs * clkevt->t.rate, U32_MAX - 1);
++
++	return dmtimer_set_next_event(cycles, &clkevt->dev);
++}
++
++/**
++ * dmtimer_suspend_timer_stop - undo dmtimer_suspend_timer_start()
++ *
++ * Return: true if the time was over.
++ */
++bool dmtimer_suspend_timer_stop(void)
++{
++	struct dmtimer_clockevent *clkevt = dmtimer_suspend_clkevt;
++	struct dmtimer_systimer *t;
++	bool fired;
++
++	if (!clkevt)
++		return false;
++
++	t = &clkevt->t;
++	fired = readl_relaxed(t->base + t->irq_stat) & OMAP_TIMER_INT_OVERFLOW;
++	dmtimer_clockevent_shutdown(&clkevt->dev);
++	/* The interrupt line must be low before interrupts are enabled */
++	readl_relaxed(t->base + t->irq_stat);
++
++	return fired;
++}
++
+ static int dmtimer_set_periodic(struct clock_event_device *evt)
+ {
+ 	struct dmtimer_clockevent *clkevt = to_dmtimer_clockevent(evt);
+@@ -622,6 +671,9 @@ static int __init dmtimer_clockevent_init(struct device_node *np)
+ 		clkevt->dev.resume = omap_clockevent_unidle;
+ 	}
+ 
++	if (of_property_read_bool(np, "ti,timer-alwon"))
++		dmtimer_suspend_clkevt = clkevt;
++
+ 	return 0;
+ 
+ err_out_free:
+diff --git a/include/clocksource/timer-ti-dm.h b/include/clocksource/timer-ti-dm.h
+index dcc1712f75e..337014112d5 100644
+--- a/include/clocksource/timer-ti-dm.h
++++ b/include/clocksource/timer-ti-dm.h
+@@ -64,6 +64,10 @@ struct omap_dm_timer {
+ 
+ u32 omap_dm_timer_modify_idlect_mask(u32 inputmask);
+ 
++/* For the platform's suspend code, with interrupts off and the tick suspended */
++int dmtimer_suspend_timer_start(unsigned int secs);
++bool dmtimer_suspend_timer_stop(void);
++
+ /*
+  * Do not use the defines below, they are not needed. They should be only
+  * used by dmtimer.c and sys_timer related code.
