@@ -44,11 +44,12 @@ class Phone:
         write(d / "count", "".join(f"{p}_pwrdm (ON),OFF:0,RET:0,INA:0,ON:1\n" for p in ("mpu", "core", "per")))
         write(t / "mounts", "")
         write(t / "kmsg", "")
+        write(t / "procsys/kernel/panic_on_oops", "0\n")
         write(t / "tmp/x", "")
         assert SRC.count(SUSPEND) == 1, "the script must suspend in exactly one place"
         script = SRC.replace(SUSPEND, "fake-suspend")
         script = re.sub(r"(?<!/proc)/(sys|tmp)/", rf"{t}/\1/", script)
-        script = script.replace("/proc/mounts", f"{t}/mounts").replace("/dev/kmsg", f"{t}/kmsg")
+        script = script.replace("/proc/mounts", f"{t}/mounts").replace("/proc/sys/", f"{t}/procsys/").replace("/dev/kmsg", f"{t}/kmsg")
         write(t / "scripts/suspend-test.sh", script)
         write(t / "bin/ssh", '#!/bin/sh\nfor c; do :; done\nexec sh -c "$c"\n', 0o755)
         write(t / "bin/dmesg", f"#!/bin/sh\ncat {t}/kmsg\n", 0o755)
@@ -189,8 +190,16 @@ def test_watchdog_must_reset():
         p = phone()
         p.run(*args)
         assert "alarm=+45 wdt=Y" in p.sleeps()[0], p.sleeps()
+        assert (p.t / "procsys/kernel/panic_on_oops").read_text() == "1\n", "a crash would leave no log"
         assert "FAIL" in p.log() and "DONE" not in p.log(), (args, p.log())
         p.check_off()
+
+
+def test_watchdog_late_alarm():
+    p = phone()
+    p.run("wdt", "ret", "--late")
+    assert "alarm=+90 wdt=Y off=0" in p.sleeps()[0] and "FAIL" in p.log(), (p.sleeps(), p.log())
+    p.check_off()
 
 
 def test_early_wakeup():
@@ -302,7 +311,7 @@ def test_dry():
 
 
 def test_usage():
-    for args in ((), ("off",), ("off", "x"), ("ret", "0"), ("long", "5000"), ("wdt",), ("wdt", "ret", "--connected"), ("off", "1", "--cable"), ("boom",)):
+    for args in ((), ("off",), ("off", "x"), ("ret", "0"), ("long", "5000"), ("wdt",), ("wdt", "ret", "--connected"), ("wdt", "off", "--late"), ("off", "1", "--cable"), ("boom",)):
         p = phone()
         assert p.run(*args).returncode == 2, args
         assert not p.sleeps()

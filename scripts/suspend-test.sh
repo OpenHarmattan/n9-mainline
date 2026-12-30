@@ -4,9 +4,9 @@
 #   dry               cable in: the kernel's pm_test levels, 5 s each. Drivers suspend, the phone does not sleep.
 #   ret N [--cable]   N sleeps of 10 s in retention, woken by the RTC. --cable: with the cable in
 #   off N [--parked]  N sleeps of 10 s with CORE OFF. --parked: sys_off_mode stays quiet, so no supply is cut
-#   wdt ret [--cable] | wdt off [--connected]
+#   wdt ret [--cable | --late] | wdt off [--connected]
 #                     the watchdog must RESET the phone after about 30 s; an alarm after 45 s wakes it if that fails.
-#                     off is parked, --connected cuts the supplies
+#                     off is parked, --connected cuts the supplies. --late: the alarm comes after 90 s, to tell it from the watchdog
 #   key | usb         one sleep with CORE OFF: press the power key, or plug the cable in, 5 to 15 s after the flash.
 #                     An alarm after 20 s wakes the phone if that does not work
 #   long SECONDS      one sleep with CORE OFF WITHOUT THE WATCHDOG (at most 600 s): only the alarm, key and cable wake it
@@ -25,7 +25,7 @@ if [ "$1" != phone ]; then
     off) [ $# = 2 ] || { [ $# = 3 ] && [ "$3" = --parked ]; } || usage; num "$2" 50; N=$2; [ $# = 2 ] || PARK=1 ;;
     wdt)
         [ $# = 2 ] || [ $# = 3 ] || usage
-        case "$2 ${3:-}" in 'ret ') ;; 'ret --cable') CABLE=1 ;; 'off ') PARK=1 ;; 'off --connected') ;; *) usage ;; esac
+        case "$2 ${3:-}" in 'ret ') ;; 'ret --cable') CABLE=1 ;; 'ret --late') SECS=90 ;; 'off ') PARK=1 ;; 'off --connected') ;; *) usage ;; esac
         MODE=wdt$2 ;;
     long) [ $# = 2 ] || usage; num "$2" 600; SECS=$2 ;;
     *) usage ;;
@@ -53,7 +53,7 @@ R=/sys/class/rtc/rtc0; T=/sys/power/pm_test; F=/tmp/suspend.bin; PAD=0x48002a18;
 OFF=1 ALARM=$SECS WDT=1
 case $MODE in
 dry|ret) OFF=0 ;;
-wdtret) OFF=0; ALARM=45 ;;
+wdtret) OFF=0; ALARM=45; [ "$SECS" != 90 ] || ALARM=90 ;;
 wdtoff) ALARM=45 ;;
 key|usb) ALARM=20 ;;
 long) WDT=0 ;;
