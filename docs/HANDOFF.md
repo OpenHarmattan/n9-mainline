@@ -25,14 +25,19 @@ branch `n9-off-mode-2`; v55 to v59 ran in rescue, v56 to v59 as the diagnostic i
   - **Open: CORE OFF still saves nothing.** With the OFF signal (`AUTO_OFF`, `sys_off_mode`) nearly every CORE OFF turns back
     before the oscillator stops, also with the scripts. Without the signal it lasts until the timer and saves 0.5 to 1 mA.
     Stock uses the same signal and rests in OFF, so the cause is on our side ([power.md](hardware/power.md), 2026-12-30).
-    Ruled out on the phone on 2026-12-30: wake-up sources, the EMU domain (v60d), IVA2, SGX and CAM, the SHA unit (v61d),
-    and the TWL with its signal (v62d): **the SoC's own OFF sequence (`AUTO_OFF`) ends it.** It can be tested without cutting a supply.
-    **The reference kernel with OFF mode reset the phone, which then stayed dark for some minutes (2026-12-30): do not repeat that run.**
-    It gave no answer. With the pad of `sys_off_mode` parked it reset the phone again, at about the first CORE OFF.
     **The SoC turns back only when every domain is OFF and `AUTO_OFF` is set, so in the last step to device OFF** (v63d); with DSS and USBHOST
-    in retention, or `AUTO_SLEEP`, it sleeps until the timer. Also ruled out: stock's PRCM settings in groups, the oscillator's stop, pad wake-ups,
-    VP voltage, IVA2's resets, DPLL2, DPLL4's outputs, SmartReflex idle (v62d to v64d).
-    **Next (the owner decides):** what Harmattan sets up that rescue does not, for example OFF under Debian.
+    in retention, or with `AUTO_SLEEP`, it sleeps until the timer. Tables of everything tried: [power.md](hardware/power.md), first section.
+  - **Ruled out on 2026-12-30, do not repeat** (v59d to v64d): wake-up sources and pads, the TWL with its signal, EMU, IVA2, SGX, CAM, the SHA unit,
+    stock's PRCM settings in groups, the oscillator's stop, VP voltage, IVA2's resets, DPLL2, DPLL4's outputs, SmartReflex idle.
+  - **Next session, start here** (the owner agreed on 2026-12-30): CORE OFF in **rescue** with the drivers of the modem, Wi-Fi, Bluetooth and audio
+    running, eMMC not mounted. Reason: the reference port's CORE OFF lasts under Harmattan but resets the phone in rescue, so something that
+    Harmattan sets up may be missing. First find out on the PC which of these drivers can run in rescue (modules, firmware). No SMS, call or data.
+    Later, only with the owner's OK: OFF under Debian, where a reset could damage files.
+  - **How to test:** v64d rescue, on it `build/off-ana.sh` (phone), `off-ana-host.sh` (PC: boot and arm) and `off-ana-collect.sh` (PC: wait for the cable,
+    fetch, evaluate with `off-wake-sum.py`); `build/resc.sh` runs a command on the phone. They park the pad of `sys_off_mode` (0x48002a18, low half
+    0x011f), so no supply is cut, and remove the pull-ups below. `/sys/module/pm34xx/parameters/off_last` takes `address,mask,value` for the WFI only.
+    Tell the owner the risk before each cable pull.
+  - **Never run the reference kernel with OFF mode again:** it reset the phone twice in rescue, and once it stayed dark for some minutes.
   - **To fix before any OFF that lasts:** the pull-ups on `sdrc_cke0/1`, which Nokia's board file removes. Also waiting for the patch series: the EMU
     clock domain (`09b39ebecab`) and `&sham` off (`a11efa0267d`), both on kernel branch `n9-v64d`, below its diagnostic patches.
   - Left of Tasks 4 to 6: the four wake-ups from OFF on v58, `reboot` after OFF, and the acceptance runs.
@@ -52,8 +57,10 @@ branch `n9-off-mode-2`; v55 to v59 ran in rescue, v56 to v59 as the diagnostic i
   hang should end in a reset with its log in pstore: look there first. `sh build/hang-hunt.sh 20` repeats the test
   with a diagnostic v51 (about 15 minutes, owner's OK).
 - **Do not** switch the cpuidle governor: it can crash the phone.
+- **Merge and push (2026-12-30):** `n9-off-mode-2` is neither merged nor pushed. Advice to the owner: push the branch as a backup, but do not merge
+  yet, see the open points above.
 - The owner has not decided which version becomes the next baseline (now v50); its kernel branch is then published.
-- State on 2026-12-30: phone in v64d rescue with the cable in, OFF mode disabled, no waiter running. The EMU fix is
+- State on 2026-12-30: phone switched off from v64d rescue, no waiter running. The EMU fix is
   committed on the kernel branch `n9-v60d` (on top of v59d, not in `kernel/patches/`), the SHA unit off on `n9-v62d`, with the switch `off_i2c`;
   v63d and v64d add `off_last`.
 
