@@ -42,7 +42,8 @@ decisions in [decisions.md](decisions.md). Everything older is in [history.md](h
     `sdrc_cke0/1`, and on the N9 CORE OFF only for sleeps of 300 ms or longer, **which in practice means never**. No diagnostic switches. OFF is still disabled at boot. Image
     `build/zImage-n9-v66-rescue`, modules `build/modules-v66`.
   - **Next: CORE OFF in suspend,** branch `n9-suspend-off`: [design](superpowers/specs/2026-12-30-n9-suspend-off-design.md) approved, [plan](superpowers/plans/2026-12-30-n9-suspend-off.md)
-    waits for the owner's review. Its main risk: both watchdogs stop in suspend.
+    approved, tasks 1 to 3 (PC) done. **v67 is built (126 patches, `build/zImage-n9-v67[-rescue]`, `build/modules-v67`), nothing of it has run on the phone.**
+    Next is Task 4 with the owner, using `scripts/suspend-test.sh`. Its main risk: both watchdogs stop in suspend; v67 can keep the SoC's one running.
   - **Also open (the owner decides):** `enable_off_mode` without CORE OFF under Debian, for the 3 mA; the wake-ups from CORE OFF in idle by keys and USB on v66, and
     `reboot` after it; the cursor off while the screen is dark.
   - **Tests on v66:** `build/off-v66.sh` (phone), `off-v66-host.sh` (PC: boot and arm), `off-v66-collect.sh` (PC: wait for the cable, fetch), `off-phase-sum.py`.
@@ -135,7 +136,7 @@ ssh -o UserKnownHostsFile=build/reference/known_hosts_debian -o HostKeyAlias=n9-
 - The accelerometer of this phone is broken. Ignore `st-accel` errors.
 - If VirtualBox has a USB filter for Nokia, it grabs the phone and the transfer stops.
 
-**After changing the kernel**, export the patches again and keep the `LOCAL` ones last (three since v52):
+**After changing the kernel**, export the patches again and keep the `LOCAL` ones last (four since v67):
 
 ```sh
 rm kernel/patches/*.patch

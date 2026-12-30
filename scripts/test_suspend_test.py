@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""Test scripts/suspend-test.sh on the PC, with a fake phone in a temporary directory."""
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+SRC_FILE = pathlib.Path(__file__).resolve().parent / "suspend-test.sh"
+if not SRC_FILE.exists():
+    sys.exit(f"FAIL: no {SRC_FILE}")
+SRC = SRC_FILE.read_text()
+SUSPEND = "echo mem >/sys/power/state"
+SWITCHES = ("enable_off_mode", "core_off_budget", "suspend_off_budget")
+
+
+def write(path, text, mode=0o644):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    path.chmod(mode)
+
+
+class Phone:
+    def __init__(self, tmp, **hook):
+        self.t = t = pathlib.Path(tmp)
+        self.s = s = t / "sys"
+        self.d = d = s / "kernel/debug/pm_debug"
+        self.hook = {k.upper(): str(v) for k, v in hook.items()}
+        for name, text in {
+            "class/udc/x/state": "not attached", "class/power_supply/bq27/current_now": "-5000",
+            "class/power_supply/bq27/capacity": "90", "class/graphics/fb0/blank": "0",
+            "class/rtc/rtc0/since_epoch": "1000", "class/rtc/rtc0/wakealarm": "",
+            "class/watchdog/watchdog0/identity": "OMAP Watchdog", "class/watchdog/watchdog0/state": "active",
+            "class/watchdog/watchdog0/timeout": "30",
+            "module/ti_sysc/parameters/wdt_in_suspend": "N", "module/printk/parameters/console_suspend": "Y",
+            "module/dpll3_idle/parameters/enable": "N", "power/pm_test": "none", "power/pm_wakeup_irq": "7",
+            "power/state": "mem",
+        }.items():
+            write(s / name, text + "\n")
+        for name in (*SWITCHES, "secure_ram_saves", "secure_ram_save_fails"):
+            write(d / name, "0\n")
+        write(d / "count", "".join(f"{p}_pwrdm (ON),OFF:0,RET:0,INA:0,ON:1\n" for p in ("mpu", "core", "per")))
+        write(t / "mounts", "")
+        write(t / "kmsg", "")
+        write(t / "tmp/x", "")
+        assert SRC.count(SUSPEND) == 1, "the script must suspend in exactly one place"
+        script = SRC.replace(SUSPEND, "fake-suspend")
+        script = re.sub(r"(?<!/proc)/(sys|tmp)/", rf"{t}/\1/", script)
+        script = script.replace("/proc/mounts", f"{t}/mounts").replace("/dev/kmsg", f"{t}/kmsg")
+        write(t / "scripts/suspend-test.sh", script)
+        write(t / "bin/ssh", '#!/bin/sh\nfor c; do :; done\nexec sh -c "$c"\n', 0o755)
+        write(t / "bin/dmesg", f"#!/bin/sh\ncat {t}/kmsg\n", 0o755)
+        write(t / "bin/sleep", "#!/bin/sh\nexec /bin/sleep 0.02\n", 0o755)
+        write(t / "bin/usleep", "#!/bin/sh\n", 0o755)
+        write(t / "pad", "0x0100\n")
+        write(t / "bin/busybox", f'#!/bin/sh\n[ "$1" = devmem ] || exit 1\n'
+              f'if [ -n "$4" ]; then echo "$4" >{t}/pad; else cat {t}/pad; fi\n', 0o755)
+        # One line per suspend with everything it was entered with; then the wake-up
+        write(t / "bin/fake-suspend", f"""#!/bin/sh
+c={d}/count
+echo "test=$(cat {s}/power/pm_test) alarm=$(cat {s}/class/rtc/rtc0/wakealarm) wdt=$(cat {s}/module/ti_sysc/parameters/wdt_in_suspend) \
+off=$(cat {d}/enable_off_mode) budget=$(cat {d}/suspend_off_budget) idle=$(cat {d}/core_off_budget) pad=$(cat {t}/pad) kmsg=$(tail -n 1 {t}/kmsg)" >>{t}/sleeps
+[ -z "$BADSUM" ] || echo x >>{t}/tmp/suspend.bin
+[ -z "$CABLE" ] || echo configured >{s}/class/udc/x/state
+[ "$(cat {s}/power/pm_test)" = none ] || exit 0
+[ -z "$FAIL" ] || exit 1
+if [ "$(cat {d}/enable_off_mode)" = 1 ] && [ -z "$NOOFF" ]; then
+    sed -i 's/OFF:0/OFF:1/;t;s/OFF:1/OFF:2/;t;s/OFF:2/OFF:3/' $c; echo 0 >{d}/suspend_off_budget
+else sed -i 's/RET:0/RET:1/;t;s/RET:1/RET:2/;t;s/RET:2/RET:3/' $c; fi
+""", 0o755)
+
+    def run(self, *args):
+        env = dict(os.environ, PATH=f"{self.t}/bin:{os.environ['PATH']}", **self.hook)
+        r = subprocess.run(["sh", str(self.t / "scripts/suspend-test.sh"), *args], env=env, capture_output=True, text=True)
+        end = time.time() + 30
+        while subprocess.run(["pgrep", "-f", f"^sh {self.t}/tmp/suspend.sh"], capture_output=True).stdout:
+            assert time.time() < end, "the phone part does not end:\n" + self.log()
+            time.sleep(0.05)
+        return r
+
+    def log(self):
+        p = self.t / "tmp/suspend.log"
+        return p.read_text() if p.exists() else ""
+
+    def sleeps(self):
+        p = self.t / "sleeps"
+        return p.read_text().splitlines() if p.exists() else []
+
+    def check_off(self):
+        for n in SWITCHES:
+            assert (self.d / n).read_text().strip() == "0", n + " still on"
+        assert (self.s / "module/ti_sysc/parameters/wdt_in_suspend").read_text().strip() == "N"
+        assert (self.s / "power/pm_test").read_text().strip() == "none"
+
+
+def phone(**hook):
+    return Phone(tempfile.mkdtemp(dir=TMP), **hook)
+
+
+def refused(p, *args):
+    p.run(*args)
+    assert not p.sleeps(), f"{args} slept: {p.sleeps()}"
+    assert "ERR" in p.log(), p.log()
+    p.check_off()
+
+
+def test_refuses_mounted_emmc():
+    p = phone()
+    (p.t / "mounts").write_text("/dev/mmcblk1p2 /mnt ext4 ro 0 0\n")
+    refused(p, "off", "1")
+
+
+def test_refuses_low_battery():
+    p = phone()
+    (p.s / "class/power_supply/bq27/capacity").write_text("50\n")
+    refused(p, "ret", "1")
+    p = phone()
+    (p.s / "class/power_supply/bq27/capacity").write_text("51\n")
+    p.run("ret", "1")
+    assert len(p.sleeps()) == 1, p.log()
+
+
+def test_refuses_without_alarm():
+    for args in (("ret", "1"), ("off", "1"), ("long", "120")):
+        p = phone()
+        (p.s / "class/rtc/rtc0/wakealarm").unlink()
+        (p.s / "class/rtc/rtc0/wakealarm").symlink_to("/dev/null")
+        refused(p, *args)
+    for args in (("wdt", "ret"), ("wdt", "off"), ("key",), ("usb",)):
+        p = phone()
+        p.run(*args)
+        assert len(p.sleeps()) == 1 and re.search("alarm=0? ", p.sleeps()[0]), (args, p.sleeps(), p.log())
+
+
+def test_refuses_dead_watchdog():
+    for args in (("ret", "1"), ("off", "1"), ("wdt", "ret"), ("wdt", "off"), ("key",), ("usb",)):
+        p = phone()
+        (p.s / "module/ti_sysc/parameters/wdt_in_suspend").unlink()
+        p.run(*args)
+        assert not p.sleeps() and "ERR" in p.log(), (args, p.log())
+        p = phone()
+        (p.s / "class/watchdog/watchdog0/state").write_text("inactive\n")
+        refused(p, *args)
+        p = phone()
+        p.run(*args)
+        assert "wdt=Y" in p.sleeps()[0], (args, p.sleeps())
+
+
+def test_sleep_limit():
+    for args in (("ret", "2"), ("off", "2")):
+        p = phone()
+        p.run(*args)
+        assert len(p.sleeps()) == 2, p.log()
+        for line in p.sleeps():
+            assert 0 < int(re.search(r"alarm=\+(\d+)", line)[1]) <= 20, line
+    p = phone()
+    p.run("long", "300")
+    assert "alarm=+300 wdt=N off=1" in p.sleeps()[0], p.sleeps()
+
+
+def test_wrong_checksum_stops():
+    p = phone(badsum=1)
+    p.run("off", "3")
+    assert len(p.sleeps()) == 1 and "WRONG" in p.log(), p.log()
+    p.check_off()
+
+
+def test_stops_if_not_off():
+    p = phone(nooff=1)
+    p.run("off", "3")
+    assert len(p.sleeps()) == 1 and "STOP" in p.log(), p.log()
+    p.check_off()
+
+
+def test_switches_off_at_the_end():
+    for hook in ({}, {"cable": 1}, {"fail": 1}):
+        for args in (("off", "2"), ("ret", "2"), ("dry",)):
+            p = phone(**hook)
+            p.run(*args)
+            assert p.sleeps(), p.log()
+            p.check_off()
+            if hook and args != ("dry",):
+                assert len(p.sleeps()) == 1, (hook, args, p.log())
+
+
+def test_kmsg_first():
+    p = phone()
+    p.run("off", "3")
+    assert [re.search("kmsg=(.*)", x)[1] for x in p.sleeps()] == [f"suspend-test: off {k}/3" for k in (1, 2, 3)], p.sleeps()
+    assert "DONE" in p.log(), p.log()
+
+
+def test_states():
+    p = phone()
+    p.run("ret", "1")
+    assert "off=0 budget=0 idle=0" in p.sleeps()[0], p.sleeps()
+    p = phone()
+    p.run("off", "1")
+    assert "off=1 budget=1 idle=0 pad=0x0100" in p.sleeps()[0], p.sleeps()
+    p = phone()
+    p.run("off", "1", "--parked")
+    assert "pad=0x011f" in p.sleeps()[0], p.sleeps()
+    p = phone()
+    p.run("wdt", "off")
+    assert "off=1 budget=1 idle=0 pad=0x011f" in p.sleeps()[0], p.sleeps()
+    p = phone()
+    p.run("wdt", "ret")
+    assert "off=0 budget=0" in p.sleeps()[0], p.sleeps()
+
+
+def test_dry():
+    p = phone()
+    p.run("dry")
+    assert [x.split()[0] for x in p.sleeps()] == [f"test={x}" for x in "freezer devices platform processors core".split()], p.log()
+    p = phone(fail=1)
+    (p.s / "power/pm_test").unlink()
+    p.run("dry")
+    assert not p.sleeps() and "ERR" in p.log(), "slept for real without pm_test"
+
+
+def test_usage():
+    for args in ((), ("off",), ("off", "x"), ("ret", "0"), ("long", "5000"), ("wdt",), ("boom",)):
+        p = phone()
+        assert p.run(*args).returncode == 2, args
+        assert not p.sleeps()
+
+
+with tempfile.TemporaryDirectory() as TMP:
+    bad = 0
+    for name, test in list(globals().items()):
+        if name.startswith("test_"):
+            try:
+                test()
+                print("ok", name)
+            except (AssertionError, IndexError) as e:
+                bad = 1
+                print("FAILED", name, e)
+sys.exit(bad)

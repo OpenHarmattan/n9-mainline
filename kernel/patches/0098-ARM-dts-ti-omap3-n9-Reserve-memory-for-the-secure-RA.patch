@@ -1,7 +1,7 @@
 From af5f99ed79b8fedeb7a42a4127deec9283d7f61e Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 29 Dec 2026 15:37:06 +0100
-Subject: [PATCH 098/124] ARM: dts: ti: omap3-n9: Reserve memory for the secure
+Subject: [PATCH 098/126] ARM: dts: ti: omap3-n9: Reserve memory for the secure
  RAM
 
 The ROM code saves 48 KiB of secure RAM, plus a header of 0x40 bytes, to

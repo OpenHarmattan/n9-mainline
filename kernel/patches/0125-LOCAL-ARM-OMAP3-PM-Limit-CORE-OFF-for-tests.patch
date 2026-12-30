@@ -1,0 +1,116 @@
+From 99d92be767a199f5d6a97dd857d87ed653e94ba4 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Tue, 29 Dec 2026 17:35:09 +0100
+Subject: [PATCH 125/126] LOCAL: ARM: OMAP3: PM: Limit CORE OFF for tests
+
+CORE OFF is new on the Nokia N9. Let pm_debug/core_off_budget set how many
+entries may follow in idle, and pm_debug/suspend_off_budget how many in
+suspend. Both are 0 at boot, so that pm_debug/enable_off_mode alone does not
+turn CORE OFF on. Without a budget suspend uses retention for all domains.
+Writing 0 to pm_debug/*/suspend returns an error.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ arch/arm/mach-omap2/cpuidle34xx.c |  2 +-
+ arch/arm/mach-omap2/pm-debug.c    |  8 ++++++++
+ arch/arm/mach-omap2/pm.h          |  1 +
+ arch/arm/mach-omap2/pm34xx.c      | 14 +++++++++++++-
+ 4 files changed, 23 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm/mach-omap2/cpuidle34xx.c b/arch/arm/mach-omap2/cpuidle34xx.c
+index b54869c79bb..c73bdc5f9df 100644
+--- a/arch/arm/mach-omap2/cpuidle34xx.c
++++ b/arch/arm/mach-omap2/cpuidle34xx.c
+@@ -200,7 +200,7 @@ static int omap3_enter_idle_bm(struct cpuidle_device *dev,
+ 	u8 per_saved_state;
+ 	struct omap3_idle_statedata *cx;
+ 	struct omap3_idle_want want;
+-	bool core_off_ok = enable_off_mode &&
++	bool core_off_ok = enable_off_mode && omap3_core_off_budget &&
+ 			   omap3_idle_data[index].core_state == PWRDM_POWER_OFF &&
+ 			   omap3_core_off_allowed();
+ 
+diff --git a/arch/arm/mach-omap2/pm-debug.c b/arch/arm/mach-omap2/pm-debug.c
+index 0da8233bd7e..14ac97a6844 100644
+--- a/arch/arm/mach-omap2/pm-debug.c
++++ b/arch/arm/mach-omap2/pm-debug.c
+@@ -162,6 +162,10 @@ static int pwrdm_suspend_get(void *data, u64 *val)
+ 
+ static int pwrdm_suspend_set(void *data, u64 val)
+ {
++	/* Only with suspend_off_budget on the Nokia N9 */
++	if (val == PWRDM_POWER_OFF)
++		return -EOPNOTSUPP;
++
+ 	if (cpu_is_omap34xx())
+ 		return omap3_pm_set_suspend_state(
+ 			(struct powerdomain *)data, (int)val);
+@@ -236,6 +240,10 @@ static int __init pm_dbg_init(void)
+ 	debugfs_create_file("enable_off_mode", S_IRUGO | S_IWUSR, d,
+ 			    &enable_off_mode, &pm_dbg_option_fops);
+ 	if (cpu_is_omap34xx()) {
++		debugfs_create_u32("core_off_budget", 0644, d,
++				   &omap3_core_off_budget);
++		debugfs_create_u32("suspend_off_budget", 0644, d,
++				   &omap3_suspend_off_budget);
+ 		debugfs_create_u32("secure_ram_saves", 0444, d,
+ 				   &omap3_secure_ram_saves);
+ 		debugfs_create_u32("secure_ram_save_fails", 0444, d,
+diff --git a/arch/arm/mach-omap2/pm.h b/arch/arm/mach-omap2/pm.h
+index ef633fab20d..566b8970d8c 100644
+--- a/arch/arm/mach-omap2/pm.h
++++ b/arch/arm/mach-omap2/pm.h
+@@ -29,6 +29,7 @@ static inline int omap4_idle_init(void)
+ 
+ extern phys_addr_t omap3_secure_ram_storage;
+ extern bool omap3_core_off_allowed(void);
++extern u32 omap3_core_off_budget, omap3_suspend_off_budget;
+ extern u32 omap3_secure_ram_saves, omap3_secure_ram_save_fails;
+ extern u32 omap3_secure_ram_save_ret;
+ extern void omap3_pm_off_mode_enable(int);
+diff --git a/arch/arm/mach-omap2/pm34xx.c b/arch/arm/mach-omap2/pm34xx.c
+index 693bed2fadc..82064cebe72 100644
+--- a/arch/arm/mach-omap2/pm34xx.c
++++ b/arch/arm/mach-omap2/pm34xx.c
+@@ -333,6 +333,12 @@ static void omap34xx_save_context(u32 *save)
+ 	*save++ = val;
+ }
+ 
++/*
++ * CORE OFF entries still allowed in idle and in suspend, one less with each.
++ * For tests, 0 at boot.
++ */
++u32 omap3_core_off_budget, omap3_suspend_off_budget;
++
+ /**
+  * omap3_core_off_allowed - check if CORE may go OFF in the idle that follows
+  *
+@@ -402,6 +408,8 @@ __cpuidle void omap_sram_idle(bool rcuidle)
+ 	/* save_state = 2 => Only L2 lost */
+ 	/* save_state = 3 => L1, L2 and logic lost */
+ 	int save_state = 0;
++	u32 *off_budget = rcuidle ? &omap3_core_off_budget :
++				    &omap3_suspend_off_budget;
+ 	int mpu_next_state = PWRDM_POWER_ON;
+ 	int per_next_state = PWRDM_POWER_ON;
+ 	int core_next_state = PWRDM_POWER_ON;
+@@ -521,6 +529,9 @@ __cpuidle void omap_sram_idle(bool rcuidle)
+ 		}
+ 	}
+ 
++	if (core_next_state == PWRDM_POWER_OFF && *off_budget)
++		(*off_budget)--;
++
+ 	if (rcuidle)
+ 		ct_cpuidle_enter();
+ 
+@@ -672,7 +683,8 @@ static int omap3_pm_suspend(void)
+ 		pwrst->saved_state = pwrdm_read_next_pwrst(pwrst->pwrdm);
+ 	/* Set ones wanted by suspend */
+ 	list_for_each_entry(pwrst, &pwrst_list, node)
+-		pwrst->target = pwrst->next_state;
++		pwrst->target = omap3_suspend_off_budget ? pwrst->next_state :
++							   PWRDM_POWER_RET;
+ 	list_for_each_entry(pwrst, &pwrst_list, node) {
+ 		if (omap_set_pwrdm_state(pwrst->pwrdm, pwrst->target))
+ 			goto restore;

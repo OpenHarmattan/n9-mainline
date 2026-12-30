@@ -1,7 +1,7 @@
 From 2e1f2194c4845ca4753fda4afa0141e685e0ba2a Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 23 Dec 2026 16:56:27 +0100
-Subject: [PATCH 077/124] iio: light: tsl2772: Add runtime power management
+Subject: [PATCH 077/126] iio: light: tsl2772: Add runtime power management
 
 The chip measures light and proximity from probe on, and flashes its
 infrared LED for each proximity measurement, whether or not anyone reads

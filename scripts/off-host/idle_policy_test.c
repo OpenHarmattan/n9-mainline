@@ -41,6 +41,10 @@ int main(void)
 	/* PER goes OFF only together with CORE */
 	expect(S(OFF, RET, OFF), true, true, S(OFF, RET, RET));
 	expect(S(OFF, ON, OFF), true, true, S(OFF, ON, RET));
+	/* Suspend: OFF is asked for everywhere, and retention is never changed */
+	expect(S(OFF, OFF, OFF), true, false, S(OFF, RET, RET));
+	for (flags = 0; flags < 4; flags++)
+		expect(S(RET, RET, RET), flags & 1, flags & 2, S(RET, RET, RET));
 
 	for (flags = 0; flags < 4; flags++) {
 		bool off_mode = flags & 1, core_off_ok = flags & 2;

@@ -1,0 +1,104 @@
+From 38dccb74e531d305057796578bdb6cbec15db125 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 30 Dec 2026 17:03:02 +0100
+Subject: [PATCH 126/126] LOCAL: watchdog: omap_wdt: Keep it running in suspend
+ for tests
+
+Suspend to OFF is new on the Nokia N9, whose battery cannot be removed. Let
+the module parameter wdt_in_suspend of ti-sysc keep the watchdog running, so
+that it resets a phone that does not wake up. It is fed on the way into
+suspend and after it.
+
+The driver alone cannot do this: ti-sysc turns off the clocks of all modules
+still in use late in suspend. It is off at boot, and then nothing changes.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/bus/ti-sysc.c                 | 11 +++++++++++
+ drivers/watchdog/omap_wdt.c           | 11 +++++++++--
+ include/linux/platform_data/ti-sysc.h |  2 ++
+ 3 files changed, 22 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/bus/ti-sysc.c b/drivers/bus/ti-sysc.c
+index 12285ad9ef5..28d7d022413 100644
+--- a/drivers/bus/ti-sysc.c
++++ b/drivers/bus/ti-sysc.c
+@@ -1415,6 +1415,14 @@ static int sysc_reinit_module(struct sysc *ddata, bool leave_enabled)
+ 	return error;
+ }
+ 
++#define SYSC_OMAP3_WDT2		0x48314000
++
++/* For tests: leave the clocks of the OMAP3 watchdog on in suspend */
++bool ti_sysc_wdt_in_suspend;
++EXPORT_SYMBOL_GPL(ti_sysc_wdt_in_suspend);
++module_param_named(wdt_in_suspend, ti_sysc_wdt_in_suspend, bool, 0644);
++MODULE_PARM_DESC(wdt_in_suspend, "keep the OMAP3 watchdog running in suspend");
++
+ static int __maybe_unused sysc_noirq_suspend(struct device *dev)
+ {
+ 	struct sysc *ddata;
+@@ -1427,6 +1435,9 @@ static int __maybe_unused sysc_noirq_suspend(struct device *dev)
+ 	if (!ddata->enabled)
+ 		return 0;
+ 
++	if (ti_sysc_wdt_in_suspend && ddata->module_pa == SYSC_OMAP3_WDT2)
++		return 0;
++
+ 	ddata->needs_resume = 1;
+ 
+ 	return sysc_runtime_suspend(dev);
+diff --git a/drivers/watchdog/omap_wdt.c b/drivers/watchdog/omap_wdt.c
+index c60bc678262..eddb9ce6b49 100644
+--- a/drivers/watchdog/omap_wdt.c
++++ b/drivers/watchdog/omap_wdt.c
+@@ -40,6 +40,7 @@
+ #include <linux/pm_runtime.h>
+ #include <linux/stringify.h>
+ #include <linux/platform_data/omap-wd-timer.h>
++#include <linux/platform_data/ti-sysc.h>
+ 
+ #include "omap_wdt.h"
+ 
+@@ -64,6 +65,7 @@ struct omap_wdt_dev {
+ 	void __iomem    *base;          /* physical */
+ 	struct device   *dev;
+ 	bool		omap_wdt_users;
++	bool		runs_in_suspend;
+ 	int		wdt_trgr_pattern;
+ 	struct mutex	lock;		/* to avoid races with PM */
+ };
+@@ -324,7 +326,10 @@ static int omap_wdt_suspend(struct platform_device *pdev, pm_message_t state)
+ 	struct omap_wdt_dev *wdev = platform_get_drvdata(pdev);
+ 
+ 	mutex_lock(&wdev->lock);
+-	if (wdev->omap_wdt_users) {
++	wdev->runs_in_suspend = wdev->omap_wdt_users && ti_sysc_wdt_in_suspend;
++	if (wdev->runs_in_suspend) {
++		omap_wdt_reload(wdev);
++	} else if (wdev->omap_wdt_users) {
+ 		omap_wdt_disable(wdev);
+ 		pm_runtime_put_sync(wdev->dev);
+ 	}
+@@ -338,7 +343,9 @@ static int omap_wdt_resume(struct platform_device *pdev)
+ 	struct omap_wdt_dev *wdev = platform_get_drvdata(pdev);
+ 
+ 	mutex_lock(&wdev->lock);
+-	if (wdev->omap_wdt_users) {
++	if (wdev->runs_in_suspend) {
++		omap_wdt_reload(wdev);
++	} else if (wdev->omap_wdt_users) {
+ 		pm_runtime_get_sync(wdev->dev);
+ 		omap_wdt_enable(wdev);
+ 		omap_wdt_reload(wdev);
+diff --git a/include/linux/platform_data/ti-sysc.h b/include/linux/platform_data/ti-sysc.h
+index d8f15770a52..34c8b8837a1 100644
+--- a/include/linux/platform_data/ti-sysc.h
++++ b/include/linux/platform_data/ti-sysc.h
+@@ -168,4 +168,6 @@ struct ti_sysc_platform_data {
+ 			       const struct ti_sysc_cookie *cookie);
+ };
+ 
++extern bool ti_sysc_wdt_in_suspend;
++
+ #endif	/* __TI_SYSC_DATA_H__ */

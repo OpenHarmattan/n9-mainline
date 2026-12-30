@@ -1,7 +1,7 @@
 From 37a9d08896d33e840ec44847c5c542307a8f1f5b Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 24 Dec 2026 15:01:23 +0100
-Subject: [PATCH 094/124] HSI: omap_ssi_port: Disarm finished messages when a
+Subject: [PATCH 094/126] HSI: omap_ssi_port: Disarm finished messages when a
  client leaves
 
 After the last word of a write is in the buffer, or the DMA of a message

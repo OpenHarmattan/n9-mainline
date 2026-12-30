@@ -1,0 +1,127 @@
+From b7734b58475b8214a9576457d2d996cec680f57c Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 30 Dec 2026 17:02:38 +0100
+Subject: [PATCH 122/126] ARM: OMAP3: PM: Check in suspend too if CORE may go
+ OFF
+
+Idle asks omap3_core_off_allowed() before it lets CORE go OFF: DPLL3 has to
+be able to stop on 3630 (SPRZ319 advisory 1.84), and the domains that CORE
+OFF resets have to go OFF as well. Suspend did not ask. It would only have
+noticed a DPLL3 that cannot stop, right before the WFI.
+
+Ask in suspend as well, and use the limits of idle: without CORE OFF, CORE
+and PER go to retention and the MPU may still go OFF. Judge the result by
+the states that were programmed in the end, not by the ones wished for.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ arch/arm/mach-omap2/pm34xx.c | 65 ++++++++++++++++++++++++++++++++++--
+ 1 file changed, 62 insertions(+), 3 deletions(-)
+
+diff --git a/arch/arm/mach-omap2/pm34xx.c b/arch/arm/mach-omap2/pm34xx.c
+index b8bf3f18be5..693bed2fadc 100644
+--- a/arch/arm/mach-omap2/pm34xx.c
++++ b/arch/arm/mach-omap2/pm34xx.c
+@@ -50,6 +50,7 @@
+ #include "sram.h"
+ #include "control.h"
+ #include "gpio-pads-3xxx.h"
++#include "idle-policy-3xxx.h"
+ #include "vc.h"
+ 
+ /* pm34xx errata defined in pm.h */
+@@ -60,6 +61,7 @@ struct power_state {
+ 	u32 next_state;
+ #ifdef CONFIG_SUSPEND
+ 	u32 saved_state;
++	u32 target;		/* of this suspend, next_state or higher */
+ #endif
+ 	struct list_head node;
+ };
+@@ -609,6 +611,57 @@ static void omap3_pm_idle(void)
+ }
+ 
+ #ifdef CONFIG_SUSPEND
++static struct power_state *omap3_power_state(struct powerdomain *pwrdm)
++{
++	struct power_state *pwrst;
++
++	list_for_each_entry(pwrst, &pwrst_list, node)
++		if (pwrst->pwrdm == pwrdm)
++			return pwrst;
++
++	return NULL;
++}
++
++/*
++ * Turn CORE OFF into retention if it is not allowed now, as in idle, and with
++ * it PER OFF. The targets have to be programmed already, as
++ * omap3_core_off_allowed() reads the next states of the other domains.
++ */
++static int omap3_suspend_limit_core_off(void)
++{
++	struct power_state *mpu = omap3_power_state(mpu_pwrdm);
++	struct power_state *core = omap3_power_state(core_pwrdm);
++	struct power_state *per = omap3_power_state(per_pwrdm);
++	struct omap3_idle_want want;
++	bool core_off_ok;
++
++	if (!mpu || !core || !per)
++		return 0;
++
++	core_off_ok = core->target == PWRDM_POWER_OFF &&
++		      omap3_core_off_allowed();
++	if (core->target == PWRDM_POWER_OFF && !core_off_ok)
++		pr_info("PM: suspend: CORE OFF refused, using retention\n");
++
++	want.mpu = mpu->target;
++	want.core = core->target;
++	want.per = per->target;
++	want = omap3_idle_limit(want, true, core_off_ok);
++
++	if (want.core != core->target) {
++		core->target = want.core;
++		if (omap_set_pwrdm_state(core_pwrdm, core->target))
++			return -EINVAL;
++	}
++	if (want.per != per->target) {
++		per->target = want.per;
++		if (omap_set_pwrdm_state(per_pwrdm, per->target))
++			return -EINVAL;
++	}
++
++	return 0;
++}
++
+ static int omap3_pm_suspend(void)
+ {
+ 	struct power_state *pwrst;
+@@ -618,9 +671,15 @@ static int omap3_pm_suspend(void)
+ 	list_for_each_entry(pwrst, &pwrst_list, node)
+ 		pwrst->saved_state = pwrdm_read_next_pwrst(pwrst->pwrdm);
+ 	/* Set ones wanted by suspend */
++	list_for_each_entry(pwrst, &pwrst_list, node)
++		pwrst->target = pwrst->next_state;
+ 	list_for_each_entry(pwrst, &pwrst_list, node) {
+-		if (omap_set_pwrdm_state(pwrst->pwrdm, pwrst->next_state))
++		if (omap_set_pwrdm_state(pwrst->pwrdm, pwrst->target))
+ 			goto restore;
++	}
++	if (omap3_suspend_limit_core_off())
++		goto restore;
++	list_for_each_entry(pwrst, &pwrst_list, node) {
+ 		if (pwrdm_clear_all_prev_pwrst(pwrst->pwrdm))
+ 			goto restore;
+ 	}
+@@ -633,9 +692,9 @@ static int omap3_pm_suspend(void)
+ 	/* Restore next_pwrsts */
+ 	list_for_each_entry(pwrst, &pwrst_list, node) {
+ 		state = pwrdm_read_prev_pwrst(pwrst->pwrdm);
+-		if (state > pwrst->next_state) {
++		if (state > pwrst->target) {
+ 			pr_info("Powerdomain (%s) didn't enter target state %d\n",
+-				pwrst->pwrdm->name, pwrst->next_state);
++				pwrst->pwrdm->name, pwrst->target);
+ 			ret = -1;
+ 		}
+ 		omap_set_pwrdm_state(pwrst->pwrdm, pwrst->saved_state);

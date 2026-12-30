@@ -38,11 +38,11 @@
 - Consumes: `omap3_idle_limit(struct omap3_idle_want want, bool off_mode, bool core_off_ok)`, `bool omap3_core_off_allowed(void)`.
 - Produces: `u32 omap3_suspend_off_budget`, in debugfs as `pm_debug/suspend_off_budget`; the kernel message `PM: suspend: CORE OFF refused, using retention`.
 
-- [ ] **Step 1:** Add the suspend cases to `idle_policy_test.c`: `S(OFF, OFF, OFF)` with `off_mode` true and `core_off_ok` false gives `S(OFF, RET, RET)`, and `S(RET, RET, RET)` stays as it is with all four flag combinations. Run `python3 -I scripts/test_idle_policy.py`: `ok`. The rule itself does not change, so this pins it for its second user.
-- [ ] **Step 2:** Upstream-style patch "ARM: OMAP3: PM: Check in suspend too if CORE may go OFF". In `omap3_pm_suspend()`: keep the target of each domain in a new field `target` of `struct power_state`, set from `next_state`; program all targets, then call `omap3_core_off_allowed()`, because it reads the next states of DSS and USBHOST. If CORE's target is OFF and the answer is no, pass MPU, CORE and PER through `omap3_idle_limit()`, program the changed targets again and print the message above. The loop at `restore:` compares with `target`, not `next_state`.
-- [ ] **Step 3:** Move the budget out of `omap3_core_off_allowed()` in the LOCAL patch: `omap3_enter_idle_bm()` checks `omap3_core_off_budget`, `omap3_pm_suspend()` checks `omap3_suspend_off_budget`. `omap_sram_idle(rcuidle)` takes one from the idle budget if `rcuidle` is true, else from the suspend budget. With a suspend budget of 0 every target is retention, as today.
-- [ ] **Step 4:** In the same LOCAL patch remove the line that forces `next_state` back to retention in `omap3_pm_off_mode_enable()`. `pm_debug/*/suspend` still refuses OFF. Correct the commit message, which says that suspend keeps using retention.
-- [ ] **Step 5:** Build with `scripts/dev.sh scripts/build-kernel.sh`: no new warnings. `scripts/checkpatch.pl` is clean on each new or changed patch.
+- [x] **Step 1:** Add the suspend cases to `idle_policy_test.c`: `S(OFF, OFF, OFF)` with `off_mode` true and `core_off_ok` false gives `S(OFF, RET, RET)`, and `S(RET, RET, RET)` stays as it is with all four flag combinations. Run `python3 -I scripts/test_idle_policy.py`: `ok`. The rule itself does not change, so this pins it for its second user.
+- [x] **Step 2:** Upstream-style patch "ARM: OMAP3: PM: Check in suspend too if CORE may go OFF". In `omap3_pm_suspend()`: keep the target of each domain in a new field `target` of `struct power_state`, set from `next_state`; program all targets, then call `omap3_core_off_allowed()`, because it reads the next states of DSS and USBHOST. If CORE's target is OFF and the answer is no, pass MPU, CORE and PER through `omap3_idle_limit()`, program the changed targets again and print the message above. The loop at `restore:` compares with `target`, not `next_state`.
+- [x] **Step 3:** Move the budget out of `omap3_core_off_allowed()` in the LOCAL patch: `omap3_enter_idle_bm()` checks `omap3_core_off_budget`, `omap3_pm_suspend()` checks `omap3_suspend_off_budget`. `omap_sram_idle(rcuidle)` takes one from the idle budget if `rcuidle` is true, else from the suspend budget. With a suspend budget of 0 every target is retention, as today.
+- [x] **Step 4:** In the same LOCAL patch remove the line that forces `next_state` back to retention in `omap3_pm_off_mode_enable()`. `pm_debug/*/suspend` still refuses OFF. Correct the commit message, which says that suspend keeps using retention.
+- [x] **Step 5:** Build with `scripts/dev.sh scripts/build-kernel.sh`: no new warnings. `scripts/checkpatch.pl` is clean on each new or changed patch.
 
 ### Task 2: The watchdog as safety net, power key in rescue (PC)
 
@@ -51,10 +51,10 @@
 **Interfaces:**
 - Produces: `/sys/module/ti_sysc/parameters/wdt_in_suspend` (bool, 0644, 0 at boot), exported as `bool ti_sysc_wdt_in_suspend`.
 
-- [ ] **Step 1:** LOCAL patch "LOCAL: watchdog: omap_wdt: Keep it running in suspend for tests". With the switch on, `omap_wdt_suspend()` calls `omap_wdt_reload()` and does not disable it or drop the runtime PM count, and `omap_wdt_resume()` only reloads. `sysc_noirq_suspend()` returns 0 before `needs_resume` is set for the module at 0x48314000. Both callbacks must act on the value read at suspend, so that a change in between cannot unbalance the runtime PM count.
-- [ ] **Step 2:** `twl4030_wdt` stays off in suspend: one net is enough, and it is not reached without I2C.
-- [ ] **Step 3:** `CONFIG_INPUT_TWL4030_PWRBUTTON=y`, as rescue loads no modules. Its interrupt comes through the TWL's, which is already set to wake the system.
-- [ ] **Step 4:** Build, `checkpatch`, keep `build/zImage-n9-v67`, `-rescue` and `build/modules-v67`. Export the patches with the LOCAL ones last. All PC tests pass, commit.
+- [x] **Step 1:** LOCAL patch "LOCAL: watchdog: omap_wdt: Keep it running in suspend for tests". With the switch on, `omap_wdt_suspend()` calls `omap_wdt_reload()` and does not disable it or drop the runtime PM count, and `omap_wdt_resume()` only reloads. `sysc_noirq_suspend()` returns 0 before `needs_resume` is set for the module at 0x48314000. Both callbacks must act on the value read at suspend, so that a change in between cannot unbalance the runtime PM count.
+- [x] **Step 2:** `twl4030_wdt` stays off in suspend: one net is enough, and it is not reached without I2C.
+- [x] **Step 3:** `CONFIG_INPUT_TWL4030_PWRBUTTON=y`, as rescue loads no modules. `CONFIG_WATCHDOG_SYSFS=y`, so that the script can see that the watchdog runs. Its interrupt comes through the TWL's, which is already set to wake the system.
+- [x] **Step 4:** Build, `checkpatch`, keep `build/zImage-n9-v67`, `-rescue` and `build/modules-v67`. Export the patches with the LOCAL ones last. All PC tests pass, commit.
 
 ### Task 3: The test script (PC)
 
@@ -63,7 +63,7 @@
 **Interfaces:**
 - Produces: `scripts/suspend-test.sh dry | ret N | wdt ret | wdt off | off N [--parked] | key | usb | long SECONDS | fetch`. The phone part runs detached from `/tmp/suspend.sh` and logs to `/tmp/suspend.log`; `fetch` saves log, `dmesg` and pstore to `build/hw/suspend-DATE/`.
 
-- [ ] **Step 1:** Write the failing tests in `test_suspend_test.py`:
+- [x] **Step 1:** Write the failing tests in `test_suspend_test.py`:
   - `test_refuses_mounted_emmc`, `test_refuses_low_battery` (50 % refused, 51 % accepted): no write to `/sys/power/state`.
   - `test_refuses_without_alarm`: the alarm reads back empty, no sleep; `wdt` sleeps without one.
   - `test_refuses_dead_watchdog`: `wdt_in_suspend` is missing or reads back `N`, no sleep in any mode but `dry` and `long`.
@@ -71,9 +71,9 @@
   - `test_wrong_checksum_stops`: no second sleep after a wrong checksum.
   - `test_switches_off_at_the_end`: both budgets, `enable_off_mode` and `wdt_in_suspend` are 0 after a normal end, a cable that comes back early and an error.
   - `test_kmsg_first`: the line `suspend-test: MODE k/N` is written before each sleep.
-- [ ] **Step 2:** Run `python3 -I scripts/test_suspend_test.py`: it fails, as there is no script.
-- [ ] **Step 3:** Write the script. For each sleep it records: `/sys/power/pm_wakeup_irq`, RTC time before and after, the OFF and RET counts of MPU, CORE and PER from `pm_debug/count`, `secure_ram_saves` and `_fails`, `current_now` right after the wake-up and 2 s later, the checksum, and new kernel messages. It sets `printk`'s `console_suspend` to N. `--parked` sets the low half of 0x48002a18 to 0x011f and checks it after each wake-up; without it the pad must read 0x0100. `dry` writes each of `freezer devices platform processors core` to `/sys/power/pm_test`, then `none`.
-- [ ] **Step 4:** Tests pass, ShellCheck is clean, commit.
+- [x] **Step 2:** Run `python3 -I scripts/test_suspend_test.py`: it fails, as there is no script.
+- [x] **Step 3:** Write the script. For each sleep it records: `/sys/power/pm_wakeup_irq`, RTC time before and after, the OFF and RET counts of MPU, CORE and PER from `pm_debug/count`, `secure_ram_saves` and `_fails`, `current_now` right after the wake-up and 2 s later, the checksum, and new kernel messages. It sets `printk`'s `console_suspend` to N. `--parked` sets the low half of 0x48002a18 to 0x011f and checks it after each wake-up; without it the pad must read 0x0100. `dry` writes each of `freezer devices platform processors core` to `/sys/power/pm_test`, then `none`.
+- [x] **Step 4:** Tests pass, ShellCheck is clean, commit.
 
 ### Task 4: Suspend to retention on the phone
 
