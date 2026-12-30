@@ -298,10 +298,12 @@ the reference port, TI's TRM (SPRUGN4S) and errata (SPRZ319F), and the logs so f
   27 s, before the alarm at 45 s. pstore empty and `PRM_RSTST` 0 afterwards. With the cable out the owner saw a restart after
   about 70 to 80 s, by feel, and in a repeat the steady LED of a boot about 45 s after the flash. With the alarm moved from 45 to 90 s (`wdt ret --late`)
   it was 92 s.
-- **So with the cable out the SoC's watchdog does not reset a sleeping phone; its reset only comes once something wakes the SoC.** Timed by the owner, no log. It still helps against a hang
-  after the wake-up. Why is not known; perhaps the reset needs the oscillator, which stops in this state.
+- **So with the cable out a sleeping phone comes back only with the alarm, not with the SoC's watchdog.** Timed by the owner, no log.
 - **v73** (`n9-v73`) therefore also keeps the TWL's watchdog running in suspend (30 s, in the power chip), with the same switch; mainline stops it. Maemo Leste has a patch (0021) that
-  keeps it running too. Not tested on the phone yet. **No OFF test before `wdt ret --late` has passed on v73.**
+  keeps it running too. Boots cleanly, dry run passed
+  (`v73-20261230-203937-boot/`, `suspend-20261230-204039/`). **`wdt ret --late` on v73, cable out: 93 s, so again the alarm.**
+- Two watchdogs failing alike is unlikely. Other explanation, not tested: they reset in time, but without a cable the phone then switches off, and the alarm switches it on again. Every watchdog
+  reset before was seen with the cable in. `build/wdt-awake.sh` tests that without a sleep. **No OFF test before this is clear.**
 - Also seen, not fatal: `WARNING: omap_overlay.c:123` when the display suspends. Not looked into.
 - Not the cause, from the code: the 32 kHz counter's clock, which its driver holds itself.
 
