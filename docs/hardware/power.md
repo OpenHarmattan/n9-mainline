@@ -72,7 +72,25 @@ after 9.6 ms. With it set, every one lasts until the timer. v64d rescue, `offab-
 
     Few samples, so the 2.5 mA are rough. Estimated from these averages and the 5 mA of long sleeps: one CORE OFF costs about 1.5 to 2.3 mAs, so
     it pays only for sleeps longer than about 0.2 to 0.3 s. That is an estimate for the idle table's target residency, not a measurement.
+  - **Correction, from the v66 run below: most of these 2.5 mA are not CORE OFF's.** The DPLL3 phases also had `enable_off_mode` at 0.
   - Not tested: longer runs, wake-up by keys and USB from this OFF, `reboot` after it, Debian.
+- **v66 (clean series) in rescue: works, but never uses CORE OFF** (`offv66-20261230-163633/`, one boot, cable out, checksums right, no reset). Read
+  back after boot: `sys_nirq` pad 0x4118, no pull-ups on `sdrc_cke0/1`, C7's residency 300 ms. A sample every 2 s:
+
+  | Phase | CORE OFF | mA | Average |
+  |---|---|---|---|
+  | OFF mode on, quiet, 20 s twice | 0 | 9 9 9 12 13 9 9 9 9 9; ten times 9 | **9.7, 9.0** |
+  | OFF mode on, cursor blinking, 12 s | 0 | 12 9 10 10 9 12 | 10.3 |
+  | OFF mode off, quiet, 8 s | 0 | 11 12 16 12 | 12.8 |
+  | OFF mode off, cursor blinking, 8 s | 0 | 12 12 13 16 | 13.2 |
+
+  - **About 3 mA come from OFF mode without CORE OFF:** with `enable_off_mode` 1 the MPU, IVA2, DSS, CAM and USBHOST go OFF, with CORE in retention. Which
+    of them it is was not separated.
+  - **Why no CORE OFF:** the `menu` governor's guess never reached 300 ms (C7 used 0 times), although about half of the quiet sleeps were longer.
+    It goes by the last intervals, which are mixed.
+  - **So CORE OFF in idle gains nothing yet:** quiet 9.2 mA with it (v65d) against 9.0 and 9.7 without. New estimate, against 9 mA instead of 12: one CORE OFF
+    costs 1.5 to 2.2 mAs, saves 4 mA while it lasts, and so pays only from about 0.4 to 0.6 s on. What the charge is spent on is not known. The
+    way out takes 13.4 ms after the timer, from retention 4.6.
 - Whether the oscillator stops was not measured either.
 - The sections below are the way there. Their "reason open" and lists of suspects are from before this result.
 

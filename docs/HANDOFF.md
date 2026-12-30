@@ -6,7 +6,7 @@ decisions in [decisions.md](decisions.md). Everything older is in [history.md](h
 **Last updated: 2026-12-30.** Baseline: Linux v7.4 + 97 patches, kernel version **v50** (branch `n9-v50` in
 `external/linux`, image `build/zImage-n9-v50`, rescue image `build/zImage-n9-v50-rescue`). `main` has **v54**, 110
 patches, merged on 2026-12-29 (OFF is off by default); it has not run Debian yet. Work in progress: **v66**, 124 patches, on
-branch `n9-off-mode-2` (kernel branch `n9-v66`), built and not yet run; v55 to v59 ran in rescue, v56 to v59 as the diagnostic images v56d to v59d, and v59 once in Debian. Do not use v56: its idle table keeps CORE awake.
+branch `n9-off-mode-2` (kernel branch `n9-v66`), ran once in rescue; v55 to v59 ran in rescue, v56 to v59 as the diagnostic images v56d to v59d, and v59 once in Debian. Do not use v56: its idle table keeps CORE awake.
 
 ## Start here: OFF mode
 
@@ -37,13 +37,14 @@ branch `n9-off-mode-2` (kernel branch `n9-v66`), built and not yet run; v55 to v
     proven: about 5 CORE OFF a second, each too short (0.22 s at most) to pay for its way in and out.
   - **In long sleeps OFF draws 5 mA** (4 of 4, about 5 s each; the DPLL3 stop alone 12). **The blinking console cursor wakes the phone every 0.21 s**, also
     with the screen dark. It can be switched off (`fbcon/cursor_blink`).
-  - **With the cursor quiet OFF saves for the first time:** about 9.2 mA against 11.7 with the DPLL3 stop (few samples). One CORE OFF pays only for sleeps
-    longer than about 0.2 to 0.3 s (estimate).
-  - **v66** (built, checks on the PC passed, **not yet run**) = v59 + five patches: the EMU fix, `&sham` off, the `sys_nirq` wake-up bit, no pull-ups on
-    `sdrc_cke0/1`, and on the N9 CORE OFF only for sleeps of 300 ms or longer. No diagnostic switches. OFF is still disabled at boot. Image
+  - **Where the saving is (v66, 2026-12-30):** OFF mode without any CORE OFF gives a steady 9 mA against 12 to 13, as the MPU and unused domains go OFF. CORE OFF in
+    idle adds nothing to that yet: one costs about 1.5 to 2.2 mAs and pays only from about 0.4 to 0.6 s on (estimate). In sleeps of 5 s it draws 5 mA.
+  - **v66** (ran in rescue once, no errors; Debian has not run it) = v59 + five patches: the EMU fix, `&sham` off, the `sys_nirq` wake-up bit, no pull-ups on
+    `sdrc_cke0/1`, and on the N9 CORE OFF only for sleeps of 300 ms or longer, **which in practice means never**. No diagnostic switches. OFF is still disabled at boot. Image
     `build/zImage-n9-v66-rescue`, modules `build/modules-v66`.
-  - **Next, proposed (the owner decides):** v66 in rescue: (1) both pads and C7's residency read back, then a longer current run with the cursor quiet and
-    blinking (`build/off-v66-host.sh`, `off-v66-collect.sh`). (2) The four wake-ups from OFF, `reboot` after it. (3) The cursor off while the screen is dark, as a setting or a patch.
+  - **Next, proposed (the owner decides):** (1) Correct the numbers in the C7 patch (its comment and message say 0.2 to 0.3 s and "about 9 mA with 2 a second",
+    from before the v66 run). (2) CORE OFF for suspend (`mem`), where sleeps are long: a design first, as the stages 5 to 7 plan excludes it and the
+    kernel refuses it now. (3) `enable_off_mode` without CORE OFF under Debian, for the 3 mA. (4) The wake-ups from OFF and `reboot` after it.
   - **How to test:** v64d rescue, on it `build/off-ana.sh` (phone), `off-ana-host.sh` (PC: boot and arm) and `off-ana-collect.sh` (PC: wait for the cable,
     fetch, evaluate with `off-wake-sum.py`); `build/resc.sh` runs a command on the phone. They park the pad of `sys_off_mode` (0x48002a18, low half
     0x011f), so no supply is cut, and remove the pull-ups of `sdrc_cke0/1`, which v66 does itself. `/sys/module/pm34xx/parameters/off_last` takes `address,mask,value` for the WFI only.
@@ -69,7 +70,7 @@ branch `n9-off-mode-2` (kernel branch `n9-v66`), built and not yet run; v55 to v
 - **Merge and push (2026-12-30):** `n9-off-mode-2` is pushed as a backup, not merged: see the open points above. The diagnostic kernel branches
   and the scripts and logs in `build/` are only on the owner's PC.
 - The owner has not decided which version becomes the next baseline (now v50); its kernel branch is then published.
-- State on 2026-12-30: phone on the cable, running v65d rescue with OFF disabled, its `sys_off_mode` pad connected. v65d is v64d + the `sys_nirq` patch.
+- State on 2026-12-30: phone on the cable, running v66 rescue with OFF disabled. v65d is v64d + the `sys_nirq` patch.
 
 ## Goal
 
