@@ -144,10 +144,10 @@ while [ $k -lt "$N" ]; do
     echo 0 >$R/wakealarm
     echo "+$ALARM" >$R/wakealarm; [ -n "$(cat $R/wakealarm)" ] || err "no RTC alarm, not going to sleep"
     [ $OFF = 0 ] || { echo 1 >$D/enable_off_mode; echo 1 >$D/suspend_off_budget; }
-    sleep_once "$L"
+    ma0=$(cat "$B/current_now"); sleep_once "$L"
     echo 0 >$D/suspend_off_budget; echo 0 >$D/enable_off_mode
     sleep 2; ma2=$(cat "$B/current_now")
-    echo "SLEEP $L rc $rc, $s s, wake irq $(cat /sys/power/pm_wakeup_irq 2>/dev/null), mA $((-ma / 1000)) then $((-ma2 / 1000)), $((mv / 1000)) mV," \
+    echo "SLEEP $L rc $rc, $s s, wake irq $(cat /sys/power/pm_wakeup_irq 2>/dev/null), mA before $((-ma0 / 1000)), at wake-up $((-ma / 1000)), then $((-ma2 / 1000)), $((mv / 1000)) mV," \
         "MPU CORE PER OFF, CORE RET: $c0 -> $(count mpu OFF) $(count core OFF) $(count per OFF) $(count core RET)," \
         "up $u0 -> $(now), pad $(busybox devmem $PAD)"
     check "$L"
