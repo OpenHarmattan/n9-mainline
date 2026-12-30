@@ -1,0 +1,32 @@
+From d6214bc129b4a1b4be7ebc826ffcf013615112b9 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 30 Dec 2026 12:15:14 +0100
+Subject: [PATCH 118/124] ARM: dts: omap3-n950-n9: disable the SHA1/MD5
+ accelerator
+
+Nothing on these phones uses it, but its interface clock stays on and
+the module never goes idle: CM_IDLEST1_CORE bit 27 reads 0. Disabled, it
+reads 1. The 6.18 port by zsavajji does the same, and reports that
+Nokia's kernel has the module off and idle too.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ arch/arm/boot/dts/ti/omap/omap3-n950-n9.dtsi | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/arch/arm/boot/dts/ti/omap/omap3-n950-n9.dtsi b/arch/arm/boot/dts/ti/omap/omap3-n950-n9.dtsi
+index 25aee960808..34694ee2253 100644
+--- a/arch/arm/boot/dts/ti/omap/omap3-n950-n9.dtsi
++++ b/arch/arm/boot/dts/ti/omap/omap3-n950-n9.dtsi
+@@ -512,3 +512,11 @@ &aes1_target {
+ &aes2_target {
+ 	status = "disabled";
+ };
++
++/*
++ * Without a driver its interface clock stays on and it never goes idle. The
++ * stock kernel kept it off.
++ */
++&sham {
++	status = "disabled";
++};

@@ -1,7 +1,7 @@
 From f20284176c92c6a49259b082a6d5f6763cf84b25 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 22:46:19 +0100
-Subject: [PATCH 024/119] Bluetooth: hci_sync: Don't fail init on broken LE
+Subject: [PATCH 024/124] Bluetooth: hci_sync: Don't fail init on broken LE
  Read Supported States
 
 HCI_QUIRK_BROKEN_LE_STATES tells the core not to trust le_states, but

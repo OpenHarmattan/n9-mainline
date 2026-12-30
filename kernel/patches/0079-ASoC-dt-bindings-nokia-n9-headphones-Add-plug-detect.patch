@@ -1,7 +1,7 @@
 From a34ce632c35fc2b240084272a61958a23f0d67a9 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 23 Dec 2026 18:49:34 +0100
-Subject: [PATCH 079/119] ASoC: dt-bindings: nokia,n9-headphones: Add plug
+Subject: [PATCH 079/124] ASoC: dt-bindings: nokia,n9-headphones: Add plug
  detection
 
 The headphone socket has a detection line that tells whether a plug is

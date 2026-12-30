@@ -1,7 +1,7 @@
 From 5ece1d2b803473401ddf464c6ae117657386daa3 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 29 Dec 2026 21:03:01 +0100
-Subject: [PATCH 114/119] mfd: twl4030-power: Add the scripts and sleep states
+Subject: [PATCH 114/124] mfd: twl4030-power: Add the scripts and sleep states
  of the Nokia N9
 
 For OFF mode the TWL5031 has to turn VDD1 and VDD2 off when the SoC asserts

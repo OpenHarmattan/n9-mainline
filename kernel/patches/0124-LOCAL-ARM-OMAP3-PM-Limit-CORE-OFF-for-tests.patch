@@ -1,7 +1,7 @@
-From d873b05ec9d6bdf98c3a8060bcce47567c64f135 Mon Sep 17 00:00:00 2001
+From 9c41af4b937f81464e22b3c6ecaeb49c04a8db8a Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 29 Dec 2026 17:35:09 +0100
-Subject: [PATCH 119/119] LOCAL: ARM: OMAP3: PM: Limit CORE OFF for tests
+Subject: [PATCH 124/124] LOCAL: ARM: OMAP3: PM: Limit CORE OFF for tests
 
 CORE OFF is new on the Nokia N9. Let pm_debug/core_off_budget set how many
 entries may follow. It is 0 at boot, so that pm_debug/enable_off_mode alone
@@ -52,7 +52,7 @@ index ef633fab20d..11d8c114a49 100644
  extern u32 omap3_secure_ram_save_ret;
  extern void omap3_pm_off_mode_enable(int);
 diff --git a/arch/arm/mach-omap2/pm34xx.c b/arch/arm/mach-omap2/pm34xx.c
-index b30da3458c7..592738477f1 100644
+index b8bf3f18be5..5846879b79b 100644
 --- a/arch/arm/mach-omap2/pm34xx.c
 +++ b/arch/arm/mach-omap2/pm34xx.c
 @@ -331,6 +331,9 @@ static void omap34xx_save_context(u32 *save)
@@ -75,7 +75,7 @@ index b30da3458c7..592738477f1 100644
  	/*
  	 * Erratum i583: valable for ES rev < Es1.2 on 3630.
  	 * CORE OFF mode is not supported in a stable form, restrict
-@@ -515,6 +521,9 @@ __cpuidle void omap_sram_idle(bool rcuidle)
+@@ -519,6 +525,9 @@ __cpuidle void omap_sram_idle(bool rcuidle)
  		}
  	}
  
@@ -85,7 +85,7 @@ index b30da3458c7..592738477f1 100644
  	if (rcuidle)
  		ct_cpuidle_enter();
  
-@@ -697,6 +706,8 @@ void omap3_pm_off_mode_enable(int enable)
+@@ -709,6 +718,8 @@ void omap3_pm_off_mode_enable(int enable)
  			pwrst->next_state = state;
  		}
  		omap_set_pwrdm_state(pwrst->pwrdm, pwrst->next_state);

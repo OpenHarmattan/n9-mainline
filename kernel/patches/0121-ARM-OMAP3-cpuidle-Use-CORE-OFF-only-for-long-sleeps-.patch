@@ -1,0 +1,47 @@
+From 27917629379c1535be15f8f065cc6b8313dfe14d Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 30 Dec 2026 15:54:00 +0100
+Subject: [PATCH 121/124] ARM: OMAP3: cpuidle: Use CORE OFF only for long
+ sleeps on the Nokia N9
+
+C7 (MPU OFF + CORE OFF) has a target residency of 30 ms, so it is used
+for sleeps that cost more than they save. Measured on the N9 at the
+battery, with the TWL cutting VDD1 and VDD2: 5 mA in sleeps of 5 s and
+about 12 mA with 5 CORE OFF a second, no better than the 12 mA without
+CORE OFF. With 2 a second it was about 9 mA. So one CORE OFF costs 1.5 to
+2.3 mAs and pays only from 0.2 to 0.3 s on.
+
+Raise the target residency of C7 to 300 ms on the N9.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ arch/arm/mach-omap2/cpuidle34xx.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/arch/arm/mach-omap2/cpuidle34xx.c b/arch/arm/mach-omap2/cpuidle34xx.c
+index 95506005d91..9d494d46ca9 100644
+--- a/arch/arm/mach-omap2/cpuidle34xx.c
++++ b/arch/arm/mach-omap2/cpuidle34xx.c
+@@ -22,6 +22,7 @@
+ #include <linux/sched.h>
+ #include <linux/cpuidle.h>
+ #include <linux/export.h>
++#include <linux/of.h>
+ #include <linux/cpu_pm.h>
+ #include <asm/cpuidle.h>
+ 
+@@ -393,6 +394,14 @@ int __init omap3_idle_init(void)
+ 	if (!mpu_pd || !core_pd || !per_pd || !cam_pd)
+ 		return -ENODEV;
+ 
++	/*
++	 * On the N9 a CORE OFF pays only for sleeps longer than about 0.2 to
++	 * 0.3 s: estimated from the battery current with 2 and 5 CORE OFF a
++	 * second and in sleeps of 5 s.
++	 */
++	if (of_machine_is_compatible("nokia,omap3-n9"))
++		omap3_idle_driver.states[ARRAY_SIZE(omap3_idle_data) - 1].target_residency = 300000;
++
+ 	if (cpu_is_omap3430())
+ 		return cpuidle_register(&omap3430_idle_driver, NULL);
+ 	else

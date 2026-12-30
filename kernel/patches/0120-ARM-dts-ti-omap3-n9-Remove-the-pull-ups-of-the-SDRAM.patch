@@ -1,0 +1,45 @@
+From bcf0534dafe20cbda04721d753a1d6e738aa4d64 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 30 Dec 2026 15:54:00 +0100
+Subject: [PATCH 120/124] ARM: dts: ti: omap3-n9: Remove the pull-ups of the
+ SDRAM's clock enables
+
+The SDRAM must see its clock enable low to stay in self-refresh while
+CORE is OFF. The pads of sdrc_cke0 and sdrc_cke1 have a pull-up when the
+kernel starts. Nokia's board file sets both to a plain output, with the
+comment "Ensure SDRC pins are mux'd for self-refresh", and so does the
+6.18 port by zsavajji. Do the same.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ arch/arm/boot/dts/ti/omap/omap3-n9.dts | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm/boot/dts/ti/omap/omap3-n9.dts b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+index 99970dff763..c652bf48dfa 100644
+--- a/arch/arm/boot/dts/ti/omap/omap3-n9.dts
++++ b/arch/arm/boot/dts/ti/omap/omap3-n9.dts
+@@ -114,7 +114,7 @@ sound-dac33 {
+ 
+ &omap3_pmx_core {
+ 	pinctrl-names = "default";
+-	pinctrl-0 = <&wakeup_pins>;
++	pinctrl-0 = <&wakeup_pins &sdrc_pins>;
+ 
+ 	/* Interrupts of chips whose drivers do not mux them, as Nokia had them */
+ 	wakeup_pins: wakeup-pins {
+@@ -125,6 +125,14 @@ OMAP3_CORE1_IOPAD(0x211a, PIN_INPUT | PIN_OFF_WAKEUPENABLE | MUX_MODE4) /* gpio
+ 		>;
+ 	};
+ 
++	/* No pull-ups: the SDRAM stays in self-refresh while CORE is OFF */
++	sdrc_pins: sdrc-pins {
++		pinctrl-single,pins = <
++			OMAP3_CORE1_IOPAD(0x2262, PIN_OUTPUT | MUX_MODE0) /* sdrc_cke0 */
++			OMAP3_CORE1_IOPAD(0x2264, PIN_OUTPUT | MUX_MODE0) /* sdrc_cke1 */
++		>;
++	};
++
+ 	dsi_pins: dsi-pins {
+ 		pinctrl-single,pins = <
+ 			OMAP3_CORE1_IOPAD(0x20dc, PIN_OUTPUT | MUX_MODE1) /* dsi_dx0 */

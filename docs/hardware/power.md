@@ -16,7 +16,7 @@ after 9.6 ms. With it set, every one lasts until the timer. v64d rescue, `offab-
 | **set** | no | no limit | 2 | **0 of 46** | 169, 162 ms |
 | **set** | armed | one | 2 | **0 of 2** | 82, 222 ms |
 
-- **Patch:** `c516490c1f2` on kernel branch `n9-v65d` sets the pad up in `omap3-n950-n9.dtsi`. **It works by itself** (v65d rescue,
+- **Patch:** `c516490c1f2` on kernel branch `n9-v65d` (in the series since v66) sets the pad up in `omap3-n950-n9.dtsi`. **It works by itself** (v65d rescue,
   `offdt-20261230-152250/`, one boot, cable out, 6 s phases, `sys_off_mode` parked, checksums right, no reset). The pad reads 0x4118 after boot:
 
   | Phase | Woke before the timer | Median asleep | mA, 1 s samples |

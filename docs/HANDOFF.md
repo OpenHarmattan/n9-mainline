@@ -5,8 +5,8 @@ decisions in [decisions.md](decisions.md). Everything older is in [history.md](h
 
 **Last updated: 2026-12-30.** Baseline: Linux v7.4 + 97 patches, kernel version **v50** (branch `n9-v50` in
 `external/linux`, image `build/zImage-n9-v50`, rescue image `build/zImage-n9-v50-rescue`). `main` has **v54**, 110
-patches, merged on 2026-12-29 (OFF is off by default); it has not run Debian yet. Work in progress: **v59**, 119 patches, on
-branch `n9-off-mode-2`; v55 to v59 ran in rescue, v56 to v59 as the diagnostic images v56d to v59d, and v59 once in Debian. Do not use v56: its idle table keeps CORE awake.
+patches, merged on 2026-12-29 (OFF is off by default); it has not run Debian yet. Work in progress: **v66**, 124 patches, on
+branch `n9-off-mode-2` (kernel branch `n9-v66`), built and not yet run; v55 to v59 ran in rescue, v56 to v59 as the diagnostic images v56d to v59d, and v59 once in Debian. Do not use v56: its idle table keeps CORE awake.
 
 ## Start here: OFF mode
 
@@ -39,16 +39,16 @@ branch `n9-off-mode-2`; v55 to v59 ran in rescue, v56 to v59 as the diagnostic i
     with the screen dark. It can be switched off (`fbcon/cursor_blink`).
   - **With the cursor quiet OFF saves for the first time:** about 9.2 mA against 11.7 with the DPLL3 stop (few samples). One CORE OFF pays only for sleeps
     longer than about 0.2 to 0.3 s (estimate).
-  - **Next, proposed (the owner decides):** (1) The patch series on a clean branch: `c516490c1f2`, the CKE pull-ups, the EMU fix, `&sham` off. (2) The idle
-    table: CORE OFF only for longer sleeps; and the cursor off while the screen is dark. (3) On that kernel: a longer current run, the four wake-ups
-    from OFF, `reboot` after it.
+  - **v66** (built, checks on the PC passed, **not yet run**) = v59 + five patches: the EMU fix, `&sham` off, the `sys_nirq` wake-up bit, no pull-ups on
+    `sdrc_cke0/1`, and on the N9 CORE OFF only for sleeps of 300 ms or longer. No diagnostic switches. OFF is still disabled at boot. Image
+    `build/zImage-n9-v66-rescue`, modules `build/modules-v66`.
+  - **Next, proposed (the owner decides):** v66 in rescue: (1) both pads and C7's residency read back, then a longer current run with the cursor quiet and
+    blinking (`build/off-v66-host.sh`, `off-v66-collect.sh`). (2) The four wake-ups from OFF, `reboot` after it. (3) The cursor off while the screen is dark, as a setting or a patch.
   - **How to test:** v64d rescue, on it `build/off-ana.sh` (phone), `off-ana-host.sh` (PC: boot and arm) and `off-ana-collect.sh` (PC: wait for the cable,
     fetch, evaluate with `off-wake-sum.py`); `build/resc.sh` runs a command on the phone. They park the pad of `sys_off_mode` (0x48002a18, low half
-    0x011f), so no supply is cut, and remove the pull-ups below. `/sys/module/pm34xx/parameters/off_last` takes `address,mask,value` for the WFI only.
+    0x011f), so no supply is cut, and remove the pull-ups of `sdrc_cke0/1`, which v66 does itself. `/sys/module/pm34xx/parameters/off_last` takes `address,mask,value` for the WFI only.
     Tell the owner the risk before each cable pull.
   - **Never run the reference kernel with OFF mode again:** it reset the phone twice in rescue, and once it stayed dark for some minutes.
-  - **To fix before any OFF that lasts:** the pull-ups on `sdrc_cke0/1`, which Nokia's board file removes. Also waiting for the patch series: the EMU
-    clock domain (`09b39ebecab`) and `&sham` off (`a11efa0267d`), both on kernel branch `n9-v64d`, below its diagnostic patches.
   - Left of Tasks 4 to 6: the four wake-ups from OFF on v58, `reboot` after OFF, and the acceptance runs.
   - **Once v58 has run, do not `reboot` from v50 or older** (cold DPLL3 reset): the phone could stay dead. Power off first.
 - **Before merging `n9-off-mode-2` into `main`** (proposed, the owner decides): Debian ran v59 on 2026-12-29 with OFF disabled, without
@@ -59,7 +59,7 @@ branch `n9-off-mode-2`; v55 to v59 ran in rescue, v56 to v59 as the diagnostic i
   `/sys/module/pm34xx/parameters/off_skip` (1: PER does not wake with WKUP, 2: no pad wake-ups, 4: no OFF signal), images
   `build/zImage-n9-v5Xd-rescue`. v58d and v59d also print the TWL's contents (`TWLDUMP`). The tests for them are in the ignored `build/`:
   `off-wake.sh`, `off-ladder.sh`, `off-cause.sh`, `off-emu.sh` (v60d), `v58-cycle.sh`.
-- **Kernel branches** in `external/linux`: `n9-off` is the working branch, equal to `n9-v59`. Images
+- **Kernel branches** in `external/linux`: `n9-v66` is the working branch; `n9-off` is still v59. Images
   `build/zImage-n9-v59[-rescue]`, modules `build/modules-v59`; the same for v52 to v58.
   `zImage-n9-v52-storm-rescue` is v52 before its interrupt fix: do not use it. Debian has v59's modules installed.
 - **One boot of v51 in 36 hung** before the initramfs, cause unknown. From v52 on the watchdog runs during boot, so a
@@ -69,9 +69,7 @@ branch `n9-off-mode-2`; v55 to v59 ran in rescue, v56 to v59 as the diagnostic i
 - **Merge and push (2026-12-30):** `n9-off-mode-2` is pushed as a backup, not merged: see the open points above. The diagnostic kernel branches
   and the scripts and logs in `build/` are only on the owner's PC.
 - The owner has not decided which version becomes the next baseline (now v50); its kernel branch is then published.
-- State on 2026-12-30: phone on the cable, running v65d rescue with OFF disabled, its `sys_off_mode` pad connected. The EMU fix is
-  committed on the kernel branch `n9-v60d` (on top of v59d, not in `kernel/patches/`), the SHA unit off on `n9-v62d`, with the switch `off_i2c`;
-  v63d and v64d add `off_last`.
+- State on 2026-12-30: phone on the cable, running v65d rescue with OFF disabled, its `sys_off_mode` pad connected. v65d is v64d + the `sys_nirq` patch.
 
 ## Goal
 
