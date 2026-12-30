@@ -42,10 +42,13 @@ branch `n9-off-mode-2` (kernel branch `n9-v66`), ran once in rescue; v55 to v59 
   - **v66** (ran in rescue once, no errors; Debian has not run it) = v59 + five patches: the EMU fix, `&sham` off, the `sys_nirq` wake-up bit, no pull-ups on
     `sdrc_cke0/1`, and on the N9 CORE OFF only for sleeps of 300 ms or longer, **which in practice means never**. No diagnostic switches. OFF is still disabled at boot. Image
     `build/zImage-n9-v66-rescue`, modules `build/modules-v66`.
-  - **Next, proposed (the owner decides):** (1) Correct the numbers in the C7 patch (its comment and message say 0.2 to 0.3 s and "about 9 mA with 2 a second",
-    from before the v66 run). (2) CORE OFF for suspend (`mem`), where sleeps are long: a design first, as the stages 5 to 7 plan excludes it and the
-    kernel refuses it now. (3) `enable_off_mode` without CORE OFF under Debian, for the 3 mA. (4) The wake-ups from OFF and `reboot` after it.
-  - **How to test:** v64d rescue, on it `build/off-ana.sh` (phone), `off-ana-host.sh` (PC: boot and arm) and `off-ana-collect.sh` (PC: wait for the cable,
+  - **Next: the owner reviews [the design for CORE OFF in suspend](superpowers/specs/2026-12-30-n9-suspend-off-design.md)** (draft, not approved; two questions
+    for the owner at its end). No code for it before that. Its main risk: both watchdogs stop in suspend.
+  - **Also open (the owner decides):** `enable_off_mode` without CORE OFF under Debian, for the 3 mA; the wake-ups from CORE OFF in idle by keys and USB on v66, and
+    `reboot` after it; the cursor off while the screen is dark.
+  - **Tests on v66:** `build/off-v66.sh` (phone), `off-v66-host.sh` (PC: boot and arm), `off-v66-collect.sh` (PC: wait for the cable, fetch), `off-phase-sum.py`.
+    After the image was built only a comment and the message of the C7 patch changed; `n9-v66-asrun` is the branch as it was built.
+  - **Tests with the diagnostic switches:** v64d rescue, on it `build/off-ana.sh` (phone), `off-ana-host.sh` (PC: boot and arm) and `off-ana-collect.sh` (PC: wait for the cable,
     fetch, evaluate with `off-wake-sum.py`); `build/resc.sh` runs a command on the phone. They park the pad of `sys_off_mode` (0x48002a18, low half
     0x011f), so no supply is cut, and remove the pull-ups of `sdrc_cke0/1`, which v66 does itself. `/sys/module/pm34xx/parameters/off_last` takes `address,mask,value` for the WFI only.
     Tell the owner the risk before each cable pull.
