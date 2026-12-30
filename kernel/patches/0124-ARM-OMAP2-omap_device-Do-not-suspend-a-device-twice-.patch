@@ -1,0 +1,48 @@
+From b280099437ebd8890f1731069c13a2db668a575c Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 30 Dec 2026 17:29:21 +0100
+Subject: [PATCH 124/129] ARM: OMAP2+: omap_device: Do not suspend a device
+ twice in noirq
+
+If a driver calls pm_runtime_force_suspend() for a device that is in use,
+the device is suspended and idled, but its runtime PM status stays active
+and power.needs_force_resume is set instead. _od_suspend_noirq() only looks
+at the status, so it runs the driver's runtime suspend callback once more,
+now with the module's clocks off.
+
+i2c-omap does this in its noirq callback, and holds a runtime PM reference
+over system suspend. On the Nokia N9 (OMAP3630) system suspend therefore
+ends in:
+
+  Unhandled fault: external abort on non-linefetch (0x1028) at 0xfa060004
+  PC is at omap_i2c_runtime_suspend+0x1c/0x98
+   omap_i2c_runtime_suspend from _od_suspend_noirq+0x48/0x68
+   _od_suspend_noirq from dpm_run_callback+0x60/0x194
+
+Leave a device alone that is not enabled any more. As OMAP_DEVICE_SUSPENDED
+is not set then, _od_resume_noirq() leaves it to the driver's
+pm_runtime_force_resume() as well.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ arch/arm/mach-omap2/omap_device.c | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm/mach-omap2/omap_device.c b/arch/arm/mach-omap2/omap_device.c
+index 77a75b0b9ae..14877886527 100644
+--- a/arch/arm/mach-omap2/omap_device.c
++++ b/arch/arm/mach-omap2/omap_device.c
+@@ -393,7 +393,12 @@ static int _od_suspend_noirq(struct device *dev)
+ 
+ 	ret = pm_generic_suspend_noirq(dev);
+ 
+-	if (!ret && !pm_runtime_status_suspended(dev)) {
++	/*
++	 * After pm_runtime_force_suspend() in the driver the device is idle
++	 * already, but if it is in use its runtime PM status stays active.
++	 */
++	if (!ret && !pm_runtime_status_suspended(dev) &&
++	    od->_state == OMAP_DEVICE_STATE_ENABLED) {
+ 		if (pm_generic_runtime_suspend(dev) == 0) {
+ 			omap_device_idle(pdev);
+ 			od->flags |= OMAP_DEVICE_SUSPENDED;

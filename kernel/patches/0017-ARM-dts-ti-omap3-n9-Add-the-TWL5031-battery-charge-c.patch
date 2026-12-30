@@ -1,7 +1,7 @@
 From b5783a0d1154e16d0bd212ed1bf8f1fd3e4e65cb Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 18:02:55 +0100
-Subject: [PATCH 017/127] ARM: dts: ti: omap3-n9: Add the TWL5031 battery
+Subject: [PATCH 017/129] ARM: dts: ti: omap3-n9: Add the TWL5031 battery
  charge control
 
 Add the TWL5031 BCC, which passes VBUS to the bq24153 charger, with the

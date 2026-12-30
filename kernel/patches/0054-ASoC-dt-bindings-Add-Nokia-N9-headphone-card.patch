@@ -1,7 +1,7 @@
 From 86dfdde1fcf9e08acf746ffc216bae33934758b2 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Mon, 21 Dec 2026 18:52:10 +0100
-Subject: [PATCH 054/127] ASoC: dt-bindings: Add Nokia N9 headphone card
+Subject: [PATCH 054/129] ASoC: dt-bindings: Add Nokia N9 headphone card
 
 Describe the dedicated headphone card with phandles to the McBSP,
 DAC33 and analog headphone amplifier.

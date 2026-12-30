@@ -1,0 +1,67 @@
+From f31fae7c6e2418875ad672ef642c4c7138377d2a Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 30 Dec 2026 17:29:21 +0100
+Subject: [PATCH 125/129] hwrng: omap3-rom - Use the runtime PM callbacks for
+ runtime PM
+
+omap_rom_rng_runtime_suspend() and _resume() are only set as system sleep
+callbacks. So runtime PM never enables the clock or initialises the RNG
+before a read, and system suspend disables a clock that is not enabled:
+
+  omap3-rom-rng rng: reset failed: 1
+  rng_ick already disabled
+  rng_ick already unprepared
+
+System resume then enables the clock, and nothing disables it again before
+the next suspend.
+
+Set them as the runtime PM callbacks, and use pm_runtime_force_suspend()
+and pm_runtime_force_resume() for system sleep.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/char/hw_random/omap3-rom-rng.c | 11 ++++++-----
+ 1 file changed, 6 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/char/hw_random/omap3-rom-rng.c b/drivers/char/hw_random/omap3-rom-rng.c
+index 59024f20906..bcc26c20882 100644
+--- a/drivers/char/hw_random/omap3-rom-rng.c
++++ b/drivers/char/hw_random/omap3-rom-rng.c
+@@ -58,7 +58,7 @@ static int omap3_rom_rng_read(struct hwrng *rng, void *data, size_t max, bool w)
+ 	return r;
+ }
+ 
+-static int __maybe_unused omap_rom_rng_runtime_suspend(struct device *dev)
++static int omap_rom_rng_runtime_suspend(struct device *dev)
+ {
+ 	struct omap_rom_rng *ddata;
+ 	int r;
+@@ -74,7 +74,7 @@ static int __maybe_unused omap_rom_rng_runtime_suspend(struct device *dev)
+ 	return 0;
+ }
+ 
+-static int __maybe_unused omap_rom_rng_runtime_resume(struct device *dev)
++static int omap_rom_rng_runtime_resume(struct device *dev)
+ {
+ 	struct omap_rom_rng *ddata;
+ 	int r;
+@@ -156,15 +156,16 @@ static const struct of_device_id omap_rom_rng_match[] = {
+ MODULE_DEVICE_TABLE(of, omap_rom_rng_match);
+ 
+ static const struct dev_pm_ops omap_rom_rng_pm_ops = {
+-	SET_SYSTEM_SLEEP_PM_OPS(omap_rom_rng_runtime_suspend,
+-				omap_rom_rng_runtime_resume)
++	SYSTEM_SLEEP_PM_OPS(pm_runtime_force_suspend, pm_runtime_force_resume)
++	RUNTIME_PM_OPS(omap_rom_rng_runtime_suspend,
++		       omap_rom_rng_runtime_resume, NULL)
+ };
+ 
+ static struct platform_driver omap3_rom_rng_driver = {
+ 	.driver = {
+ 		.name		= "omap3-rom-rng",
+ 		.of_match_table = omap_rom_rng_match,
+-		.pm = &omap_rom_rng_pm_ops,
++		.pm = pm_ptr(&omap_rom_rng_pm_ops),
+ 	},
+ 	.probe		= omap3_rom_rng_probe,
+ };

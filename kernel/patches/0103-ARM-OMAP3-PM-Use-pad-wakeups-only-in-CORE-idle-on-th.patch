@@ -1,7 +1,7 @@
 From a0f10ccf564104efa72031c6c55390a46ec3007a Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 29 Dec 2026 15:37:44 +0100
-Subject: [PATCH 103/127] ARM: OMAP3: PM: Use pad wakeups only in CORE idle on
+Subject: [PATCH 103/129] ARM: OMAP3: PM: Use pad wakeups only in CORE idle on
  the Nokia N9
 
 With CORE in retention or OFF only the pads can wake up the SoC for a GPIO

@@ -1,7 +1,7 @@
 From 91c44bea6cba4f1c72bbf137b0fe75b9ebdd0855 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 20:56:08 +0100
-Subject: [PATCH 021/127] power: supply: bq2415x: Re-assert the regulation
+Subject: [PATCH 021/129] power: supply: bq2415x: Re-assert the regulation
  voltage on every timer tick
 
 The driver sets VOREG once, at probe and on mode changes. When the
