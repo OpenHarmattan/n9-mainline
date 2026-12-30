@@ -1,6 +1,6 @@
 # N9: CORE OFF in suspend
 
-**Draft for the owner's review, 2026-12-30. Nothing here is approved or built.** Read from the v66 tree and the logs of 2026-12-30.
+**Approved by the owner on 2026-12-30, not built yet.** Plan: [2026-12-30-n9-suspend-off.md](../plans/2026-12-30-n9-suspend-off.md). Read from the v66 tree and the logs of 2026-12-30.
 
 **Why.** CORE OFF works since the `sys_nirq` fix, but in idle the sleeps are too short for it: one costs about 1.5 to 2.2 mAs and pays only from about 0.4 to 0.6 s on (estimate). In sleeps of 5 s the phone drew 5 mA, against 9 mA in idle with OFF mode and no CORE OFF, and 12 to 13 without OFF mode. Suspend (`echo mem >/sys/power/state`) freezes the programs and stops the timers, so its sleeps are long.
 
@@ -24,7 +24,7 @@ Suspend itself, also to retention, has not been tested on this phone in the reco
 - **A, picked: the idle path's rules in suspend too.** Before the sleep, `omap3_pm_suspend()` asks `omap3_core_off_allowed()`. If the answer is no, CORE goes to retention and the log says so. OFF only with `enable_off_mode` 1 and a separate test switch for suspend, 0 at boot.
 - B: write OFF to the `pm_debug/*/suspend` files by hand. Less code, but without the check of point 2. Rejected.
 
-**Safety net for the tests:** a test switch (LOCAL patch, not for upstream) keeps the SoC's watchdog running in suspend. It is fed right before the sleep and has 30 s, so test sleeps last 20 s at most. To check first, with the cable in: that this watchdog really resets the phone from suspend. If it does not, stop and think again before any OFF.
+**Safety net for the tests:** a test switch (LOCAL patch, not for upstream) keeps the SoC's watchdog running in suspend. `ti-sysc` must then leave its clock on too, or it stops counting (found while planning). It is fed right before the sleep and has 30 s, so test sleeps last 20 s at most. To check first, with the cable in: that this watchdog really resets the phone from suspend. If it does not, stop and think again before any OFF.
 
 ## Steps, each with the owner's OK
 
@@ -44,7 +44,9 @@ Rescue image, eMMC unbound, checksums of 4 MB, `wait-nolo.sh` running, battery a
 - 5 mA or less in the sleep, against suspend to retention in the same boot.
 - `reboot` afterwards comes back normally.
 
-## Questions for the owner
+## Questions for the owner, answered on 2026-12-30
+
+**1: yes, but only as the last step, after the watchdog and all wake-ups are proven. 2: only the power key.**
 
 1. Is a sleep without a watchdog (step 6) acceptable at all? Real suspend works that way in mainline. The alternative is to keep the watchdog and wake up regularly to feed it.
 2. Should the volume keys wake the phone too, or only the power key?

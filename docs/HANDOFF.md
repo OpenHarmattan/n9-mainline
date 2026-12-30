@@ -3,10 +3,9 @@
 The current state, for whoever continues the work. Keep it short: findings go in [hardware/](hardware/README.md),
 decisions in [decisions.md](decisions.md). Everything older is in [history.md](history.md).
 
-**Last updated: 2026-12-30.** Baseline: Linux v7.4 + 97 patches, kernel version **v50** (branch `n9-v50` in
-`external/linux`, image `build/zImage-n9-v50`, rescue image `build/zImage-n9-v50-rescue`). `main` has **v66**, 124
-patches (kernel branch `n9-v66`), merged on 2026-12-30 with OFF mode off by default. Debian ran it that day with OFF disabled, without new
-errors. Do not use v56: its idle table keeps CORE awake.
+**Last updated: 2026-12-30.** Baseline: Linux v7.4 + 124 patches, kernel version **v66** (branch `n9-v66` in
+`external/linux`, published and the default on GitHub; image `build/zImage-n9-v66`, rescue image `build/zImage-n9-v66-rescue`). Merged into `main` on
+2026-12-30 with OFF mode off by default. Debian ran it that day with OFF disabled, without new errors. Do not use v56: its idle table keeps CORE awake.
 
 ## Start here: OFF mode
 
@@ -42,8 +41,8 @@ errors. Do not use v56: its idle table keeps CORE awake.
   - **v66** (ran in rescue with OFF, in Debian without it, no new errors) = v59 + five patches: the EMU fix, `&sham` off, the `sys_nirq` wake-up bit, no pull-ups on
     `sdrc_cke0/1`, and on the N9 CORE OFF only for sleeps of 300 ms or longer, **which in practice means never**. No diagnostic switches. OFF is still disabled at boot. Image
     `build/zImage-n9-v66-rescue`, modules `build/modules-v66`.
-  - **Next: the owner reviews [the design for CORE OFF in suspend](superpowers/specs/2026-12-30-n9-suspend-off-design.md)** (draft, not approved; two questions
-    for the owner at its end). No code for it before that. Its main risk: both watchdogs stop in suspend.
+  - **Next: CORE OFF in suspend,** branch `n9-suspend-off`: [design](superpowers/specs/2026-12-30-n9-suspend-off-design.md) approved, [plan](superpowers/plans/2026-12-30-n9-suspend-off.md)
+    waits for the owner's review. Its main risk: both watchdogs stop in suspend.
   - **Also open (the owner decides):** `enable_off_mode` without CORE OFF under Debian, for the 3 mA; the wake-ups from CORE OFF in idle by keys and USB on v66, and
     `reboot` after it; the cursor off while the screen is dark.
   - **Tests on v66:** `build/off-v66.sh` (phone), `off-v66-host.sh` (PC: boot and arm), `off-v66-collect.sh` (PC: wait for the cable, fetch), `off-phase-sum.py`.
@@ -68,8 +67,7 @@ errors. Do not use v56: its idle table keeps CORE awake.
   hang should end in a reset with its log in pstore: look there first. `sh build/hang-hunt.sh 20` repeats the test
   with a diagnostic v51 (about 15 minutes, owner's OK).
 - **Do not** switch the cpuidle governor: it can crash the phone.
-- **Only on the owner's PC:** the kernel branches after v50, also `n9-v66`, and the scripts and logs in `build/`.
-- The owner has not decided which version becomes the next baseline (now v50); its kernel branch is then published.
+- **Only on the owner's PC:** the kernel branches between v50 and v66, the diagnostic ones, and the scripts and logs in `build/`.
 - State on 2026-12-30: phone on the cable, running v66 Debian with OFF disabled. v65d is v64d + the `sys_nirq` patch.
 
 ## Goal
