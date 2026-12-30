@@ -324,6 +324,7 @@ the reference port, TI's TRM (SPRUGN4S) and errata (SPRZ319F), and the logs so f
   due at 45 s, so it is the watchdog's reset plus the start by the alarm, as in retention. The time was not measured.
 - **First suspend to CORE OFF with `sys_off_mode` connected** (v74, `off 1`, cable out, `suspend-20261230-212249/`): MPU, CORE and PER OFF once, woken by the RTC, checksum right, no kernel
   warning. The gauge's reading was about 0.25 s older than the wake-up: 7 mA. That the TWL really switched VDD1 and VDD2 off was not measured.
+- **The watchdog gets the phone out of that state too** (v74, `wdt off --connected`, cable out, 2026-12-30 21:24): restarted by itself, seen by the owner, new boot on the PC, clean start of v74 after it.
 - Also seen, not fatal: `WARNING: omap_overlay.c:123` when the display suspends. Not looked into.
 - Not the cause, from the code: the 32 kHz counter's clock, which its driver holds itself.
 
