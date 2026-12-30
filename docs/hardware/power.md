@@ -27,7 +27,23 @@ after 9.6 ms. With it set, every one lasts until the timer. v64d rescue, `offab-
 
   The quiet samples are 8 to 9 mA with OFF that lasts and 12 without OFF, but 6 samples a phase are too few for an average.
 - Why the SoC turns back without the bit is not known: `PM_WKST_WKUP` shows only the I/O chain bit that is always set there, no wake-up source.
-- **Not shown yet:** how much it saves. With `sys_off_mode` parked no supply is cut. Whether the oscillator stops was not measured either.
+- **With `sys_off_mode` connected CORE OFF lasts too and is safe so far, but it saves nothing yet** (v65d rescue, `offsig-20261230-152846/`, one boot
+  after a `reboot`, cable out, 6 s phases, pull-ups on `sdrc_cke0/1` removed by hand). 67 CORE OFF, none early, 7 checksums right, no failed save, no reset:
+
+  | Phase | CORE OFF | Time in CORE OFF | mA, 1 s samples | Average |
+  |---|---|---|---|---|
+  | one CORE OFF, twice | 1, 1 | 3, 1 % | 12 10 10 12 10 10; 11 12 15 12 12 10 | 10.7, 12.0 |
+  | ten | 10 | 29 % | 19 5 9 11 12 11 | 11.2 |
+  | no limit | 23 | 60 % | 18 11 11 17 5 14 | 12.7 |
+  | DPLL3 stop, no OFF | 0 | 0 % | 12 12 12 12 12 12 | 12.0 |
+  | no limit | 32 | 75 % | 27 25 32 37 29 23 | **28.8** |
+  | DPLL3 stop, no OFF | 0 | 0 % | 12 13 12 12 12 12 | 12.2 |
+
+  - Two samples of 5 mA, the lowest so far, but the second phase without a limit drew 29 mA although the CPU was in its idle wait 96 % of the time.
+    The extra current ended with the phase. Its cause is not known; the older runs have such phases as well (34 mA on v54, 22.5 on v58).
+  - OFF ends 13.4 ms after the timer, the same with the signal parked and connected. That the TWL really cuts VDD1 and VDD2 was not measured.
+  - Not tested: longer phases, wake-up by RTC, keys and USB from this OFF, Debian.
+- Whether the oscillator stops was not measured either.
 - The sections below are the way there. Their "reason open" and lists of suspects are from before this result.
 
 ### The run that led to it
