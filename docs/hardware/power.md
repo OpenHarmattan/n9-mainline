@@ -291,7 +291,9 @@ the reference port, TI's TRM (SPRUGN4S) and errata (SPRZ319F), and the logs so f
   (`usb-boots-20261230-191650/`).
 - **v72, cable in: the full dry run passed 3 of 3**, five levels each, checksums right, no refused I2C transfer (`suspend-20261230-191509/`, `-191542/`, `-191615/`).
 - **First real sleep (v72, `ret 1 --cable`, `suspend-20261230-191639/`):** 9 s, woken by the RTC alarm (irq 23), checksum right. CORE stayed ON, as expected with the
-  cable in, so the script says STOP. Retention with the cable out is not tested yet.
+  cable in, so the script says STOP.
+- **Suspend to retention works (v72, `ret 3`, cable out, `suspend-20261230-200530/`):** 3 of 3 sleeps of 10 s, CORE in retention each time, woken by the RTC alarm, checksums right.
+  11 to 12 mA in the gauge's first reading after each sleep.
 - Also seen, not fatal: `WARNING: omap_overlay.c:123` when the display suspends. Not looked into.
 - Not the cause, from the code: the 32 kHz counter's clock, which its driver holds itself.
 
