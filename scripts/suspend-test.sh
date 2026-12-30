@@ -5,7 +5,7 @@
 #   ret N [--cable]   N sleeps of 10 s in retention, woken by the RTC. --cable: with the cable in
 #   off N [--parked]  N sleeps of 10 s with CORE OFF. --parked: sys_off_mode stays quiet, so no supply is cut
 #   wdt ret [--cable | --late] | wdt off [--connected]
-#                     the watchdog must RESET the phone after about 30 s; an alarm after 45 s wakes it if that fails.
+#                     a watchdog must RESET the phone after about 30 s. Cable out: it is then off until the alarm (45 s) starts it.
 #                     off is parked, --connected cuts the supplies. --late: the alarm comes after 90 s, to tell it from the watchdog
 #   key | usb         one sleep with CORE OFF: press the power key, or plug the cable in, 5 to 15 s after the flash.
 #                     An alarm after 20 s wakes the phone if that does not work

@@ -302,8 +302,10 @@ the reference port, TI's TRM (SPRUGN4S) and errata (SPRZ319F), and the logs so f
 - **v73** (`n9-v73`) therefore also keeps the TWL's watchdog running in suspend (30 s, in the power chip), with the same switch; mainline stops it. Maemo Leste has a patch (0021) that
   keeps it running too. Boots cleanly, dry run passed
   (`v73-20261230-203937-boot/`, `suspend-20261230-204039/`). **`wdt ret --late` on v73, cable out: 93 s, so again the alarm.**
-- Two watchdogs failing alike is unlikely. Other explanation, not tested: they reset in time, but without a cable the phone then switches off, and the alarm switches it on again. Every watchdog
-  reset before was seen with the cable in. `build/wdt-awake.sh` tests that without a sleep. **No OFF test before this is clear.**
+- **Explained: without a cable the phone stays off after a watchdog reset, until the alarm starts it.** `build/wdt-awake.sh` (v73, cable out, awake, screen counting, feeders stopped, alarm after 90 s):
+  dark after about 25 to 30 s, and it started again about a minute later (seen by the owner, no log). With the cable in it restarts at once. What switches it off is not known.
+- **So the watchdog works as the net in suspend:** if none had fired, the alarm would have woken the running system, as in `ret 3`, and the script would have said FAIL. A phone that does
+  not wake up ends switched off after about 30 s, not asleep for good. Not tested: starting it with the power key in that state, and which of the two watchdogs fires.
 - Also seen, not fatal: `WARNING: omap_overlay.c:123` when the display suspends. Not looked into.
 - Not the cause, from the code: the 32 kHz counter's clock, which its driver holds itself.
 
