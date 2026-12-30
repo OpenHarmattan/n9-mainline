@@ -26,8 +26,16 @@ checksums right, no reset). v63d changes PRM registers for the WFI of a CORE OFF
   set for the WFI only, checksums right, no reset). Early / entries: nothing 92/96 and 74/78; DPLL4's 96 MHz output not powered down (as in the dumps of
   stock and the reference) 60/63; none of DPLL4's outputs powered down 79/83; DPLL2 told to stop, not to lock, 65/69; both SmartReflex units in
   forced idle 48/52; the last three together 60/63. That the values were in force at the WFI was not read back.
-- **Open:** what differs between the rescue system and Harmattan. The reference port's CORE OFF lasts there and resets the phone in rescue. Not tried:
-  our kernel with OFF under Debian, or in rescue with the modem and the other chips' drivers running.
+- **Not the bias cell of the MMC1/SIM pads** (v64d rescue, `offpbias-20261230-142531/`, one boot, cable out, 4 s phases, checksums right, no reset).
+  Nokia's `omap3_pm_init()` clears bit 9 of `CONTROL_PBIAS_LITE` (0x48002520); ours and the reference (in rescue) have 0x201. Early / entries with 0x201:
+  55/58, 103/109, 69/73; with 0x001, read back before and after each phase: 81/86, 59/62. Always 9.6 ms. `CONTROL_WKUP_CTRL`, which Nokia changes
+  in the same place, already reads 0.
+- **Correction: the reference port's lasting CORE OFF was never seen on this phone.** The figures are from its author's documentation, apparently another
+  phone. Here its run 1 had no CORE OFF and runs 2 and 3 reset the phone. Only stock is known to rest in OFF on this phone, so "it works under
+  Harmattan but not in rescue" is not shown for any one kernel. Not tried: our kernel with OFF under Debian, or in rescue with more drivers.
+- **GPTIMER1 and GPTIMER12 were never ruled out as wake-up sources.** In the run "with only GPTIMER1 allowed" (`offcause-20261230-112637/`)
+  `PM_WKEN_WKUP` was set to 1 but read back 3, and `PM_MPUGRPSEL_WKUP` 0x103: GPTIMER12 stayed on too. Stock's register has both on as well (0xb),
+  and neither timer shows a wake-up status when CORE OFF ends early.
 
 **`AUTO_OFF` alone ends it, not the wire to the TWL** (v62d rescue, `offsplit-20261230-122407/`, one boot, 6 s phases, checksums right):
 
@@ -47,8 +55,8 @@ checksums right, no reset). v63d changes PRM registers for the WFI of a CORE OFF
   settings, the ABB LDO's setup, some PER interface clocks. None tested yet. Same code in both: `sleep34xx.S`, `cm3xxx.c`, and
   `control.c` but for a comment.
 
-- **Starting from RAM is not the reason:** the reference port is started from RAM too, and its CORE OFF lasts there under Harmattan. What
-  differs is the system on top, so drivers or services that our rescue does not have may set up something that device OFF needs.
+- **Starting from RAM is probably not the reason:** the reference port is started from RAM too, and its author measured CORE OFF that lasts under
+  Harmattan (not on this phone, see the correction above).
 - **Stock's registers do not explain it** (read under Harmattan, screen on, USB in, `stock-regs-20261230-123527/`; all runs below on v62d rescue,
   cable out, pad of `sys_off_mode` parked, 4 s phases, checksums right, no reset). Every phase ended early after 9.6 ms, as without the change:
 

@@ -28,11 +28,13 @@ branch `n9-off-mode-2`; v55 to v59 ran in rescue, v56 to v59 as the diagnostic i
     **The SoC turns back only when every domain is OFF and `AUTO_OFF` is set, so in the last step to device OFF** (v63d); with DSS and USBHOST
     in retention, or with `AUTO_SLEEP`, it sleeps until the timer. Tables of everything tried: [power.md](hardware/power.md), first section.
   - **Ruled out on 2026-12-30, do not repeat** (v59d to v64d): wake-up sources and pads, the TWL with its signal, EMU, IVA2, SGX, CAM, the SHA unit,
-    stock's PRCM settings in groups, the oscillator's stop, VP voltage, IVA2's resets, DPLL2, DPLL4's outputs, SmartReflex idle.
-  - **Next session, start here** (the owner agreed on 2026-12-30): CORE OFF in **rescue** with the drivers of the modem, Wi-Fi, Bluetooth and audio
-    running, eMMC not mounted. Reason: the reference port's CORE OFF lasts under Harmattan but resets the phone in rescue, so something that
-    Harmattan sets up may be missing. First find out on the PC which of these drivers can run in rescue (modules, firmware). No SMS, call or data.
-    Later, only with the owner's OK: OFF under Debian, where a reset could damage files.
+    stock's PRCM settings in groups, the oscillator's stop, VP voltage, IVA2's resets, DPLL2, DPLL4's outputs, SmartReflex idle, the bias cell of the MMC1/SIM pads.
+  - **Next, proposed (the owner decides):** GPTIMER1 not allowed to wake the SoC for the WFI (`off_last`), with an RTC alarm as the wake-up. It and GPTIMER12
+    are the wake-up sources that were on in every run; GPTIMER12's bit did not clear when written. If nothing wakes the phone, the watchdog resets it.
+  - **After that** (the owner agreed on 2026-12-30): CORE OFF in **rescue** with the drivers of the modem, Wi-Fi, Bluetooth and audio running, eMMC
+    not mounted. No SMS, call or data. First find out on the PC which can run in rescue. The reason for it is weaker now: the reference port's lasting
+    CORE OFF was measured by its author, never on this phone; only stock rests in OFF here. Later, only with the owner's OK: OFF under Debian,
+    where a reset could damage files.
   - **How to test:** v64d rescue, on it `build/off-ana.sh` (phone), `off-ana-host.sh` (PC: boot and arm) and `off-ana-collect.sh` (PC: wait for the cable,
     fetch, evaluate with `off-wake-sum.py`); `build/resc.sh` runs a command on the phone. They park the pad of `sys_off_mode` (0x48002a18, low half
     0x011f), so no supply is cut, and remove the pull-ups below. `/sys/module/pm34xx/parameters/off_last` takes `address,mask,value` for the WFI only.
