@@ -42,5 +42,6 @@ Who decided what, and why. Add new decisions at the end of the table.
 | 2026-12-29 | **OFF mode stages 1 to 4 (v51 to v54) merged into `main`**, with OFF disabled by default, although it still costs power when on. | user |
 | 2026-12-29 | **Nokia's TWL scripts may run on the phone** (v58, RAM boot). Reboot, watchdog reset and power-off were tested first, with OFF disabled. | user |
 | 2026-12-29 | **Nokia's cpuidle table is not used** (v56 only): the `menu` governor then stays in C1 to C3 and CORE stays awake. The generic values stay. | Claude |
+| 2026-12-30 | **v55 to v66 merged into `main`**, with OFF disabled by default, after v66 passed its checks in Debian. The baseline stays v50 for now. | user |
 
 The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Phase 1a (the mainline kernel and rescue initramfs) passed its hardware exit checks on 2026-12-16. MyDocs (eMMC p1) was omitted from the backup at the owner's direction.

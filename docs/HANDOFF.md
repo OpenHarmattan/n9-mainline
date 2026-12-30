@@ -4,9 +4,9 @@ The current state, for whoever continues the work. Keep it short: findings go in
 decisions in [decisions.md](decisions.md). Everything older is in [history.md](history.md).
 
 **Last updated: 2026-12-30.** Baseline: Linux v7.4 + 97 patches, kernel version **v50** (branch `n9-v50` in
-`external/linux`, image `build/zImage-n9-v50`, rescue image `build/zImage-n9-v50-rescue`). `main` has **v54**, 110
-patches, merged on 2026-12-29 (OFF is off by default); it has not run Debian yet. Work in progress: **v66**, 124 patches, on
-branch `n9-off-mode-2` (kernel branch `n9-v66`), ran once in rescue; v55 to v59 ran in rescue, v56 to v59 as the diagnostic images v56d to v59d, and v59 once in Debian. Do not use v56: its idle table keeps CORE awake.
+`external/linux`, image `build/zImage-n9-v50`, rescue image `build/zImage-n9-v50-rescue`). `main` has **v66**, 124
+patches (kernel branch `n9-v66`), merged on 2026-12-30 with OFF mode off by default. Debian ran it that day with OFF disabled, without new
+errors. Do not use v56: its idle table keeps CORE awake.
 
 ## Start here: OFF mode
 
@@ -17,7 +17,7 @@ branch `n9-off-mode-2` (kernel branch `n9-v66`), ran once in rescue; v55 to v59 
 - **Done:** stages 3 and 4, by [this plan](superpowers/plans/2026-12-29-n9-off-mode-stages-3-4.md). v53 lets MPU and NEON
   go OFF in idle, v54 also CORE and PER. **CORE OFF works in rescue:** 2,919 entries in one boot without an error, wake-up
   by RTC, keys and USB (perhaps by the timer, see power.md), normal reboot afterwards. OFF needs both `pm_debug/enable_off_mode` and a number in `pm_debug/core_off_budget`, which are 0 at boot. Debian has
-  run none of v53 to v58, and v59 once, with OFF disabled.
+  run v59 and v66 with OFF disabled, never with it enabled.
 - **In progress:** [the plan for stages 5 to 7](superpowers/plans/2026-12-29-n9-off-mode-stages-5-7.md), approved by the
   owner on 2026-12-29. All of it so far in rescue, details in [power.md](hardware/power.md):
   - v55: MPU OFF no longer costs power. v57: shorter wake-up (v56, with Nokia's idle table, kept CORE awake: do not use).
@@ -39,7 +39,7 @@ branch `n9-off-mode-2` (kernel branch `n9-v66`), ran once in rescue; v55 to v59 
     with the screen dark. It can be switched off (`fbcon/cursor_blink`).
   - **Where the saving is (v66, 2026-12-30):** OFF mode without any CORE OFF gives a steady 9 mA against 12 to 13, as the MPU and unused domains go OFF. CORE OFF in
     idle adds nothing to that yet: one costs about 1.5 to 2.2 mAs and pays only from about 0.4 to 0.6 s on (estimate). In sleeps of 5 s it draws 5 mA.
-  - **v66** (ran in rescue once, no errors; Debian has not run it) = v59 + five patches: the EMU fix, `&sham` off, the `sys_nirq` wake-up bit, no pull-ups on
+  - **v66** (ran in rescue with OFF, in Debian without it, no new errors) = v59 + five patches: the EMU fix, `&sham` off, the `sys_nirq` wake-up bit, no pull-ups on
     `sdrc_cke0/1`, and on the N9 CORE OFF only for sleeps of 300 ms or longer, **which in practice means never**. No diagnostic switches. OFF is still disabled at boot. Image
     `build/zImage-n9-v66-rescue`, modules `build/modules-v66`.
   - **Next: the owner reviews [the design for CORE OFF in suspend](superpowers/specs/2026-12-30-n9-suspend-off-design.md)** (draft, not approved; two questions
@@ -55,25 +55,22 @@ branch `n9-off-mode-2` (kernel branch `n9-v66`), ran once in rescue; v55 to v59 
   - **Never run the reference kernel with OFF mode again:** it reset the phone twice in rescue, and once it stayed dark for some minutes.
   - Left of Tasks 4 to 6: the four wake-ups from OFF on v58, `reboot` after OFF, and the acceptance runs.
   - **Once v58 has run, do not `reboot` from v50 or older** (cold DPLL3 reset): the phone could stay dead. Power off first.
-- **Before merging `n9-off-mode-2` into `main`** (proposed, the owner decides): Debian ran v59 on 2026-12-29 with OFF disabled, without
-  new errors ([power.md](hardware/power.md)). The owner heard the quiet tones. The `reboot` at 22:00 has no
-  log; the owner thinks that the phone came back. v58 and later load Nokia's TWL scripts and sleep states at every boot, also with OFF
-  disabled. The final review is done (2026-12-29): one important finding, fixed in v59, nothing critical.
+- **v66 on Debian (2026-12-30, OFF disabled):** checks, load test, `reboot`, touch and quiet tones passed, see [power.md](hardware/power.md). Not tested
+  there: a Wi-Fi or Bluetooth connection, vibration, calls, running without the cable, OFF mode.
 - **Diagnostic kernels, not for `main`:** `n9-v55d` to `n9-v59d` are the version plus switches in
   `/sys/module/pm34xx/parameters/off_skip` (1: PER does not wake with WKUP, 2: no pad wake-ups, 4: no OFF signal), images
   `build/zImage-n9-v5Xd-rescue`. v58d and v59d also print the TWL's contents (`TWLDUMP`). The tests for them are in the ignored `build/`:
   `off-wake.sh`, `off-ladder.sh`, `off-cause.sh`, `off-emu.sh` (v60d), `v58-cycle.sh`.
 - **Kernel branches** in `external/linux`: `n9-v66` is the working branch; `n9-off` is still v59. Images
   `build/zImage-n9-v59[-rescue]`, modules `build/modules-v59`; the same for v52 to v58.
-  `zImage-n9-v52-storm-rescue` is v52 before its interrupt fix: do not use it. Debian has v59's modules installed.
+  `zImage-n9-v52-storm-rescue` is v52 before its interrupt fix: do not use it. Debian has v66's modules installed.
 - **One boot of v51 in 36 hung** before the initramfs, cause unknown. From v52 on the watchdog runs during boot, so a
   hang should end in a reset with its log in pstore: look there first. `sh build/hang-hunt.sh 20` repeats the test
   with a diagnostic v51 (about 15 minutes, owner's OK).
 - **Do not** switch the cpuidle governor: it can crash the phone.
-- **Merge and push (2026-12-30):** `n9-off-mode-2` is pushed as a backup, not merged: see the open points above. The diagnostic kernel branches
-  and the scripts and logs in `build/` are only on the owner's PC.
+- **Only on the owner's PC:** the kernel branches after v50, also `n9-v66`, and the scripts and logs in `build/`.
 - The owner has not decided which version becomes the next baseline (now v50); its kernel branch is then published.
-- State on 2026-12-30: phone on the cable, running v66 rescue with OFF disabled. v65d is v64d + the `sys_nirq` patch.
+- State on 2026-12-30: phone on the cable, running v66 Debian with OFF disabled. v65d is v64d + the `sys_nirq` patch.
 
 ## Goal
 

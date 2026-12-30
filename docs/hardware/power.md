@@ -251,6 +251,21 @@ the reference port, TI's TRM (SPRUGN4S) and errata (SPRZ319F), and the logs so f
 - Not the cause, from reading: the pads of `sys_off_mode` and `sys_clkreq` and the signal's polarity (the same in the register dumps of
   both kernels, 2026-12-20), and advisory 1.71 (pads with a pull-down wake the SoC: silicon 1.0 only, this is 1.2).
 
+## v66 on Debian, OFF disabled (2026-12-30)
+
+**No new kernel errors against v59.** Cable in for all of it, OFF mode never enabled. Logs: `v66-debian-20261230-164207/`, after `reboot`
+`v66-debian-20261230-164535-reboot/`.
+
+- Cold start and one `reboot`: no failed service, charging, Wi-Fi scan (9 networks), Bluetooth up, both sound cards, 4 HSI devices. The `reboot`
+  came back by itself through NOLO, with a clean shutdown in pstore.
+- Load at 300, 600 and 800 MHz, then 9,422 rate changes: 110 checksums, none wrong.
+- Touch: 13 touches, X 0 to 466 of 479, Y 2 to 853 of 853, no lost events.
+- Two quiet speaker tones: heard and clean (owner), amplifier off afterwards, no audio or DMA warnings (`audio-20261230-165503/`; its "FAIL: by ear" is only
+  the unanswered question).
+- `st-accel` failed with -121 on the second boot, as before on this phone.
+- **Not tested:** a Wi-Fi or Bluetooth connection, vibration, calls, running without the cable, OFF mode. The vibrator KUnit tests were not run
+  again, as its code did not change.
+
 ## v59, activate all TWL resources at boot (2026-12-29)
 
 **Works in rescue (v59d, OFF disabled, one `reboot`).** Debian ran it once, see below. From the review of v55 to v58. After `reboot` on v58, VDD1, VDD2, VPLL1, VIO, the
