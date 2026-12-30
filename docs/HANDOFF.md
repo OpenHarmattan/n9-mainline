@@ -57,8 +57,8 @@ branch `n9-off-mode-2`; v55 to v59 ran in rescue, v56 to v59 as the diagnostic i
   hang should end in a reset with its log in pstore: look there first. `sh build/hang-hunt.sh 20` repeats the test
   with a diagnostic v51 (about 15 minutes, owner's OK).
 - **Do not** switch the cpuidle governor: it can crash the phone.
-- **Merge and push (2026-12-30):** `n9-off-mode-2` is neither merged nor pushed. Advice to the owner: push the branch as a backup, but do not merge
-  yet, see the open points above.
+- **Merge and push (2026-12-30):** `n9-off-mode-2` is pushed as a backup, not merged: see the open points above. The diagnostic kernel branches
+  and the scripts and logs in `build/` are only on the owner's PC.
 - The owner has not decided which version becomes the next baseline (now v50); its kernel branch is then published.
 - State on 2026-12-30: phone switched off from v64d rescue, no waiter running. The EMU fix is
   committed on the kernel branch `n9-v60d` (on top of v59d, not in `kernel/patches/`), the SHA unit off on `n9-v62d`, with the switch `off_i2c`;
