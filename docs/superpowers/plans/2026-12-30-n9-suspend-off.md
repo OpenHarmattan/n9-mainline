@@ -93,7 +93,7 @@
 
 ### Task 5: Suspend to CORE OFF on the phone
 
-- [ ] **Step 1:** `off 1 --parked`, then `off 3 --parked`. Pass for each sleep here and below: CORE's OFF count rises by one, checksum right, no failed secure RAM save, no new kernel error.
+- [x] **Step 1:** `off 1 --parked`, then `off 3 --parked`. Pass for each sleep here and below: CORE's OFF count rises by one, checksum right, no failed secure RAM save, no new kernel error.
 - [ ] **Step 2:** `wdt off`, parked. Pass as in Task 4, step 4: retention does not prove that the watchdog also resets the phone out of OFF.
 - [ ] **Step 3:** `off 1` with `sys_off_mode` connected, then `wdt off --connected`, as the supplies are cut there and the reset has to bring them back. Then `off 15`.
 - [ ] **Step 4:** `key`, then `usb`: one sleep each. Pass: awake within 2 s of the key or plug, before the alarm at 20 s.

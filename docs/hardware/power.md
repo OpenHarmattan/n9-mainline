@@ -315,7 +315,11 @@ the reference port, TI's TRM (SPRUGN4S) and errata (SPRZ319F), and the logs so f
 - **`off 3 --parked` on v74, new boot (`suspend-20261230-210430/`): 3 of 3 OFF, RTC, checksums right, no USB error any more.** First gauge readings 67, 138, 144 mA.
   - **The script lit the panel.** It keeps `console_suspend` off, so the kernel switches the text console at each wake-up, and that turns the panel on: before the sleeps
     17, 51, 64 mA; `dpms` read On after the test; the panel draws about 50 mA. The script now detaches the console from the screen and stops if the display is on.
-  - Open: whether that also explains the 138 to 165 mA at wake-up. The `ret 3` had the panel lit too and read 11 to 12 there.
+- **The 138 to 165 mA at wake-up are the wake-up itself, not the sleep** (v74, display off, `suspend-20261230-211022/` 3 sleeps, `-211519/` 8 sleeps, all in OFF, checksums right,
+  no new kernel warning). The gauge has a new value about once a second, and the script reads it 0.41 s after the kernel is back. Over the 8 sleeps the gauge's update drifts
+  through that window: an update from before the wake-up, or in its first 0.1 s, reads 8, 12 and 8 mA; later ones 102, 144, 144, 145, 149; the one after that 48 to 58. So a single
+  reading at wake-up says something about the sleep only if the `GAUGE` line shows that it is older than the wake-up.
+  - By the two readings that qualify, a parked OFF sleep of 10 s draws about 8 mA. The goal is 5. Not yet compared with retention in the same way, and not with the supplies cut.
 - Also seen, not fatal: `WARNING: omap_overlay.c:123` when the display suspends. Not looked into.
 - Not the cause, from the code: the 32 kHz counter's clock, which its driver holds itself.
 
