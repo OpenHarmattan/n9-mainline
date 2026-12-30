@@ -16,10 +16,18 @@ after 9.6 ms. With it set, every one lasts until the timer. v64d rescue, `offab-
 | **set** | no | no limit | 2 | **0 of 46** | 169, 162 ms |
 | **set** | armed | one | 2 | **0 of 2** | 82, 222 ms |
 
-- **Patch:** `c516490c1f2` on kernel branch `n9-v65d` sets the pad up in `omap3-n950-n9.dtsi`. Built, not yet run on the phone.
+- **Patch:** `c516490c1f2` on kernel branch `n9-v65d` sets the pad up in `omap3-n950-n9.dtsi`. **It works by itself** (v65d rescue,
+  `offdt-20261230-152250/`, one boot, cable out, 6 s phases, `sys_off_mode` parked, checksums right, no reset). The pad reads 0x4118 after boot:
+
+  | Phase | Woke before the timer | Median asleep | mA, 1 s samples |
+  |---|---|---|---|
+  | as booted | 0 of 52 (one more try ended before CORE was OFF) | 129, 192 ms | 10 8 22 10 8 16; 19 9 8 12 9 9 |
+  | bit cleared by hand | 186 of 195 | 9.6 ms | 18 13 30 10 9 13; 14 16 67 21 11 12 |
+  | DPLL3 stop, no OFF | - | - | 28 14 14 13 13 12; 12 12 12 14 12 12 |
+
+  The quiet samples are 8 to 9 mA with OFF that lasts and 12 without OFF, but 6 samples a phase are too few for an average.
 - Why the SoC turns back without the bit is not known: `PM_WKST_WKUP` shows only the I/O chain bit that is always set there, no wake-up source.
-- **Not shown yet:** that it saves power. There are only two current samples per phase (8 / 8 and 19 / 10 mA with the bit, 9 to 27 mA in the first group),
-  and with `sys_off_mode` parked no supply is cut. Whether the oscillator stops was not measured either.
+- **Not shown yet:** how much it saves. With `sys_off_mode` parked no supply is cut. Whether the oscillator stops was not measured either.
 - The sections below are the way there. Their "reason open" and lists of suspects are from before this result.
 
 ### The run that led to it
