@@ -4,6 +4,23 @@ Moved from `docs/HANDOFF.md` on 2026-12-29, wording unchanged.
 
 ## What ends CORE OFF early: the SoC's own OFF sequence, reason still open (2026-12-30)
 
+**First CORE OFF with `AUTO_OFF` that lasts: 12 of 12, up to 2.8 s, but which change did it is not known yet** (v64d rescue,
+`offgpt-20261230-143212/`, same boot as the bias cell run below, in which 367 of 388 ended early; cable out, checksums right, no reset).
+The run was meant to test GPTIMER1. One CORE OFF per trial, an RTC alarm armed 3 s ahead, `sys_off_mode` parked, no pull-up on `sdrc_cke0/1`:
+
+| Trial | Lasted | Asleep |
+|---|---|---|
+| GPTIMER1 may wake the SoC, as always (control) | 3 of 3, to the timer | 209 to 222 ms |
+| GPTIMER1's wake-up off for the WFI (`PM_WKEN_WKUP` bit 0) | 9 of 9, to the alarm | 2.0 to 2.8 s |
+
+- **GPTIMER1 is not the cause:** the controls lasted too.
+- **New against the runs that ended early:** (1) the wake-up bit of the `sys_nirq` pad (0x480021e0, `|= 0x4000`), (2) an armed RTC alarm, (3) one CORE OFF
+  per phase instead of many. (1) is the main suspect, not proven, and how it could end the sleep is unknown.
+- **Our device tree does not set that bit, a gap in any case:** the pad reads 0x0118 on ours and 0x4118 on the reference; `twl4030_omap3.dtsi`, which
+  the N900 includes and we do not, has the setting. `pm_io` had counted 0 after 9 minutes of uptime. So the TWL (RTC, power key, USB) probably cannot
+  wake CORE by itself on our kernels, and the wake-ups seen on v54 may have been the timer's. With the bit, the alarm woke CORE from retention and from OFF.
+- Not measured: current, whether the oscillator stopped, and any of this with `sys_off_mode` connected.
+
 **It turns back only in the last step, when the whole device goes OFF** (v63d rescue, `offlast-20261230-135007/`, one boot, cable out, 4 s phases,
 checksums right, no reset). v63d changes PRM registers for the WFI of a CORE OFF only (`/sys/module/pm34xx/parameters/off_last`).
 `sys_off_mode` parked, no pull-up on `sdrc_cke0/1`:
@@ -33,7 +50,7 @@ checksums right, no reset). v63d changes PRM registers for the WFI of a CORE OFF
 - **Correction: the reference port's lasting CORE OFF was never seen on this phone.** The figures are from its author's documentation, apparently another
   phone. Here its run 1 had no CORE OFF and runs 2 and 3 reset the phone. Only stock is known to rest in OFF on this phone, so "it works under
   Harmattan but not in rescue" is not shown for any one kernel. Not tried: our kernel with OFF under Debian, or in rescue with more drivers.
-- **GPTIMER1 and GPTIMER12 were never ruled out as wake-up sources.** In the run "with only GPTIMER1 allowed" (`offcause-20261230-112637/`)
+- **GPTIMER1 and GPTIMER12 had not been ruled out as wake-up sources before the run above** (GPTIMER12 still is not). In the run "with only GPTIMER1 allowed" (`offcause-20261230-112637/`)
   `PM_WKEN_WKUP` was set to 1 but read back 3, and `PM_MPUGRPSEL_WKUP` 0x103: GPTIMER12 stayed on too. Stock's register has both on as well (0xb),
   and neither timer shows a wake-up status when CORE OFF ends early.
 
@@ -325,7 +342,8 @@ eMMC unbound, SIM in, modem off. Debian has not run v54.
 - **Not every try reached OFF:** the kernel used 896 of the budgeted tries and CORE's counter rose by 894. In the other
   two the wake-up came first, and the checksums stayed right.
 - **Wake-up from OFF** by RTC alarm, volume up, volume down, power key and USB plug, one each, with CORE going OFF
-  several times a second before each (`power-20261229-180852/`). In the first try (`-180419/`) the first key press lit the
+  several times a second before each (`power-20261229-180852/`). *Later finding (2026-12-30): the `sys_nirq` pad had no
+  wake-up bit, so the timer may have woken the SoC first; see the top of this file.* In the first try (`-180419/`) the first key press lit the
   console, and CORE cannot go OFF with the screen on.
 - **Reboot after OFF:** back in NOLO, `pm_io` 1, normal boot (`v54-20261229-180915/`).
 - With OFF disabled, `power-log.sh dpll3`: locked 19.0 / 18.8, stopping 16.3 / 16.2 mA, on average 0.8 mA above v52

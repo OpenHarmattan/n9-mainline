@@ -16,7 +16,7 @@ branch `n9-off-mode-2`; v55 to v59 ran in rescue, v56 to v59 as the diagnostic i
   [power.md](hardware/power.md).
 - **Done:** stages 3 and 4, by [this plan](superpowers/plans/2026-12-29-n9-off-mode-stages-3-4.md). v53 lets MPU and NEON
   go OFF in idle, v54 also CORE and PER. **CORE OFF works in rescue:** 2,919 entries in one boot without an error, wake-up
-  by RTC, keys and USB, normal reboot afterwards. OFF needs both `pm_debug/enable_off_mode` and a number in `pm_debug/core_off_budget`, which are 0 at boot. Debian has
+  by RTC, keys and USB (perhaps by the timer, see power.md), normal reboot afterwards. OFF needs both `pm_debug/enable_off_mode` and a number in `pm_debug/core_off_budget`, which are 0 at boot. Debian has
   run none of v53 to v58, and v59 once, with OFF disabled.
 - **In progress:** [the plan for stages 5 to 7](superpowers/plans/2026-12-29-n9-off-mode-stages-5-7.md), approved by the
   owner on 2026-12-29. All of it so far in rescue, details in [power.md](hardware/power.md):
@@ -29,9 +29,12 @@ branch `n9-off-mode-2`; v55 to v59 ran in rescue, v56 to v59 as the diagnostic i
     in retention, or with `AUTO_SLEEP`, it sleeps until the timer. Tables of everything tried: [power.md](hardware/power.md), first section.
   - **Ruled out on 2026-12-30, do not repeat** (v59d to v64d): wake-up sources and pads, the TWL with its signal, EMU, IVA2, SGX, CAM, the SHA unit,
     stock's PRCM settings in groups, the oscillator's stop, VP voltage, IVA2's resets, DPLL2, DPLL4's outputs, SmartReflex idle, the bias cell of the MMC1/SIM pads.
-  - **Next, proposed (the owner decides):** GPTIMER1 not allowed to wake the SoC for the WFI (`off_last`), with an RTC alarm as the wake-up. It and GPTIMER12
-    are the wake-up sources that were on in every run; GPTIMER12's bit did not clear when written. If nothing wakes the phone, the watchdog resets it.
-  - **After that** (the owner agreed on 2026-12-30): CORE OFF in **rescue** with the drivers of the modem, Wi-Fi, Bluetooth and audio running, eMMC
+  - **New on 2026-12-30: CORE OFF with `AUTO_OFF` lasted for the first time**, 12 of 12, up to 2.8 s (v64d rescue, `sys_off_mode` parked). Not because
+    of GPTIMER1, whose test it was: the controls lasted too. New in that run were the wake-up bit of the `sys_nirq` pad (main suspect; our device tree
+    lacks it), an armed RTC alarm, and one CORE OFF per phase. Details at the top of [power.md](hardware/power.md).
+  - **Next, proposed (the owner decides):** switch these three one at a time in one boot. Then the pad's setting as a device tree patch, and OFF with
+    `sys_off_mode` connected, with current.
+  - **Only if that fails** (the owner agreed to it on 2026-12-30): CORE OFF in **rescue** with the drivers of the modem, Wi-Fi, Bluetooth and audio running, eMMC
     not mounted. No SMS, call or data. First find out on the PC which can run in rescue. The reason for it is weaker now: the reference port's lasting
     CORE OFF was measured by its author, never on this phone; only stock rests in OFF here. Later, only with the owner's OK: OFF under Debian,
     where a reset could damage files.
@@ -62,7 +65,7 @@ branch `n9-off-mode-2`; v55 to v59 ran in rescue, v56 to v59 as the diagnostic i
 - **Merge and push (2026-12-30):** `n9-off-mode-2` is pushed as a backup, not merged: see the open points above. The diagnostic kernel branches
   and the scripts and logs in `build/` are only on the owner's PC.
 - The owner has not decided which version becomes the next baseline (now v50); its kernel branch is then published.
-- State on 2026-12-30: phone switched off from v64d rescue, no waiter running. The EMU fix is
+- State on 2026-12-30: phone on the cable, running v64d rescue with OFF disabled. The EMU fix is
   committed on the kernel branch `n9-v60d` (on top of v59d, not in `kernel/patches/`), the SHA unit off on `n9-v62d`, with the switch `off_i2c`;
   v63d and v64d add `off_last`.
 
