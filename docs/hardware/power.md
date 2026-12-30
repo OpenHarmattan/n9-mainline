@@ -266,9 +266,9 @@ the reference port, TI's TRM (SPRUGN4S) and errata (SPRZ319F), and the logs so f
 - **Not tested:** a Wi-Fi or Bluetooth connection, vibration, calls, running without the cable, OFF mode. The vibrator KUnit tests were not run
   again, as its code did not change.
 
-## v67, first system suspend: resets in the dry run (2026-12-30)
+## v67 to v72, first system suspend: the resets of the dry run, solved (2026-12-30)
 
-**Three causes found, all of them I2C use without a clock in the last suspend phase.** The first two are fixed and tested, the third is fixed since v71 but not tested yet. The step was repeated with `panic_on_oops` and `pm_print_times`
+**Solved in v72: three causes, all of them I2C use without a clock in the last suspend phase.** The step was repeated with `panic_on_oops` and `pm_print_times`
 (`v67-20261230-172648-dry-diag/`), and the panic left its log in pstore:
 
 - `48060000.i2c` (the third I2C controller) is the first one in the noirq phase: `Unhandled fault: external abort` in `omap_i2c_runtime_suspend()`, called by `_od_suspend_noirq()`.
@@ -287,7 +287,11 @@ the reference port, TI's TRM (SPRUGN4S) and errata (SPRZ319F), and the logs so f
 - v71 moves this poll too, and lets `i2c-omap` refuse transfers in suspend (warning and error instead of an abort). Its first boot had no USB (`no UDC` on the screen), which is an older bug and
   not v71's: see v72.
 - v72: **the rare boot without USB** (also v46a on 2026-12-23). The screen showed that `twl4030-usb` had no driver. The TWL regulators probe in parallel; if they come later,
-  the PHY driver turned `-EPROBE_DEFER` into `-ENODEV` and was never tried again. From the photo and the code; the fix is not proven, as the failure is rare.
+  the PHY driver turned `-EPROBE_DEFER` into `-ENODEV` and was never tried again. From the photo and the code; the fix is not proven, as the failure is rare: 6 of 6 boots of v72 had USB
+  (`usb-boots-20261230-191650/`).
+- **v72, cable in: the full dry run passed 3 of 3**, five levels each, checksums right, no refused I2C transfer (`suspend-20261230-191509/`, `-191542/`, `-191615/`).
+- **First real sleep (v72, `ret 1 --cable`, `suspend-20261230-191639/`):** 9 s, woken by the RTC alarm (irq 23), checksum right. CORE stayed ON, as expected with the
+  cable in, so the script says STOP. Retention with the cable out is not tested yet.
 - Also seen, not fatal: `WARNING: omap_overlay.c:123` when the display suspends. Not looked into.
 - Not the cause, from the code: the 32 kHz counter's clock, which its driver holds itself.
 

@@ -43,10 +43,9 @@ decisions in [decisions.md](decisions.md). Everything older is in [history.md](h
     `build/zImage-n9-v66-rescue`, modules `build/modules-v66`.
   - **Next: CORE OFF in suspend,** branch `n9-suspend-off`: [design](superpowers/specs/2026-12-30-n9-suspend-off-design.md) approved, [plan](superpowers/plans/2026-12-30-n9-suspend-off.md)
     approved, tasks 1 to 3 (PC) done and reviewed. **v67 is built (127 patches, kernel branch `n9-v67`, `build/zImage-n9-v67[-rescue]`, `build/modules-v67`),
-    boots cleanly in rescue.** Task 4 stopped in its dry run: the phone hangs at `pm_test`'s `platform` level and resets ([power.md](hardware/power.md)). The cause is a double suspend of the I2C
-    controllers in mainline's `omap_device`. Two background polls also used I2C in suspend
-    (charger, USB PHY). **v70 (kernel branch `n9-v70`, `build/zImage-n9-v70[-rescue]`) boots cleanly and passes `platform` unless the USB poll hits. v72 (133 patches, `n9-v72`, same file names) fixes that too,
-    and a rare boot without USB (`no UDC`); not booted yet. Next: the full dry run on v72.** Do not use v68 (no RNG, slow SSH). Both watchdogs stop in suspend; v67 can keep the SoC's one running.
+    boots cleanly in rescue.** Its dry run reset the phone: three users of I2C in the last suspend
+    phase ([power.md](hardware/power.md)). **v72 (133 patches, kernel branch `n9-v72`, `build/zImage-n9-v72[-rescue]`, `build/modules-v72`) fixes them and a rare boot without USB. The dry run passes 3 of 3, and
+    the phone slept 9 s with the cable in and woke by the RTC.** Next in Task 4: `ret 3` with the cable out, then `wdt ret` with the owner. Do not use v68 (no RNG, slow SSH). Both watchdogs stop in suspend; v67 can keep the SoC's one running.
   - **Also open (the owner decides):** `enable_off_mode` without CORE OFF under Debian, for the 3 mA; the wake-ups from CORE OFF in idle by keys and USB on v66, and
     `reboot` after it; the cursor off while the screen is dark.
   - **Tests on v66:** `build/off-v66.sh` (phone), `off-v66-host.sh` (PC: boot and arm), `off-v66-collect.sh` (PC: wait for the cable, fetch), `off-phase-sum.py`.
@@ -72,7 +71,7 @@ decisions in [decisions.md](decisions.md). Everything older is in [history.md](h
   with a diagnostic v51 (about 15 minutes, owner's OK).
 - **Do not** switch the cpuidle governor: it can crash the phone.
 - **Only on the owner's PC:** the kernel branches between v50 and v66, the diagnostic ones, and the scripts and logs in `build/`.
-- State on 2026-12-30: phone on the cable, running v67 rescue with OFF disabled. Debian still has v66's modules. v65d is v64d + the `sys_nirq` patch.
+- State on 2026-12-30: phone on the cable, running v72 rescue with OFF disabled. Debian still has v66's modules. v65d is v64d + the `sys_nirq` patch.
 
 ## Goal
 

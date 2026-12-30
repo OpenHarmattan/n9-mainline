@@ -84,8 +84,8 @@
 
 ### Task 4: Suspend to retention on the phone
 
-- [ ] **Step 1:** Boot v67 rescue: no new warnings against v66, all switches at 0, power key gives `KEY_POWER`.
-- [ ] **Step 2, cable in:** `dry`. Pass: all five levels return 0, USB network and display work afterwards, checksum right.
+- [x] **Step 1:** Boot v67 rescue (done with v67, then v72): no new warnings against v66, all switches at 0, power key gives `KEY_POWER`.
+- [x] **Step 2, cable in:** `dry` (passed on v72, 3 of 3). Pass: all five levels return 0, USB network and display work afterwards, checksum right.
 - [ ] **Step 3, cable out:** `ret 3`, alarm after 10 s. Pass: woken by the RTC each time, CORE's RET count rises, no "didn't enter target state".
 - [ ] **Step 4:** `ret 1 --cable`. If it passes, `wdt ret --cable`, else `wdt ret` with the cable out, as CORE may stay ON with it. Pass: the phone resets by itself 25 to 40 s after the flash, seen and timed by the owner. NOLO may skip its USB mode and start Harmattan (seen on v58d), so the waiter and pstore are a bonus. **If the alarm wakes it instead, stop: no OFF test without this net.**
 - [ ] **Step 5:** Docs, commit.
