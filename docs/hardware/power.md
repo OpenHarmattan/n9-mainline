@@ -22,6 +22,10 @@ Moved from `docs/HANDOFF.md` on 2026-12-29, wording unchanged.
   settings, the ABB LDO's setup, some PER interface clocks. None tested yet. Same code in both: `sleep34xx.S`, `cm3xxx.c`, and
   `control.c` but for a comment.
 
+- **Starting from RAM is not the reason:** the reference port is started from RAM too, and its CORE OFF lasts there under Harmattan. What
+  differs is the system on top, so drivers or services that our rescue does not have may set up something that device OFF needs.
+- **Next, reads only:** stock's own PRCM registers from `pm_debug/registers` while Harmattan runs (`build/stock-regs.sh`).
+
 ### The runs before that
 
 Two runs in rescue, cable out, eMMC not mounted. All checksums right, no failed secure RAM save, no reset.
