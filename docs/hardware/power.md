@@ -306,6 +306,8 @@ the reference port, TI's TRM (SPRUGN4S) and errata (SPRZ319F), and the logs so f
   dark after about 25 to 30 s, and it started again about a minute later (seen by the owner, no log). With the cable in it restarts at once. What switches it off is not known.
 - **So the watchdog works as the net in suspend:** if none had fired, the alarm would have woken the running system, as in `ret 3`, and the script would have said FAIL. A phone that does
   not wake up ends switched off after about 30 s, not asleep for good. Not tested: starting it with the power key in that state, and which of the two watchdogs fires.
+- **First suspend to CORE OFF (v73, `off 1 --parked`, cable out, `suspend-20261230-205350/`):** 10 s, MPU, CORE and PER each OFF once, woken by the RTC alarm, checksum right, no kernel error.
+  8 mA in the gauge's first reading. `sys_off_mode` was parked, so no supply was cut.
 - Also seen, not fatal: `WARNING: omap_overlay.c:123` when the display suspends. Not looked into.
 - Not the cause, from the code: the 32 kHz counter's clock, which its driver holds itself.
 
