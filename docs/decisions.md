@@ -44,5 +44,7 @@ Who decided what, and why. Add new decisions at the end of the table.
 | 2026-12-29 | **Nokia's cpuidle table is not used** (v56 only): the `menu` governor then stays in C1 to C3 and CORE stays awake. The generic values stay. | Claude |
 | 2026-12-30 | **v55 to v66 merged into `main`**, with OFF disabled by default, after v66 passed its checks in Debian. v66 is the new baseline, its kernel branch published and the default. | user |
 | 2026-12-30 | **CORE OFF in suspend: design approved.** A sleep without a watchdog only as the last test step; of the keys only the power key wakes the phone. | user |
+| 2026-12-30 | **Feeding the TWL5031's watchdog in suspend: design approved.** | user |
+| 2026-12-30 | **No long sleep in a test without `suspend_max_sleeps`,** which wakes the phone after a set number of sleeps, after v76 lost the phone. | Claude, after the failure |
 
 The milestone-1 design below was approved on 2026-12-16. Phase 0 is done, and Phase 1a (the mainline kernel and rescue initramfs) passed its hardware exit checks on 2026-12-16. MyDocs (eMMC p1) was omitted from the backup at the owner's direction.

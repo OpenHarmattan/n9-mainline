@@ -48,10 +48,14 @@ decisions in [decisions.md](decisions.md). Everything older is in [history.md](h
     suspend to retention works: 3 of 3 sleeps, woken by the RTC, 11 to 12 mA.** The watchdogs work in suspend; **without a cable
     the phone stays off after such a reset** until the alarm starts it (power key and cable not tested in that state). v74 (134 patches, `n9-v74`, same file names) keeps the TWL's watchdog running in tests too. **Suspend to CORE OFF works on v74 in rescue:
     37 of 37 sleeps of 8 to 20 s (4 of them on v73), 19 of them with `sys_off_mode` connected; woken by RTC, power key and USB; both watchdog tests and a `reboot` afterwards passed. It draws 7 mA
-    (retention 12), so the goal of 5 is missed.** Tasks 4 and 5 are done. **Suspend cannot last longer than about 30 s yet: the TWL5031's watchdog cannot be stopped and
-    resets the phone** (found in Task 6, [power.md](hardware/power.md)). Next: feed it during suspend ([design](superpowers/specs/2026-12-30-n9-suspend-watchdog-design.md), waiting for the owner's OK), then Task 6 again, one boot in Debian, and the merge. The changes since v67 are reviewed. Do not use v68 (no RNG, slow SSH). Both watchdogs stop in suspend; v67 can keep the SoC's one running.
-  - **To continue the suspend work:** once the owner has approved the design, write v75 on kernel branch `n9-v74`, PC tests, one independent review, then the design's steps. Helpers in the ignored `build/`:
-    `resc.sh` (a command on the phone), `collect.sh BOOTID` (waits for a cable-out test's result), `wdt-dry.sh`, `wdt-stop.sh`, `wdt-one.sh`, `wdt-reg.sh` (watchdog checks, cable in). Run `scripts/wait-nolo.sh` with the
+    (retention 12), so the goal of 5 is missed.** Tasks 4 and 5 are done. **Up to v74 suspend cannot last longer than about 30 s: the TWL5031's watchdog cannot be stopped and
+    resets the phone** (found in Task 6, [power.md](hardware/power.md)). Next: feed it during suspend (below), then Task 6 again, one boot in Debian, and the merge. The changes since v67 are reviewed. Do not use v68 (no RNG, slow SSH). Both watchdogs stop in suspend; v67 can keep the SoC's one running.
+  - **Feeding the watchdog in suspend: v78** (142 patches, kernel branch `n9-v78`, `build/zImage-n9-v78[-rescue]`, `build/modules-v78`), by the approved
+    [design](superpowers/specs/2026-12-30-n9-suspend-watchdog-design.md). Cable in: 60 s asleep, about 12 ms awake per feeding (both v75), and 15 of 15 alarms close to a feeding (v78), 2 of them exactly on it. v75 had an independent review; what came after it has not: the fix for lost wake-ups, `suspend_max_sleeps`, the PRCM fix
+    and the `bq2415x` deadlock fix.
+  - **To continue the suspend work:** steps 2, 3 and 5 of that design, cable out, with the owner: `off 3`, `long 60`, `long 120`, `long 300`, `key 120`, `usb 120`, then one boot in Debian. The owner's power button is worn.
+  - **Owner's decision needed:** after a sleep of 60 s with the cable in the charger reports an overvoltage and charging stays off until the next boot, probably a false alarm ([power.md](hardware/power.md)). Helpers in the ignored `build/`:
+    `resc.sh` (a command on the phone), `collect.sh BOOTID` (waits for a cable-out test's result), `wdt-dry.sh`, `wdt-stop.sh`, `wdt-one.sh`, `wdt-reg.sh` (watchdog checks, cable in), `feed77.sh SECONDS MODE` (runs `suspend-test.sh`, saves the log after each sleep). Run `scripts/wait-nolo.sh` with the
     rescue image next to every test. With the cable out, one gauge reading at wake-up says little: use the `GAUGE` line ([power.md](hardware/power.md)).
   - **Left from the review of v67 to v74, none urgent:** `omap3_pm_suspend()` returns 0 if its setup fails; `twl4030-usb` registers its PHY before it has its regulators; the `bq2415x` message is imprecise about when
     the work runs; the RNG claim is measured on the N9 only; one overlong line in the message of the PHY polling patch.
@@ -80,7 +84,8 @@ decisions in [decisions.md](decisions.md). Everything older is in [history.md](h
   with a diagnostic v51 (about 15 minutes, owner's OK).
 - **Do not** switch the cpuidle governor: it can crash the phone.
 - **Only on the owner's PC:** the kernel branches between v50 and v66, the diagnostic ones, and the scripts and logs in `build/`.
-- State on 2026-12-30: phone on the cable, running v74 rescue with OFF disabled. Debian still has v66's modules. v65d is v64d + the `sys_nirq` patch.
+- **Never sleep with v75, v76 or v77d:** an alarm, key or cable during a feeding is lost and the phone sleeps on. v76 did that on 2026-12-30, and the battery had to be taken out. Fixed in v78.
+- State on 2026-12-30, 23:30: phone opened (battery within reach), on the cable, running v78 rescue with OFF disabled. Debian still has v66's modules. v65d is v64d + the `sys_nirq` patch.
 
 ## Goal
 
@@ -147,7 +152,7 @@ ssh -o UserKnownHostsFile=build/reference/known_hosts_debian -o HostKeyAlias=n9-
 - The accelerometer of this phone is broken. Ignore `st-accel` errors.
 - If VirtualBox has a USB filter for Nokia, it grabs the phone and the transfer stops.
 
-**After changing the kernel**, export the patches again and keep the `LOCAL` ones last (four since v67):
+**After changing the kernel**, export the patches again and keep the `LOCAL` ones last (five since v78):
 
 ```sh
 rm kernel/patches/*.patch

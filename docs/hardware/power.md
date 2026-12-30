@@ -344,6 +344,26 @@ the reference port, TI's TRM (SPRUGN4S) and errata (SPRZ319F), and the logs so f
     the phone is awake; it does nothing about suspend.
   - So something must feed it at least every 30 s in suspend too. Not decided how; idea: a timer wakes the SoC for a moment and `suspend_again` feeds it without resuming the devices.
   - The 37 sleeps are not affected, they were shorter. The statement at v73 that mainline stops this watchdog is wrong for the N9: it only writes 0.
+- **v75 feeds it in suspend** (`n9-v75`, 140 patches; [design](../superpowers/specs/2026-12-30-n9-suspend-watchdog-design.md)). `twl4030_wdt` reads the counter back after writing 0 and so knows that it still runs.
+  In suspend GPTIMER1 wakes the SoC every 25 s, only the late phases of the drivers run, the watchdog is fed, and the phone sleeps on. All of this so far in rescue with the **cable in**, where CORE stays on:
+  - Awake with both watchdogs closed: alive after 41 s (v74 reset after 29 s). Boot clean (`v75-20261230-222015-boot/`), dry run passed (`suspend-20261230-222206/`).
+  - **60 s asleep, no reset** (`long 60 --cable`, `suspend-20261230-222325/`): 3 sleeps with 2 feedings between them, woken by the RTC alarm, checksum right.
+  - **Each feeding keeps the phone awake for about 12 ms** (sum of the kernel's four late phases, 11.1 and 10.4 ms, and the time between them), the limit was 30. It was about 260 ms with the
+    200 ms wait of the USB driver, which now comes later, when the PHY is on.
+  - The design's test `pm_test` `core` for 45 s was not done: it waits with interrupts off, so nothing can feed the watchdog. The 60 s sleep takes its place.
+  - **v75 and v76 lost the phone: do not sleep with them.** An alarm close to a feeding (v76, `feed 15 --cable`, 2026-12-30 22:30) did not wake it in sleep 4, nor did the power key or a replug, and it was never
+    reset. The owner had to open it and take the battery out.
+  - **Cause, proven on v77d** (`live-20261230-230950/`, sleep 8 of 15): `twl-core` disables the TWL's interrupt for the whole suspend. If it comes during the short time awake, the handler only masks it: it is not
+    counted, so the check for wake-ups before the next sleep saw nothing, and a masked line cannot wake the SoC. Alarm, key and cable all use that line. In the log: ITR bit 7 set, MIR bit 7 set, the count unchanged.
+    The review and the PC tests had both missed this case; it is in `scripts/off-host/suspend_again_test.c` now.
+  - **Fixed in v78:** a wake-up interrupt that is disabled and masked has come, so the phone does not sleep then, not even the first time.
+  - **`pm_debug/suspend_max_sleeps`** (LOCAL, v77d and v78): the phone resumes by itself after that many sleeps. Tested with 2: awake after 50 s, 60 s before the alarm; and it brought the phone back after the lost
+    alarm above (76 s). `suspend-test.sh` refuses sleeps without the OMAP watchdog on kernels that lack it.
+  - **v78, cable in: 15 of 15 sleeps woke up on time** (`feed 15 --cable`, `live-20261230-231904/`; dry run `live-20261230-231706/`). In sleeps 2 and 3 the alarm came during the feeding, the case that lost the phone,
+    and the kernel said `IRQ 23 came during suspend, resume`. That is 2 hits, not the 10 the design wanted. Not tested on v75 to v78: anything with the cable out, so no CORE OFF with a feeding, and Debian.
+  - v76 (`n9-v76`, 141 patches) = v75 and a fix for a deadlock in `bq2415x` after a charger fault, which made each later suspend fail after 20 s (`suspend-20261230-222441/`).
+  - **Open: charging stops after a 60 s sleep with the cable in** (2 of 2): `Battery overvoltage protection` right after the wake-up, then off until the next boot. Probably a false alarm, not proven: the
+    chip's 32 s timer runs out in the sleep and resets its voltage. The owner decides how the driver should react.
 - Also seen, not fatal: `WARNING: omap_overlay.c:123` when the display suspends. Not looked into.
 - Not the cause, from the code: the 32 kHz counter's clock, which its driver holds itself.
 

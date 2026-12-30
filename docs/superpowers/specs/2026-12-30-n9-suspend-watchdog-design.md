@@ -1,6 +1,6 @@
 # N9: feed the TWL5031's watchdog in suspend
 
-**Waiting for the owner's approval.** Follows [CORE OFF in suspend](2026-12-30-n9-suspend-off-design.md), whose last step (sleeps of 2 and 5 minutes) failed. Findings: [power.md](../../hardware/power.md).
+**Approved by the owner on 2026-12-30.** Built as v75 to v78; what differs from this text is in [power.md](../../hardware/power.md). Follows [CORE OFF in suspend](2026-12-30-n9-suspend-off-design.md), whose last step (sleeps of 2 and 5 minutes) failed. Findings: [power.md](../../hardware/power.md).
 
 **Why.** The watchdog in the TWL5031 cannot be stopped: it ignores the write of 0 and resets the phone at most 31 s after it was last fed. So no suspend can last longer, to retention or OFF, whatever the kernel says.
 
