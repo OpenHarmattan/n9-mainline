@@ -32,13 +32,16 @@ branch `n9-off-mode-2`; v55 to v59 ran in rescue, v56 to v59 as the diagnostic i
   - **Cause found on 2026-12-30: the `sys_nirq` pad had no wake-up bit in our device tree.** Clear: 306 of 322 CORE OFF ended early; set: 0 of 48
     (v64d rescue, `sys_off_mode` parked). Table at the top of [power.md](hardware/power.md). Patch `c516490c1f2` on kernel branch `n9-v65d`,
     image `build/zImage-n9-v65d-rescue`: works in rescue without help (0 of 52 early).
-  - **`sys_off_mode` connected (v65d rescue, 2026-12-30): 317 CORE OFF in one boot, none early, no error or reset, but no saving yet.** 25 s phases:
+  - **`sys_off_mode` connected (v65d rescue, 2026-12-30): over 460 CORE OFF in one boot, none early, no error or reset. No saving with the cursor blinking.** 25 s phases:
     16.1 and 12.5 mA without a limit against 11.9 and 12.3 with only the DPLL3 stop. The samples go down to 5 mA and up to 38. Best explanation, not
     proven: about 5 CORE OFF a second, each too short (0.22 s at most) to pay for its way in and out.
   - **In long sleeps OFF draws 5 mA** (4 of 4, about 5 s each; the DPLL3 stop alone 12). **The blinking console cursor wakes the phone every 0.21 s**, also
     with the screen dark. It can be switched off (`fbcon/cursor_blink`).
-  - **Next, proposed (the owner decides):** (1) OFF against DPLL3 stop with the cursor's blinking off: `build/off-quiet-arm.sh`, `off-quiet-collect.sh`. (2) The patch
-    series: `c516490c1f2`, the CKE pull-ups, the EMU fix, `&sham` off. (3) The four wake-ups from OFF, and `reboot` after it.
+  - **With the cursor quiet OFF saves for the first time:** about 9.2 mA against 11.7 with the DPLL3 stop (few samples). One CORE OFF pays only for sleeps
+    longer than about 0.2 to 0.3 s (estimate).
+  - **Next, proposed (the owner decides):** (1) The patch series on a clean branch: `c516490c1f2`, the CKE pull-ups, the EMU fix, `&sham` off. (2) The idle
+    table: CORE OFF only for longer sleeps; and the cursor off while the screen is dark. (3) On that kernel: a longer current run, the four wake-ups
+    from OFF, `reboot` after it.
   - **How to test:** v64d rescue, on it `build/off-ana.sh` (phone), `off-ana-host.sh` (PC: boot and arm) and `off-ana-collect.sh` (PC: wait for the cable,
     fetch, evaluate with `off-wake-sum.py`); `build/resc.sh` runs a command on the phone. They park the pad of `sys_off_mode` (0x48002a18, low half
     0x011f), so no supply is cut, and remove the pull-ups below. `/sys/module/pm34xx/parameters/off_last` takes `address,mask,value` for the WFI only.

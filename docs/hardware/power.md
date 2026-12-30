@@ -61,7 +61,18 @@ after 9.6 ms. With it set, every one lasts until the timer. v64d rescue, `offab-
   - **What wakes the phone about 5 times a second: the blinking cursor of the text console** (`fb_flashcursor`, every 0.21 s, also with the
     framebuffer blanked through `fb0/blank`). Then `kcompactd` every 0.5 s, and smaller ones every second. Off with
     `/sys/class/graphics/fbcon/cursor_blink` 0 and `vm.compaction_proactiveness` 0. So all idle currents measured with the console on include it.
-  - Not tested: current without the blinking cursor, wake-up by keys and USB from this OFF, Debian.
+  - **First saving: with the cursor and `kcompactd` quiet, OFF draws about 9 mA against 12** (`offquiet-20261230-155236/`, same boot, checksums right, no
+    reset, 144 CORE OFF, none early). A sample every 2 s:
+
+    | Phase | CORE OFF a second | mA | Average of both phases |
+    |---|---|---|---|
+    | quiet, OFF, 12 s twice | 1.8, 1.9 | 5 5 5 18 17 10; 5 24 5 5 5 6 | **9.2** |
+    | cursor blinking, OFF, 10 s twice | 4.8, 5.0 | 10 14 11 20 5; 18 11 20 9 5 | 12.3 |
+    | quiet, DPLL3 stop, 6 s twice | 0 | 12 11 11; 12 11 13 | 11.7 |
+
+    Few samples, so the 2.5 mA are rough. Estimated from these averages and the 5 mA of long sleeps: one CORE OFF costs about 1.5 to 2.3 mAs, so
+    it pays only for sleeps longer than about 0.2 to 0.3 s. That is an estimate for the idle table's target residency, not a measurement.
+  - Not tested: longer runs, wake-up by keys and USB from this OFF, `reboot` after it, Debian.
 - Whether the oscillator stops was not measured either.
 - The sections below are the way there. Their "reason open" and lists of suspects are from before this result.
 
