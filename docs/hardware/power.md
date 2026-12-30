@@ -2,7 +2,27 @@
 
 Moved from `docs/HANDOFF.md` on 2026-12-29, wording unchanged.
 
-## What ends CORE OFF early: still open, three causes ruled out (2026-12-30)
+## What ends CORE OFF early: the SoC's own OFF sequence, reason still open (2026-12-30)
+
+**`AUTO_OFF` alone ends it, not the wire to the TWL** (v62d rescue, `offsplit-20261230-122407/`, one boot, 6 s phases, checksums right):
+
+| Phase | CORE OFF | Woke before the timer | Median asleep |
+|---|---|---|---|
+| as is, first and last | 125, 63 | 119, 60 | 9.6 ms |
+| pad of `sys_off_mode` in safe mode with a pull-up (0x011f), so the TWL never sees it | 97 | 91 | 9.6 ms |
+| `SEL_OFF` 0: OFF command over I2C4, OFF voltage = retention's (0x1e) | 96 | 92 | 9.6 ms |
+| retention's setting (`off_skip` 4), the control | 33 | 0 | 173 ms |
+
+- So the TWL, its scripts and the signal are not the cause. What is left is what the SoC does only in device OFF: DPLL, SmartReflex and
+  EMU domains off, pads in their OFF configuration, wake-up LDO down (TRM 3.5.7.4.1). The sleep is always 9.58 to 9.64 ms.
+- **Both new settings are safe for further tests:** the early end shows without any supply being cut.
+- **Not the SHA1/MD5 unit** (v61d, `offsha-20261230-121356/`): our kernel left its clock on and it never went idle (`CM_ICLKEN1_CORE` and
+  `CM_IDLEST1_CORE` bit 27); the reference has it off. Off and idle, still 81 of 86 and 243 of 256 early; clock on again 108 of 114.
+- The registers and pads that still differ from the reference's dumps: 17 pad words (mostly wake-up enables, SDRC CKE pulls), the VP
+  settings, the ABB LDO's setup, some PER interface clocks. None tested yet. Same code in both: `sleep34xx.S`, `cm3xxx.c`, and
+  `control.c` but for a comment.
+
+### The runs before that
 
 Two runs in rescue, cable out, eMMC not mounted. All checksums right, no failed secure RAM save, no reset.
 
@@ -27,6 +47,13 @@ Two runs in rescue, cable out, eMMC not mounted. All checksums right, no failed 
     later was enough to start it (charging screen). No log: the test ran from RAM, and the phone did not come back in rescue.
   - Checked afterwards in v60d rescue, OFF disabled (`health-20261230-120044/`): boots normally, battery 100 % and 4.15 V, the TWL's dump is the
     same as after the cold start of v59d. pstore is empty, so the reset left no log.
+  - The reference's `NOTES.md` says that a TWL that switches itself off stays off until USB is plugged in (`STARTON_SWBUG` clear). That fits
+    the dark phone, but is not proven.
+  - **Run 3, cold start, with the pad of `sys_off_mode` parked** (it read back 0x011f with the cable in), IVA2 off by hand as in run 2: **reset again,**
+    by the owner's estimate about 40 s after the unplug. The first OFF phase starts at about 43 s, so CORE OFF is the main suspect, not
+    proven: the light signals before it were not counted. Harmattan started normally this time. No log. If it was CORE OFF, the supplies
+    being cut through that wire is not what resets the phone.
+  - **Two resets in two tries with IVA2 off by hand, none without (run 1, no CORE OFF).** IVA2 and CORE OFF are not separated.
   - Not known: the cause of the reset, and why the start after it failed. This kernel loads Nokia's TWL scripts, as v58 and later do.
 - **For later tests without the cable:** let the phone show when each phase starts (light or vibration), and wait 30 s before the first OFF.
   A reset without the cable starts Harmattan, and the log in RAM is most likely lost.

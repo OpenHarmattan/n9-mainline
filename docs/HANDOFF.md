@@ -25,9 +25,12 @@ branch `n9-off-mode-2`; v55 to v59 ran in rescue, v56 to v59 as the diagnostic i
   - **Open: CORE OFF still saves nothing.** With the OFF signal (`AUTO_OFF`, `sys_off_mode`) nearly every CORE OFF turns back
     before the oscillator stops, also with the scripts. Without the signal it lasts until the timer and saves 0.5 to 1 mA.
     Stock uses the same signal and rests in OFF, so the cause is on our side ([power.md](hardware/power.md), 2026-12-30).
-    Ruled out on the phone on 2026-12-30: wake-up sources, the EMU domain (v60d), IVA2, SGX and CAM.
+    Ruled out on the phone on 2026-12-30: wake-up sources, the EMU domain (v60d), IVA2, SGX and CAM, the SHA unit (v61d),
+    and the TWL with its signal (v62d): **the SoC's own OFF sequence (`AUTO_OFF`) ends it.** It can be tested without cutting a supply.
     **The reference kernel with OFF mode reset the phone, which then stayed dark for some minutes (2026-12-30): do not repeat that run.**
-    It gave no answer. **Next:** on the PC, and the owner decides before any further OFF test on the phone.
+    It gave no answer. With the pad of `sys_off_mode` parked it reset the phone again, at about the first CORE OFF.
+    **Next:** our own kernel only, with that pad parked (0x48002a18, low half 0x011f) or `off_i2c`, so that no supply is cut: first the
+    remaining register and pad differences in groups, then what may keep the SoC from finishing device OFF in rescue.
   - Left of Tasks 4 to 6: the four wake-ups from OFF on v58, `reboot` after OFF, and the acceptance runs.
   - **Once v58 has run, do not `reboot` from v50 or older** (cold DPLL3 reset): the phone could stay dead. Power off first.
 - **Before merging `n9-off-mode-2` into `main`** (proposed, the owner decides): Debian ran v59 on 2026-12-29 with OFF disabled, without
@@ -46,8 +49,8 @@ branch `n9-off-mode-2`; v55 to v59 ran in rescue, v56 to v59 as the diagnostic i
   with a diagnostic v51 (about 15 minutes, owner's OK).
 - **Do not** switch the cpuidle governor: it can crash the phone.
 - The owner has not decided which version becomes the next baseline (now v50); its kernel branch is then published.
-- State on 2026-12-30: phone healthy in v60d rescue, then sent `poweroff`, no waiter running. The EMU fix is
-  committed on the kernel branch `n9-v60d` (on top of v59d, not in `kernel/patches/`).
+- State on 2026-12-30: phone in Harmattan, no waiter running. The EMU fix is
+  committed on the kernel branch `n9-v60d` (on top of v59d, not in `kernel/patches/`), the SHA unit off on `n9-v62d`, with the switch `off_i2c`.
 
 ## Goal
 
