@@ -1,0 +1,165 @@
+From 66f527951ade0b8106fd9465e8b8f75d58992b98 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 30 Dec 2026 18:24:13 +0100
+Subject: [PATCH 125/129] hwrng: omap3-rom - Remove the power management that
+ never ran
+
+The driver sets its runtime PM callbacks only as system sleep callbacks. So
+runtime PM never enables the clock or initialises the RNG, and reads have
+worked without both. System suspend then disables a clock that is not
+enabled:
+
+  omap3-rom-rng rng: reset failed: 1
+  rng_ick already disabled
+  rng_ick already unprepared
+
+and system resume enables it for good.
+
+Setting them as runtime PM callbacks does not work on the Nokia N9: the
+secure ROM refuses RNG_GEN_PRNG_HW_INIT (it returns 1), and every read
+fails. Without the callbacks reads return data as before, so remove them,
+together with the clock and the runtime PM calls that did nothing.
+
+Not tested on the N900.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/char/hw_random/omap3-rom-rng.c | 79 --------------------------
+ 1 file changed, 79 deletions(-)
+
+diff --git a/drivers/char/hw_random/omap3-rom-rng.c b/drivers/char/hw_random/omap3-rom-rng.c
+index 59024f20906..27366fcf4a6 100644
+--- a/drivers/char/hw_random/omap3-rom-rng.c
++++ b/drivers/char/hw_random/omap3-rom-rng.c
+@@ -16,19 +16,14 @@
+ #include <linux/random.h>
+ #include <linux/hw_random.h>
+ #include <linux/workqueue.h>
+-#include <linux/clk.h>
+ #include <linux/err.h>
+ #include <linux/io.h>
+ #include <linux/of.h>
+ #include <linux/platform_device.h>
+-#include <linux/pm_runtime.h>
+ 
+-#define RNG_RESET			0x01
+-#define RNG_GEN_PRNG_HW_INIT		0x02
+ #define RNG_GEN_HW			0x08
+ 
+ struct omap_rom_rng {
+-	struct clk *clk;
+ 	struct device *dev;
+ 	struct hwrng ops;
+ 	u32 (*rom_rng_call)(u32 ptr, u32 count, u32 flag);
+@@ -42,10 +37,6 @@ static int omap3_rom_rng_read(struct hwrng *rng, void *data, size_t max, bool w)
+ 
+ 	ddata = (struct omap_rom_rng *)rng->priv;
+ 
+-	r = pm_runtime_resume_and_get(ddata->dev);
+-	if (r < 0)
+-		return r;
+-
+ 	ptr = virt_to_phys(data);
+ 	r = ddata->rom_rng_call(ptr, 4, RNG_GEN_HW);
+ 	if (r != 0)
+@@ -53,61 +44,12 @@ static int omap3_rom_rng_read(struct hwrng *rng, void *data, size_t max, bool w)
+ 	else
+ 		r = 4;
+ 
+-	pm_runtime_put_autosuspend(ddata->dev);
+-
+ 	return r;
+ }
+ 
+-static int __maybe_unused omap_rom_rng_runtime_suspend(struct device *dev)
+-{
+-	struct omap_rom_rng *ddata;
+-	int r;
+-
+-	ddata = dev_get_drvdata(dev);
+-
+-	r = ddata->rom_rng_call(0, 0, RNG_RESET);
+-	if (r != 0)
+-		dev_err(dev, "reset failed: %d\n", r);
+-
+-	clk_disable_unprepare(ddata->clk);
+-
+-	return 0;
+-}
+-
+-static int __maybe_unused omap_rom_rng_runtime_resume(struct device *dev)
+-{
+-	struct omap_rom_rng *ddata;
+-	int r;
+-
+-	ddata = dev_get_drvdata(dev);
+-
+-	r = clk_prepare_enable(ddata->clk);
+-	if (r < 0)
+-		return r;
+-
+-	r = ddata->rom_rng_call(0, 0, RNG_GEN_PRNG_HW_INIT);
+-	if (r != 0) {
+-		clk_disable_unprepare(ddata->clk);
+-		dev_err(dev, "HW init failed: %d\n", r);
+-
+-		return -EIO;
+-	}
+-
+-	return 0;
+-}
+-
+-static void omap_rom_rng_finish(void *data)
+-{
+-	struct omap_rom_rng *ddata = data;
+-
+-	pm_runtime_dont_use_autosuspend(ddata->dev);
+-	pm_runtime_disable(ddata->dev);
+-}
+-
+ static int omap3_rom_rng_probe(struct platform_device *pdev)
+ {
+ 	struct omap_rom_rng *ddata;
+-	int ret = 0;
+ 
+ 	ddata = devm_kzalloc_obj(&pdev->dev, *ddata);
+ 	if (!ddata)
+@@ -131,21 +73,6 @@ static int omap3_rom_rng_probe(struct platform_device *pdev)
+ 		return -EINVAL;
+ 	}
+ 
+-	ddata->clk = devm_clk_get(ddata->dev, "ick");
+-	if (IS_ERR(ddata->clk)) {
+-		dev_err(ddata->dev, "unable to get RNG clock\n");
+-		return PTR_ERR(ddata->clk);
+-	}
+-
+-	pm_runtime_enable(&pdev->dev);
+-	pm_runtime_set_autosuspend_delay(&pdev->dev, 500);
+-	pm_runtime_use_autosuspend(&pdev->dev);
+-
+-	ret = devm_add_action_or_reset(ddata->dev, omap_rom_rng_finish,
+-				       ddata);
+-	if (ret)
+-		return ret;
+-
+ 	return devm_hwrng_register(ddata->dev, &ddata->ops);
+ }
+ 
+@@ -155,16 +82,10 @@ static const struct of_device_id omap_rom_rng_match[] = {
+ };
+ MODULE_DEVICE_TABLE(of, omap_rom_rng_match);
+ 
+-static const struct dev_pm_ops omap_rom_rng_pm_ops = {
+-	SET_SYSTEM_SLEEP_PM_OPS(omap_rom_rng_runtime_suspend,
+-				omap_rom_rng_runtime_resume)
+-};
+-
+ static struct platform_driver omap3_rom_rng_driver = {
+ 	.driver = {
+ 		.name		= "omap3-rom-rng",
+ 		.of_match_table = omap_rom_rng_match,
+-		.pm = &omap_rom_rng_pm_ops,
+ 	},
+ 	.probe		= omap3_rom_rng_probe,
+ };

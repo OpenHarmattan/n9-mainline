@@ -99,6 +99,7 @@ want=$((0x0100)); [ "$PARK" = 0 ] || want=$((0x011f))
 [ "$(pad)" = "$want" ] || err "sys_off_mode pad reads $(busybox devmem $PAD)"
 M=/sys/bus/platform/drivers/omap_hsmmc; [ ! -e $M/480b4000.mmc ] || echo 480b4000.mmc >$M/unbind
 echo N >/sys/module/printk/parameters/console_suspend
+echo 1 >/proc/sys/kernel/panic_on_oops    # a crash restarts the phone with its log in pstore, instead of a silent hang
 head -c 4000000 /dev/urandom >$F; REF=$(sha256sum <$F)
 
 sleep_once() {    # label; the log shows this line last if the phone does not come back

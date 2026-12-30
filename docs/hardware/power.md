@@ -268,7 +268,7 @@ the reference port, TI's TRM (SPRUGN4S) and errata (SPRZ319F), and the logs so f
 
 ## v67, first system suspend: resets in the dry run (2026-12-30)
 
-**Cause found, fix in v68 built but not run on the phone yet.** The step was repeated with `panic_on_oops` and `pm_print_times`
+**One cause found and fixed in v69, but `platform` still resets the phone.** The step was repeated with `panic_on_oops` and `pm_print_times`
 (`v67-20261230-172648-dry-diag/`), and the panic left its log in pstore:
 
 - `48060000.i2c` (the third I2C controller) is the first one in the noirq phase: `Unhandled fault: external abort` in `omap_i2c_runtime_suspend()`, called by `_od_suspend_noirq()`.
@@ -276,8 +276,13 @@ the reference port, TI's TRM (SPRUGN4S) and errata (SPRZ319F), and the logs so f
   device but leaves its status "active", so `_od_suspend_noirq()` suspends it again, now without a clock. This is mainline code, not one of our patches.
 - `scripts/test_od_noirq.py` shows the same double suspend on the PC (fails on v67, passes on v68). v68 skips devices that are idle already.
 - Second bug in the same log, not fatal: `omap3-rom-rng` sets its runtime PM callbacks only for system sleep, so suspend disables a clock that is off
-  (`rng_ick already disabled`), and from the code resume leaves it on. In v68 they are real runtime PM callbacks. **So v68 initialises the RNG through the
-  secure ROM before reads, which no kernel here did before:** check `crng init done` and SSH at the first boot.
+  (`rng_ick already disabled`), and from the code resume leaves it on.
+- **v68 is no good, do not use it:** it made them real runtime PM callbacks. The N9's ROM refuses the init call (`HW init failed: 1`), so the RNG gave
+  nothing and SSH answered only after 226 s (`v68-20261230-182012-boot/`). Without the init v67 reads 64 KiB that gzip cannot shrink. v69 removes the callbacks:
+  clean boot, `crng init done` at 0.6 s (`v69-20261230-182525-boot/`).
+- v69, cable in (`v69-20261230-182601-dry-diag/`): `devices` returns 0. In `platform` the phone reset again, and this time NOLO skipped its USB mode and Harmattan
+  started, so there is no log. v68's dry run ended the same way, without a log. Whether they got past the I2C controllers is not known.
+- Not the cause, from the code: the 32 kHz counter's clock, which its driver holds itself.
 
 First run, before the cause was known: v67 rescue, cable in, `suspend-test.sh dry` (`pm_test`, no real sleep), all OFF switches at 0. The boot was clean
 (`v67-20261230-171916-boot/`: no new errors against v66). Times are from the PC's USB log:
