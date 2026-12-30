@@ -53,7 +53,17 @@ decisions in [decisions.md](decisions.md). Everything older is in [history.md](h
   - **Feeding the watchdog in suspend: v78** (142 patches, kernel branch `n9-v78`, `build/zImage-n9-v78[-rescue]`, `build/modules-v78`), by the approved
     [design](superpowers/specs/2026-12-30-n9-suspend-watchdog-design.md). Cable in: 60 s asleep, about 12 ms awake per feeding (both v75), and 15 of 15 alarms close to a feeding (v78), 2 of them exactly on it. v75 had an independent review; what came after it has not: the fix for lost wake-ups, `suspend_max_sleeps`, the PRCM fix
     and the `bq2415x` deadlock fix.
-  - **To continue the suspend work:** steps 2, 3 and 5 of that design, cable out, with the owner: `off 3`, `long 60`, `long 120`, `long 300`, `key 120`, `usb 120`, then one boot in Debian. The owner's power button is worn.
+  - **To finish the suspend work, in this order:**
+    1. PC, no owner: an independent review of what is new since v75 (`git -C external/linux range-diff f55d1639085..n9-v75 f55d1639085..n9-v78`), above all the fix for lost wake-ups. Also
+       the PRCM fix (33f7ab0e5a7) and the probe warning in `twl4030_wdt`: they came after the review but are in `n9-v75` already.
+    2. Cable in, no owner: `bash build/feed77.sh 590 feed 15 --cable` again, for more alarms exactly on a feeding (2 so far, the design wants 10; count `came during suspend, resume` in the log). The feeding lies at a
+       start of about 890 to 905 ms, but the script then searches 0 to 36 ms after its edge, mostly too late: narrow that first.
+    3. Cable out, owner present, about 15 minutes, `scripts/suspend-test.sh` with: `off 3`, `long 60`, `long 120`, `long 300`, `key 120` (skip it if the worn power key fails), `usb 120`. Before each: note the boot id, start the
+       test, wait for READY, then ask the owner to pull the cable. After the LEDs flash three times they plug it back in, and `build/collect.sh BOOTID` fetches the result. The first real CORE OFF with feedings is `long 60`.
+       Read the current from the `GAUGE` line: 7 mA is expected, plus less than 0.5 for the feeding.
+    4. Debian with v78, OFF disabled, owner present: install the modules (phone off), then Wi-Fi, Bluetooth, charging, sound, `reboot`.
+    5. If all pass: v78 as the new baseline and the merge into `main`, both the owner's decision.
+    **Keep the battery within reach until step 3 has passed.**
   - **Owner's decision needed:** after a sleep of 60 s with the cable in the charger reports an overvoltage and charging stays off until the next boot, probably a false alarm ([power.md](hardware/power.md)). Helpers in the ignored `build/`:
     `resc.sh` (a command on the phone), `collect.sh BOOTID` (waits for a cable-out test's result), `wdt-dry.sh`, `wdt-stop.sh`, `wdt-one.sh`, `wdt-reg.sh` (watchdog checks, cable in), `feed77.sh SECONDS MODE` (runs `suspend-test.sh`, saves the log after each sleep). Run `scripts/wait-nolo.sh` with the
     rescue image next to every test. With the cable out, one gauge reading at wake-up says little: use the `GAUGE` line ([power.md](hardware/power.md)).
@@ -85,7 +95,8 @@ decisions in [decisions.md](decisions.md). Everything older is in [history.md](h
 - **Do not** switch the cpuidle governor: it can crash the phone.
 - **Only on the owner's PC:** the kernel branches between v50 and v66, the diagnostic ones, and the scripts and logs in `build/`.
 - **Never sleep with v75, v76 or v77d:** an alarm, key or cable during a feeding is lost and the phone sleeps on. v76 did that on 2026-12-30, and the battery had to be taken out. Fixed in v78.
-- State on 2026-12-30, 23:30: phone opened (battery within reach), on the cable, running v78 rescue with OFF disabled. Debian still has v66's modules. v65d is v64d + the `sys_nirq` patch.
+- State on 2026-12-30, 23:30: phone opened (battery within reach), on the cable, running v78 rescue with OFF disabled, battery 90 %. A `wait-nolo.sh` with the v78 rescue image, started by Claude, runs until about 03:17 on 2026-12-31 and may be stopped. A reboot can skip NOLO's
+  USB mode and end in Harmattan's charging screen: pull the cable, wait until the phone is off, plug it in again. Debian still has v66's modules. v65d is v64d + the `sys_nirq` patch.
 
 ## Goal
 
