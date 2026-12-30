@@ -1,4 +1,4 @@
-From d3c0f32fc260799c20a92b5056409f3354c1b695 Mon Sep 17 00:00:00 2001
+From c8b59bae2ed0bab62a28dc36979ad7ab3271712e Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 16 Dec 2026 08:57:46 +0100
 Subject: [PATCH 122/124] LOCAL: ARM: dts: ti: omap3-n950-n9: Make the

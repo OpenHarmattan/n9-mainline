@@ -1,4 +1,4 @@
-From 9c41af4b937f81464e22b3c6ecaeb49c04a8db8a Mon Sep 17 00:00:00 2001
+From 58914087cb1aebc0dad995a26612929478a13746 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 29 Dec 2026 17:35:09 +0100
 Subject: [PATCH 124/124] LOCAL: ARM: OMAP3: PM: Limit CORE OFF for tests
