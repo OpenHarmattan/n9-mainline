@@ -320,6 +320,8 @@ the reference port, TI's TRM (SPRUGN4S) and errata (SPRZ319F), and the logs so f
   through that window: an update from before the wake-up, or in its first 0.1 s, reads 8, 12 and 8 mA; later ones 102, 144, 144, 145, 149; the one after that 48 to 58. So a single
   reading at wake-up says something about the sleep only if the `GAUGE` line shows that it is older than the wake-up.
   - By the two readings that qualify, a parked OFF sleep of 10 s draws about 8 mA. The goal is 5. Not yet compared with retention in the same way, and not with the supplies cut.
+- **The watchdog also gets the phone out of OFF** (v74, `wdt off`, parked, cable out, 2026-12-30 21:16): the phone restarted by itself, seen by the owner and as a new boot on the PC. The alarm was
+  due at 45 s, so it is the watchdog's reset plus the start by the alarm, as in retention. The time was not measured.
 - Also seen, not fatal: `WARNING: omap_overlay.c:123` when the display suspends. Not looked into.
 - Not the cause, from the code: the 32 kHz counter's clock, which its driver holds itself.
 
