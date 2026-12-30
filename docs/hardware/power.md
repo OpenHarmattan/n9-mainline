@@ -42,7 +42,20 @@ after 9.6 ms. With it set, every one lasts until the timer. v64d rescue, `offab-
   - Two samples of 5 mA, the lowest so far, but the second phase without a limit drew 29 mA although the CPU was in its idle wait 96 % of the time.
     The extra current ended with the phase. Its cause is not known; the older runs have such phases as well (34 mA on v54, 22.5 on v58).
   - OFF ends 13.4 ms after the timer, the same with the signal parked and connected. That the TWL really cuts VDD1 and VDD2 was not measured.
-  - Not tested: longer phases, wake-up by RTC, keys and USB from this OFF, Debian.
+  - **Longer phases** (`offlong-20261230-153727/`, same boot, checksums right, no reset; `build/off-long-sum.py` evaluates it), a sample every second:
+
+    | Phase | CORE OFF | Average | Median | Range |
+    |---|---|---|---|---|
+    | no limit, 25 s | 121 | 16.1 mA | 15 | 5 to 38 |
+    | DPLL3 stop, 10 s | 0 | 11.9 | 12 | 11 to 12 |
+    | no limit, 25 s | 129 | 12.5 | 11 | 5 to 24 |
+    | DPLL3 stop, 10 s | 0 | 12.3 | 12 | 11 to 16 |
+
+    None of the 250 ended early. The current jumps from second to second between 5 mA and 20 to 38; it is not one steady extra load. The recorded power
+    domain and clock states are the same in quiet and in high seconds, and no interrupt but the timer, I2C and the PRCM's came.
+  - **Best explanation so far, not proven: each CORE OFF costs more charge than such a short sleep saves.** There were about 5 a second, none longer
+    than 0.22 s. If OFF rests at 5 mA against 12, a sleep of 0.2 s saves 1.4 mAs, and the way in and out would have to cost about that much.
+  - Not tested: current in long sleeps (seconds), wake-up by keys and USB from this OFF, Debian.
 - Whether the oscillator stops was not measured either.
 - The sections below are the way there. Their "reason open" and lists of suspects are from before this result.
 

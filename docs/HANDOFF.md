@@ -32,9 +32,11 @@ branch `n9-off-mode-2`; v55 to v59 ran in rescue, v56 to v59 as the diagnostic i
   - **Cause found on 2026-12-30: the `sys_nirq` pad had no wake-up bit in our device tree.** Clear: 306 of 322 CORE OFF ended early; set: 0 of 48
     (v64d rescue, `sys_off_mode` parked). Table at the top of [power.md](hardware/power.md). Patch `c516490c1f2` on kernel branch `n9-v65d`,
     image `build/zImage-n9-v65d-rescue`: works in rescue without help (0 of 52 early).
-  - **`sys_off_mode` connected (v65d rescue, 2026-12-30): 67 CORE OFF, none early, no error or reset, but no saving yet.** 12.7 and 28.8 mA without a
-    limit against 12.0 and 12.2 with only the DPLL3 stop. **The open question is now what draws the extra current in some OFF phases.**
-  - **Next, proposed (the owner decides):** (1) longer phases with current, to see when the extra current starts and stops. (2) The patch
+  - **`sys_off_mode` connected (v65d rescue, 2026-12-30): 317 CORE OFF in one boot, none early, no error or reset, but no saving yet.** 25 s phases:
+    16.1 and 12.5 mA without a limit against 11.9 and 12.3 with only the DPLL3 stop. The samples go down to 5 mA and up to 38. Best explanation, not
+    proven: about 5 CORE OFF a second, each too short (0.22 s at most) to pay for its way in and out.
+  - **Next, proposed (the owner decides):** (1) current in sleeps of some seconds (GPTIMER1 blocked for the WFI, RTC alarm), and which timers wake the
+    phone about 5 times a second. (2) The patch
     series: `c516490c1f2`, the CKE pull-ups, the EMU fix, `&sham` off. (3) The four wake-ups from OFF, and `reboot` after it.
   - **How to test:** v64d rescue, on it `build/off-ana.sh` (phone), `off-ana-host.sh` (PC: boot and arm) and `off-ana-collect.sh` (PC: wait for the cable,
     fetch, evaluate with `off-wake-sum.py`); `build/resc.sh` runs a command on the phone. They park the pad of `sys_off_mode` (0x48002a18, low half
