@@ -294,6 +294,8 @@ the reference port, TI's TRM (SPRUGN4S) and errata (SPRZ319F), and the logs so f
   cable in, so the script says STOP.
 - **Suspend to retention works (v72, `ret 3`, cable out, `suspend-20261230-200530/`):** 3 of 3 sleeps of 10 s, CORE in retention each time, woken by the RTC alarm, checksums right.
   11 to 12 mA in the gauge's first reading after each sleep.
+- **The watchdog resets the phone in suspend, cable in** (v72, `wdt ret --cable`, `v72-20261230-201213-wdt-cable/`): USB gone at 20:12:18.5, the boot ROM on USB at 20:12:45.7, so about
+  27 s, before the alarm at 45 s. pstore empty and `PRM_RSTST` 0 afterwards. With the cable out the owner saw a restart after about 70 to 80 s, by feel: to be repeated.
 - Also seen, not fatal: `WARNING: omap_overlay.c:123` when the display suspends. Not looked into.
 - Not the cause, from the code: the 32 kHz counter's clock, which its driver holds itself.
 
