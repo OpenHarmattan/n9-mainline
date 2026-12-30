@@ -43,7 +43,7 @@ decisions in [decisions.md](decisions.md). Everything older is in [history.md](h
     `build/zImage-n9-v66-rescue`, modules `build/modules-v66`.
   - **Next: CORE OFF in suspend,** branch `n9-suspend-off`: [design](superpowers/specs/2026-12-30-n9-suspend-off-design.md) approved, [plan](superpowers/plans/2026-12-30-n9-suspend-off.md)
     approved, tasks 1 to 3 (PC) done and reviewed. **v67 is built (127 patches, kernel branch `n9-v67`, `build/zImage-n9-v67[-rescue]`, `build/modules-v67`),
-    nothing of it has run on the phone.** Next is Task 4 with the owner, using `scripts/suspend-test.sh`. Both watchdogs stop in suspend; v67 can keep the SoC's one running.
+    boots cleanly in rescue.** Task 4 stopped in its dry run: the phone hangs at `pm_test`'s `platform` level and resets ([power.md](hardware/power.md)). Find that cause first. Both watchdogs stop in suspend; v67 can keep the SoC's one running.
   - **Also open (the owner decides):** `enable_off_mode` without CORE OFF under Debian, for the 3 mA; the wake-ups from CORE OFF in idle by keys and USB on v66, and
     `reboot` after it; the cursor off while the screen is dark.
   - **Tests on v66:** `build/off-v66.sh` (phone), `off-v66-host.sh` (PC: boot and arm), `off-v66-collect.sh` (PC: wait for the cable, fetch), `off-phase-sum.py`.
@@ -69,7 +69,7 @@ decisions in [decisions.md](decisions.md). Everything older is in [history.md](h
   with a diagnostic v51 (about 15 minutes, owner's OK).
 - **Do not** switch the cpuidle governor: it can crash the phone.
 - **Only on the owner's PC:** the kernel branches between v50 and v66, the diagnostic ones, and the scripts and logs in `build/`.
-- State on 2026-12-30: phone on the cable, running v66 Debian with OFF disabled. v65d is v64d + the `sys_nirq` patch.
+- State on 2026-12-30: phone on the cable, running v67 rescue with OFF disabled. Debian still has v66's modules. v65d is v64d + the `sys_nirq` patch.
 
 ## Goal
 

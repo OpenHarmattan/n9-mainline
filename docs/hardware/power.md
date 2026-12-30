@@ -266,6 +266,17 @@ the reference port, TI's TRM (SPRUGN4S) and errata (SPRZ319F), and the logs so f
 - **Not tested:** a Wi-Fi or Bluetooth connection, vibration, calls, running without the cable, OFF mode. The vibrator KUnit tests were not run
   again, as its code did not change.
 
+## v67, first system suspend: resets in the dry run (2026-12-30)
+
+**Not solved.** v67 rescue, cable in, `suspend-test.sh dry` (`pm_test`, no real sleep), all OFF switches at 0. The boot was clean
+(`v67-20261230-171916-boot/`: no new errors against v66). Times are from the PC's USB log:
+
+- `freezer` passed. `devices` passed as far as the USB log shows: USB gone for 5.5 s, then back.
+- `platform` (late and noirq suspend of the devices) started at once after that. The phone never answered again and restarted 29.3 s later, which fits the SoC's
+  watchdog (30 s, kept running by `wdt_in_suspend`); not proven. It came back in NOLO's USB mode, and the waiter loaded v67.
+- No log: `/sys/fs/pstore` was empty after the reset (`v67-20261230-172209-dry-reset/`), so a watchdog reset may lose the RAM.
+- Whether v66 does the same is not known, as no kernel here was suspended before.
+
 ## v59, activate all TWL resources at boot (2026-12-29)
 
 **Works in rescue (v59d, OFF disabled, one `reboot`).** Debian ran it once, see below. From the review of v55 to v58. After `reboot` on v58, VDD1, VDD2, VPLL1, VIO, the
