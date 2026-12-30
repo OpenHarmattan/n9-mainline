@@ -47,6 +47,7 @@ class Phone:
             write(s / name, text + "\n")
         for name in (*SWITCHES, "secure_ram_saves", "secure_ram_save_fails"):
             write(d / name, "0\n")
+        write(d / "suspend_max_sleeps", "0\n")
         write(d / "count", "".join(f"{p}_pwrdm (ON),OFF:0,RET:0,INA:0,ON:1\n" for p in ("mpu", "core", "per")))
         write(t / "mounts", "")
         write(t / "interrupts", "152:  0  twl4030  8 Edge  twl4030_pwrbutton\n154:  4  twl4030  10 Edge  twl4030_usb\n")
@@ -68,7 +69,7 @@ class Phone:
         # One line per suspend with everything it was entered with; then the wake-up
         write(t / "bin/fake-suspend", f"""#!/bin/sh
 c={d}/count
-echo "test=$(cat {s}/power/pm_test) alarm=$(cat {s}/class/rtc/rtc0/wakealarm) wdt=$(cat {s}/module/ti_sysc/parameters/wdt_in_suspend) \
+echo "test=$(cat {s}/power/pm_test) max=$(cat {d}/suspend_max_sleeps) alarm=$(cat {s}/class/rtc/rtc0/wakealarm) wdt=$(cat {s}/module/ti_sysc/parameters/wdt_in_suspend) \
 off=$(cat {d}/enable_off_mode) budget=$(cat {d}/suspend_off_budget) idle=$(cat {d}/core_off_budget) pad=$(cat {t}/pad) kmsg=$(tail -n 1 {t}/kmsg)" >>{t}/sleeps
 [ -z "$BADSUM" ] || echo x >>{t}/tmp/suspend.bin
 a=$(tr -dc 0-9 <{s}/class/rtc/rtc0/wakealarm); e=$(cat {s}/class/rtc/rtc0/since_epoch)
@@ -80,10 +81,18 @@ echo $((e + ${{SLEPT:-${{a:-10}}}})) >{s}/class/rtc/rtc0/since_epoch
 [ -z "$CABLE" ] || echo configured >{s}/class/udc/x/state
 [ "$(cat {s}/power/pm_test)" = none ] || exit ${{DRYFAIL:-0}}
 [ -z "$FAIL" ] || exit 1
-[ -n "$NOMSG" ] || echo 'Successfully put all powerdomains to target state' >>{t}/kmsg
+i=0; while [ $i -lt "${{ROUNDS:-1}}" ]; do i=$((i + 1))
+    [ "$i" != "${{BADROUND:-0}}" ] || {{ echo "Could not enter target state in pm_suspend" >>{t}/kmsg; continue; }}
+    [ -z "$COREON" ] || echo "Powerdomain ($COREON) didn't enter target state 1
+Could not enter target state in pm_suspend" >>{t}/kmsg
+    [ -n "$NOMSG$COREON" ] || echo 'Successfully put all powerdomains to target state' >>{t}/kmsg
+done
+inc() {{ awk -v s="$1" -v n="$2" -F'[:,]' '{{ for (i = 2; i < NF; i++) if ($i == s) sub(s ":" $(i + 1), s ":" $(i + 1) + n) }} 1' $c >$c.new; mv $c.new $c; }}
+[ -z "$COREON" ] || exit 1
 if [ "$(cat {d}/enable_off_mode)" = 1 ] && [ -z "$NOOFF" ]; then
-    sed -i 's/OFF:0/OFF:1/;t;s/OFF:1/OFF:2/;t;s/OFF:2/OFF:3/' $c; echo 0 >{d}/suspend_off_budget
-else sed -i 's/RET:0/RET:1/;t;s/RET:1/RET:2/;t;s/RET:2/RET:3/' $c; fi
+    inc OFF "${{OFFS:-${{ROUNDS:-1}}}}"; echo 0 >{d}/suspend_off_budget
+else inc RET "${{ROUNDS:-1}}"; fi
+[ -z "$BUSY" ] || exit 1
 """, 0o755)
 
     def run(self, *args):
@@ -169,7 +178,92 @@ def test_sleep_limit():
             assert 0 < int(re.search(r"alarm=\+(\d+)", line)[1]) <= 20, line
     p = phone()
     p.run("long", "300")
-    assert "alarm=+300 wdt=N off=1" in p.sleeps()[0], p.sleeps()
+    assert "alarm=+300 wdt=N off=1 budget=14" in p.sleeps()[0], p.sleeps()
+
+
+def test_long_sleep_was_fed():
+    p = phone(rounds=5)
+    p.run("long", "120")
+    assert "DONE" in p.log() and "5 sleeps" in p.log(), p.log()
+    p = phone(rounds=1)
+    p.run("long", "120")
+    assert "STOP" in p.log() and "DONE" not in p.log(), p.log()
+
+
+def test_every_sleep_must_reach_its_state():
+    for hook in ({"badround": 2}, {"offs": 4}):
+        p = phone(rounds=5, **hook)
+        p.run("long", "120")
+        assert "STOP: not every sleep" in p.log() and "DONE" not in p.log(), (hook, p.log())
+
+
+def test_wakeup_on_the_way_back_to_sleep():
+    for args in (("feed", "1"), ("long", "60")):
+        p = phone(busy=1, rounds=2)
+        p.run(*args)
+        assert "BUSY" in p.log() and "DONE" in p.log(), (args, p.log())
+    p = phone(busy=1, rounds=2, slept=9)    # another error, not the alarm
+    p.run("long", "60")
+    assert "STOP" in p.log() and "DONE" not in p.log(), p.log()
+    p = phone(busy=1)
+    p.run("off", "1")
+    assert "STOP: suspend failed" in p.log(), p.log()
+
+
+def test_long_sleeps_end_by_themselves():
+    for args, most in ((("long", "120"), 6), (("feed", "1"), 3), (("key", "60"), 4)):
+        p = phone(rounds=5)
+        p.run(*args)
+        assert f"max={most} " in p.sleeps()[0], (args, p.sleeps())
+        assert (p.d / "suspend_max_sleeps").read_text().strip() == "0"
+        p = phone()
+        (p.d / "suspend_max_sleeps").unlink()
+        refused(p, *args)
+
+
+def test_lost_alarm():
+    for args in (("long", "100"), ("feed", "1")):
+        p = phone(slept=130, rounds=5)
+        p.run(*args)
+        assert "STOP: awake after 130 s, long after the alarm" in p.log() and "DONE" not in p.log(), p.log()
+
+
+def test_long_with_the_cable():
+    p = phone(coreon="core_pwrdm", rounds=3)
+    (p.s / "class/udc/x/state").write_text("configured\n")
+    p.run("long", "60", "--cable")
+    assert "alarm=+60 wdt=N off=0" in p.sleeps()[0] and "DONE" in p.log(), (p.sleeps(), p.log())
+    for hook, why in (({"coreon": "per_pwrdm"}, "not every sleep"), ({"fail": 1}, "suspend failed")):
+        p = phone(rounds=3, **hook)
+        (p.s / "class/udc/x/state").write_text("configured\n")
+        p.run("long", "60", "--cable")
+        assert "STOP: " + why in p.log(), (hook, p.log())
+    p = phone(coreon="core_pwrdm", rounds=3)    # without the cable it is an error
+    p.run("long", "60")
+    assert "STOP: not every sleep" in p.log(), p.log()
+    p = phone(coreon="core_pwrdm")
+    p.run("ret", "1", "--cable")
+    assert "STOP: suspend failed" in p.log(), p.log()
+
+
+def test_feed_sweeps_once_the_edge_is_found():
+    p = phone(rounds=2)
+    p.run("feed", "14")
+    ms = [int(x) for x in re.findall(r"FEED .* started (\d+) ms", p.log())]
+    assert len(ms) == 14 and [x - ms[2] for x in ms[3:]] == [6, 12, 18, 24, 30, 36, 0, 6, 12, 18, 24], ms
+
+
+def test_feed():
+    p = phone()
+    p.run("feed", "3")
+    assert len(p.sleeps()) == 3 and "DONE" in p.log(), (p.sleeps(), p.log())
+    assert all("alarm=+26 wdt=N off=1 budget=3" in x for x in p.sleeps()), p.sleeps()
+    p.check_off()
+    # The next sleep starts later if the alarm came after the feeding, earlier if before
+    for rounds, want in ((2, [890, 905, 912]), (1, [890, 875, 868])):
+        p = phone(rounds=rounds)
+        p.run("feed", "3")
+        assert [int(x) for x in re.findall(r"FEED .* started (\d+) ms", p.log())] == want, p.log()
 
 
 def test_display_stays_off():
@@ -257,6 +351,9 @@ def test_key_and_usb():
         p = phone()    # only the alarm woke it
         p.run(mode)
         assert "STOP" in p.log() and "DONE" not in p.log(), p.log()
+    p = phone(slept=60, irq="pwrbutton", rounds=3)
+    p.run("key", "120")
+    assert "alarm=+120 wdt=N off=1 budget=6" in p.sleeps()[0] and "DONE" in p.log(), (p.sleeps(), p.log())
     p = phone(slept=6, irq="twl4030_usb")
     p.run("usb")
     assert "STOP: the cable is not in" in p.log(), p.log()
@@ -354,7 +451,7 @@ def test_dry():
 
 
 def test_usage():
-    for args in ((), ("off",), ("off", "x"), ("ret", "0"), ("long", "5000"), ("long", "29"), ("wdt",), ("wdt", "ret", "--connected"), ("wdt", "off", "--late"), ("off", "1", "--cable"), ("boom",)):
+    for args in ((), ("off",), ("off", "x"), ("ret", "0"), ("long", "5000"), ("long", "29"), ("key", "20"), ("long", "60", "--late"), ("feed",), ("wdt",), ("wdt", "ret", "--connected"), ("wdt", "off", "--late"), ("off", "1", "--cable"), ("boom",)):
         p = phone()
         assert p.run(*args).returncode == 2, args
         assert not p.sleeps()
