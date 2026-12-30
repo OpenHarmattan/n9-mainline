@@ -114,6 +114,15 @@ sleep_once() {    # label; the log shows this line last if the phone does not co
     echo mem >/sys/power/state; rc=$?
     ma=$(cat "$B/current_now"); mv=$(cat "$B/voltage_now"); cr1=$(count core RET); t1=$(cat $R/since_epoch); s=$((t1 - t0))
 }
+gauge() {    # every new gauge reading in the 3 s after a wake-up: is the first one from the sleep or from waking up?
+    echo "suspend-test: first gauge reading" >/dev/kmsg    # its distance to "Successfully put" is the time awake
+    g=$((-ma / 1000)); out="$(now) $g"; i=0
+    while [ $i -lt 30 ]; do
+        usleep 100000; i=$((i + 1)); x=$((-$(cat "$B/current_now") / 1000))
+        [ $x = $g ] || { g=$x; out="$out, $(now) $g"; }
+    done
+    echo "GAUGE $out"
+}
 stop() { echo "STOP: $*"; exit 1; }
 check() {    # label: RAM and kernel messages after a wake-up
     dmesg | awk -v m="suspend-test: $1" 'index($0, m) { n = 0; next } { l[++n] = $0 } END { for (i = 1; i <= n; i++) print "KMSG " l[i] }' >/tmp/suspend.msg
@@ -151,7 +160,7 @@ while [ $k -lt "$N" ]; do
     [ $OFF = 0 ] || { echo 1 >$D/enable_off_mode; echo 1 >$D/suspend_off_budget; }
     ma0=$(cat "$B/current_now"); sleep_once "$L"
     echo 0 >$D/suspend_off_budget; echo 0 >$D/enable_off_mode
-    sleep 2; ma2=$(cat "$B/current_now")
+    gauge; ma2=$(cat "$B/current_now")
     echo "SLEEP $L rc $rc, $s s, wake irq $(cat /sys/power/pm_wakeup_irq 2>/dev/null), mA before $((-ma0 / 1000)), at wake-up $((-ma / 1000)), then $((-ma2 / 1000)), $((mv / 1000)) mV," \
         "MPU CORE PER OFF, CORE RET: $c0 -> $(count mpu OFF) $(count core OFF) $(count per OFF) $(count core RET)," \
         "display $(dpms), up $u0 -> $(now), pad $(busybox devmem $PAD)"

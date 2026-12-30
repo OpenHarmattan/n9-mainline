@@ -55,7 +55,7 @@ class Phone:
         assert SRC.count(SUSPEND) == 1, "the script must suspend in exactly one place"
         script = SRC.replace(SUSPEND, "fake-suspend")
         script = re.sub(r"(?<!/proc)/(sys|tmp)/", rf"{t}/\1/", script)
-        script = script.replace("/proc/mounts", f"{t}/mounts").replace("/proc/sys/", f"{t}/procsys/").replace("/dev/kmsg", f"{t}/kmsg")
+        script = script.replace("/proc/mounts", f"{t}/mounts").replace("/proc/sys/", f"{t}/procsys/").replace(">/dev/kmsg", f">>{t}/kmsg")
         write(t / "scripts/suspend-test.sh", script)
         write(t / "bin/ssh", '#!/bin/sh\nfor c; do :; done\nexec sh -c "$c"\n', 0o755)
         write(t / "bin/dmesg", f"#!/bin/sh\ncat {t}/kmsg\n", 0o755)
