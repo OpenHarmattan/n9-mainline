@@ -1,5 +1,5 @@
 #!/bin/sh
-# Suspend the N9 (rescue system, v67 or later) to retention or CORE OFF, and check what comes back. The owner must be present.
+# Suspend the N9 (rescue system, v73 or later) to retention or CORE OFF, and check what comes back. The owner must be present.
 # Usage: scripts/suspend-test.sh MODE
 #   dry               cable in: the kernel's pm_test levels, 5 s each. Drivers suspend, the phone does not sleep.
 #   ret N [--cable]   N sleeps of 10 s in retention, woken by the RTC. --cable: with the cable in
@@ -76,10 +76,13 @@ switches_off() {
 net() {    # is the safety net as this mode wants it?
     if [ $WDT = 0 ]; then [ ! -e $W ] || [ "$(cat $W)" = N ] || err "the watchdog would reset a long sleep"; return; fi
     [ "$(cat $W)" = Y ] || err "the watchdog would stop in suspend"
-    for w in /sys/class/watchdog/watchdog*; do
-        [ "$(cat "$w/identity")" = "OMAP Watchdog" ] && [ "$(cat "$w/state")" = active ] && [ "$(cat "$w/timeout")" = 30 ] && return
+    for id in "OMAP Watchdog" "TWL4030 Watchdog"; do    # with the cable out only the TWL's one resets a sleeping phone (v73 or later)
+        ok=0
+        for w in /sys/class/watchdog/watchdog*; do
+            [ "$(cat "$w/identity")" = "$id" ] && [ "$(cat "$w/state")" = active ] && [ "$(cat "$w/timeout")" = 30 ] && ok=1
+        done
+        [ $ok = 1 ] || err "the $id is not running with 30 s"
     done
-    err "the OMAP watchdog is not running with 30 s"
 }
 
 # One at a time: the end of one test would turn off the net of the other

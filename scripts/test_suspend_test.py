@@ -34,6 +34,8 @@ class Phone:
             "class/rtc/rtc0/since_epoch": "1000", "class/rtc/rtc0/wakealarm": "",
             "class/watchdog/watchdog0/identity": "OMAP Watchdog", "class/watchdog/watchdog0/state": "active",
             "class/watchdog/watchdog0/timeout": "30",
+            "class/watchdog/watchdog1/identity": "TWL4030 Watchdog", "class/watchdog/watchdog1/state": "active",
+            "class/watchdog/watchdog1/timeout": "30",
             "module/ti_sysc/parameters/wdt_in_suspend": "N", "module/printk/parameters/console_suspend": "Y",
             "module/dpll3_idle/parameters/enable": "N", "power/pm_test": "none", "power/pm_wakeup_irq": "7",
             "power/state": "mem",
@@ -140,9 +142,10 @@ def test_refuses_dead_watchdog():
         (p.s / "module/ti_sysc/parameters/wdt_in_suspend").unlink()
         p.run(*args)
         assert not p.sleeps() and "ERR" in p.log(), (args, p.log())
-        p = phone()
-        (p.s / "class/watchdog/watchdog0/state").write_text("inactive\n")
-        refused(p, *args)
+        for w in "01":
+            p = phone()
+            (p.s / f"class/watchdog/watchdog{w}/state").write_text("inactive\n")
+            refused(p, *args)
         p = phone()
         p.run(*args)
         assert "wdt=Y" in p.sleeps()[0], (args, p.sleeps())

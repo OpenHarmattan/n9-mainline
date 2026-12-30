@@ -45,7 +45,8 @@ decisions in [decisions.md](decisions.md). Everything older is in [history.md](h
     approved, tasks 1 to 3 (PC) done and reviewed. **v67 is built (127 patches, kernel branch `n9-v67`, `build/zImage-n9-v67[-rescue]`, `build/modules-v67`),
     boots cleanly in rescue.** Its dry run reset the phone: three users of I2C in the last suspend
     phase ([power.md](hardware/power.md)). **v72 (133 patches, kernel branch `n9-v72`, `build/zImage-n9-v72[-rescue]`, `build/modules-v72`) fixes them and a rare boot without USB. The dry run passes 3 of 3, and
-    suspend to retention works: 3 of 3 sleeps, woken by the RTC, 11 to 12 mA.** Next in Task 4: `wdt ret` with the owner, cable out. Do not use v68 (no RNG, slow SSH). Both watchdogs stop in suspend; v67 can keep the SoC's one running.
+    suspend to retention works: 3 of 3 sleeps, woken by the RTC, 11 to 12 mA.** **With the cable out the SoC's watchdog does not reset a sleeping phone.** v73 (`n9-v73`, same file names) keeps the TWL's one
+    running too, not booted yet. Next: `wdt ret --late` on v73, cable out; it must reset after about 30 s, not 90. Do not use v68 (no RNG, slow SSH). Both watchdogs stop in suspend; v67 can keep the SoC's one running.
   - **Also open (the owner decides):** `enable_off_mode` without CORE OFF under Debian, for the 3 mA; the wake-ups from CORE OFF in idle by keys and USB on v66, and
     `reboot` after it; the cursor off while the screen is dark.
   - **Tests on v66:** `build/off-v66.sh` (phone), `off-v66-host.sh` (PC: boot and arm), `off-v66-collect.sh` (PC: wait for the cable, fetch), `off-phase-sum.py`.

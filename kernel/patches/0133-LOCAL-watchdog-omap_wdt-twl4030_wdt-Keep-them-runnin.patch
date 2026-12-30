@@ -1,23 +1,29 @@
-From 8edabc79ab7ceb901493aaa1a9f1ea0b09ecc821 Mon Sep 17 00:00:00 2001
+From 1f6874153c85a99120d01ddf0e448ce51d0c4b43 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 30 Dec 2026 17:03:02 +0100
-Subject: [PATCH 133/133] LOCAL: watchdog: omap_wdt: Keep it running in suspend
- for tests
+Subject: [PATCH 133/133] LOCAL: watchdog: omap_wdt, twl4030_wdt: Keep them
+ running in suspend for tests
 
 Suspend to OFF is new on the Nokia N9, whose battery cannot be removed. Let
-the module parameter wdt_in_suspend of ti-sysc keep the watchdog running, so
-that it resets a phone that does not wake up. It is fed on the way into
-suspend and after it.
+the module parameter wdt_in_suspend of ti-sysc keep both watchdogs running,
+so that they reset a phone that does not wake up. They are fed on the way
+into suspend and after it.
 
-The driver alone cannot do this: ti-sysc turns off the clocks of all modules
-still in use late in suspend. It is off at boot, and then nothing changes.
+The OMAP one is not enough: with the cable unplugged and CORE in retention
+its reset came only after an alarm had woken the SoC (92 s instead of 30).
+The one in the TWL does not depend on the SoC.
+
+The drivers alone cannot do this: ti-sysc turns off the clocks of all
+modules still in use late in suspend. It is off at boot, and then nothing
+changes.
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
  drivers/bus/ti-sysc.c                 | 11 +++++++++++
  drivers/watchdog/omap_wdt.c           | 11 +++++++++--
+ drivers/watchdog/twl4030_wdt.c        |  4 +++-
  include/linux/platform_data/ti-sysc.h |  2 ++
- 3 files changed, 22 insertions(+), 2 deletions(-)
+ 4 files changed, 25 insertions(+), 3 deletions(-)
 
 diff --git a/drivers/bus/ti-sysc.c b/drivers/bus/ti-sysc.c
 index 12285ad9ef5..28d7d022413 100644
@@ -91,6 +97,28 @@ index c60bc678262..eddb9ce6b49 100644
  		pm_runtime_get_sync(wdev->dev);
  		omap_wdt_enable(wdev);
  		omap_wdt_reload(wdev);
+diff --git a/drivers/watchdog/twl4030_wdt.c b/drivers/watchdog/twl4030_wdt.c
+index 377ac2a55f7..7f1f0493f49 100644
+--- a/drivers/watchdog/twl4030_wdt.c
++++ b/drivers/watchdog/twl4030_wdt.c
+@@ -13,6 +13,7 @@
+ #include <linux/platform_device.h>
+ #include <linux/mfd/twl.h>
+ #include <linux/stringify.h>
++#include <linux/platform_data/ti-sysc.h>
+ 
+ #define TWL4030_WATCHDOG_CFG_REG_OFFS	0x3
+ 
+@@ -85,7 +86,8 @@ static int twl4030_wdt_suspend(struct platform_device *pdev, pm_message_t state)
+ {
+ 	struct watchdog_device *wdt = platform_get_drvdata(pdev);
+ 	if (watchdog_active(wdt))
+-		return twl4030_wdt_stop(wdt);
++		return ti_sysc_wdt_in_suspend ? twl4030_wdt_start(wdt) :
++						twl4030_wdt_stop(wdt);
+ 
+ 	return 0;
+ }
 diff --git a/include/linux/platform_data/ti-sysc.h b/include/linux/platform_data/ti-sysc.h
 index d8f15770a52..34c8b8837a1 100644
 --- a/include/linux/platform_data/ti-sysc.h

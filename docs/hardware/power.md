@@ -296,8 +296,12 @@ the reference port, TI's TRM (SPRUGN4S) and errata (SPRZ319F), and the logs so f
   11 to 12 mA in the gauge's first reading after each sleep.
 - **The watchdog resets the phone in suspend, cable in** (v72, `wdt ret --cable`, `v72-20261230-201213-wdt-cable/`): USB gone at 20:12:18.5, the boot ROM on USB at 20:12:45.7, so about
   27 s, before the alarm at 45 s. pstore empty and `PRM_RSTST` 0 afterwards. With the cable out the owner saw a restart after
-  about 70 to 80 s, by feel, and in a repeat the steady LED of a boot about 45 s after the flash. **Not clear yet:** the backup alarm comes about 47 s after the flash, so the reset may only
-  happen once the alarm wakes the phone. `wdt ret --late` (alarm after 90 s) tells the two apart. No OFF test before that.
+  about 70 to 80 s, by feel, and in a repeat the steady LED of a boot about 45 s after the flash. With the alarm moved from 45 to 90 s (`wdt ret --late`)
+  it was 92 s.
+- **So with the cable out the SoC's watchdog does not reset a sleeping phone; its reset only comes once something wakes the SoC.** Timed by the owner, no log. It still helps against a hang
+  after the wake-up. Why is not known; perhaps the reset needs the oscillator, which stops in this state.
+- **v73** (`n9-v73`) therefore also keeps the TWL's watchdog running in suspend (30 s, in the power chip), with the same switch; mainline stops it. Maemo Leste has a patch (0021) that
+  keeps it running too. Not tested on the phone yet. **No OFF test before `wdt ret --late` has passed on v73.**
 - Also seen, not fatal: `WARNING: omap_overlay.c:123` when the display suspends. Not looked into.
 - Not the cause, from the code: the 32 kHz counter's clock, which its driver holds itself.
 

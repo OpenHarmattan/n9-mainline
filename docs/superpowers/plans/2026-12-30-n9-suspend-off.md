@@ -88,6 +88,7 @@
 - [x] **Step 2, cable in:** `dry` (passed on v72, 3 of 3). Pass: all five levels return 0, USB network and display work afterwards, checksum right.
 - [x] **Step 3, cable out (passed on v72):** `ret 3`, alarm after 10 s. Pass: woken by the RTC each time, CORE's RET count rises, no "didn't enter target state".
 - [ ] **Step 4:** `ret 1 --cable`. If it passes, `wdt ret --cable`, else `wdt ret` with the cable out, as CORE may stay ON with it. Pass: the phone resets by itself 25 to 40 s after the flash, seen and timed by the owner. NOLO may skip its USB mode and start Harmattan (seen on v58d), so the waiter and pstore are a bonus. **If the alarm wakes it instead, stop: no OFF test without this net.**
+  - **2026-12-30, v72:** cable in 27 s, pass. Cable out **failed**: the reset came only with the alarm (`--late`: 92 s). v73 keeps the TWL's watchdog running as well. Repeat `wdt ret --late` on v73, cable out: it must reset well before 90 s.
 - [ ] **Step 5:** Docs, commit.
 
 ### Task 5: Suspend to CORE OFF on the phone
