@@ -55,7 +55,13 @@ after 9.6 ms. With it set, every one lasts until the timer. v64d rescue, `offab-
     domain and clock states are the same in quiet and in high seconds, and no interrupt but the timer, I2C and the PRCM's came.
   - **Best explanation so far, not proven: each CORE OFF costs more charge than such a short sleep saves.** There were about 5 a second, none longer
     than 0.22 s. If OFF rests at 5 mA against 12, a sleep of 0.2 s saves 1.4 mAs, and the way in and out would have to cost about that much.
-  - Not tested: current in long sleeps (seconds), wake-up by keys and USB from this OFF, Debian.
+  - **Long sleeps: 5 mA in OFF, 4 of 4** (`offslow-20261230-154419/`, same boot, checksums right, no reset). GPTIMER1 blocked for the WFI, RTC alarm as
+    the wake-up: single CORE OFF of 5.6, 4.9, 4.9, 4.9 s, current read right after the wake-up; 1 s later 11, 11, 11, 9 mA. The DPLL3 stop alone draws 12.
+    The planned control, equally long sleeps without OFF, failed: 18 to 20 mA, but the trace shows that those were not the DPLL3 stop.
+  - **What wakes the phone about 5 times a second: the blinking cursor of the text console** (`fb_flashcursor`, every 0.21 s, also with the
+    framebuffer blanked through `fb0/blank`). Then `kcompactd` every 0.5 s, and smaller ones every second. Off with
+    `/sys/class/graphics/fbcon/cursor_blink` 0 and `vm.compaction_proactiveness` 0. So all idle currents measured with the console on include it.
+  - Not tested: current without the blinking cursor, wake-up by keys and USB from this OFF, Debian.
 - Whether the oscillator stops was not measured either.
 - The sections below are the way there. Their "reason open" and lists of suspects are from before this result.
 
