@@ -1,0 +1,63 @@
+From 3b6f9c00656dc06322822fcfab72b9801719fba9 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 30 Dec 2026 19:01:28 +0100
+Subject: [PATCH 128/132] i2c: omap: Refuse transfers while the controller is
+ suspended
+
+A transfer after the noirq phase of system suspend uses registers without
+a clock. On OMAP3 that is an external abort, which kills the kernel. Two
+drivers of the Nokia N9 did this from a workqueue.
+
+Mark the adapter as suspended, so that the I2C core warns once and returns
+-ESHUTDOWN instead. This also waits for a transfer that is still running.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/i2c/busses/i2c-omap.c | 33 +++++++++++++++++++++++++++++++--
+ 1 file changed, 31 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/i2c/busses/i2c-omap.c b/drivers/i2c/busses/i2c-omap.c
+index d3c576ca768..9d947db4c4f 100644
+--- a/drivers/i2c/busses/i2c-omap.c
++++ b/drivers/i2c/busses/i2c-omap.c
+@@ -1591,9 +1591,38 @@ static int omap_i2c_resume(struct device *dev)
+ 	return 0;
+ }
+ 
++static int omap_i2c_suspend_noirq(struct device *dev)
++{
++	struct omap_i2c_dev *omap = dev_get_drvdata(dev);
++	int ret;
++
++	/* The registers cannot be used without clocks: refuse late transfers */
++	i2c_mark_adapter_suspended(&omap->adapter);
++
++	ret = pm_runtime_force_suspend(dev);
++	if (ret)
++		i2c_mark_adapter_resumed(&omap->adapter);
++
++	return ret;
++}
++
++static int omap_i2c_resume_noirq(struct device *dev)
++{
++	struct omap_i2c_dev *omap = dev_get_drvdata(dev);
++	int ret;
++
++	ret = pm_runtime_force_resume(dev);
++	if (ret)
++		return ret;
++
++	i2c_mark_adapter_resumed(&omap->adapter);
++
++	return 0;
++}
++
+ static const struct dev_pm_ops omap_i2c_pm_ops = {
+-	NOIRQ_SYSTEM_SLEEP_PM_OPS(pm_runtime_force_suspend,
+-				  pm_runtime_force_resume)
++	NOIRQ_SYSTEM_SLEEP_PM_OPS(omap_i2c_suspend_noirq,
++				  omap_i2c_resume_noirq)
+ 	SYSTEM_SLEEP_PM_OPS(omap_i2c_suspend, omap_i2c_resume)
+ 	RUNTIME_PM_OPS(omap_i2c_runtime_suspend,
+ 		       omap_i2c_runtime_resume, NULL)

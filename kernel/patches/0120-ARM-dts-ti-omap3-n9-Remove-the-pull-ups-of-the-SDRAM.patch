@@ -1,7 +1,7 @@
 From bcf0534dafe20cbda04721d753a1d6e738aa4d64 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 30 Dec 2026 15:54:00 +0100
-Subject: [PATCH 120/129] ARM: dts: ti: omap3-n9: Remove the pull-ups of the
+Subject: [PATCH 120/132] ARM: dts: ti: omap3-n9: Remove the pull-ups of the
  SDRAM's clock enables
 
 The SDRAM must see its clock enable low to stay in self-refresh while

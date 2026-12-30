@@ -268,7 +268,7 @@ the reference port, TI's TRM (SPRUGN4S) and errata (SPRZ319F), and the logs so f
 
 ## v67, first system suspend: resets in the dry run (2026-12-30)
 
-**One cause found and fixed in v69, but `platform` still resets the phone.** The step was repeated with `panic_on_oops` and `pm_print_times`
+**Three causes found, all of them I2C use without a clock in the last suspend phase.** The first two are fixed and tested, the third is fixed in v71, whose first boot did not come up on USB. The step was repeated with `panic_on_oops` and `pm_print_times`
 (`v67-20261230-172648-dry-diag/`), and the panic left its log in pstore:
 
 - `48060000.i2c` (the third I2C controller) is the first one in the noirq phase: `Unhandled fault: external abort` in `omap_i2c_runtime_suspend()`, called by `_od_suspend_noirq()`.
@@ -280,8 +280,12 @@ the reference port, TI's TRM (SPRUGN4S) and errata (SPRZ319F), and the logs so f
 - **v68 is no good, do not use it:** it made them real runtime PM callbacks. The N9's ROM refuses the init call (`HW init failed: 1`), so the RNG gave
   nothing and SSH answered only after 226 s (`v68-20261230-182012-boot/`). Without the init v67 reads 64 KiB that gzip cannot shrink. v69 removes the callbacks:
   clean boot, `crng init done` at 0.6 s (`v69-20261230-182525-boot/`).
-- v69, cable in (`v69-20261230-182601-dry-diag/`): `devices` returns 0. In `platform` the phone reset again, and this time NOLO skipped its USB mode and Harmattan
-  started, so there is no log. v68's dry run ended the same way, without a log. Whether they got past the I2C controllers is not known.
+- v69, cable in: `devices` returned 0; `platform` passed twice and reset the phone twice. The second reset left its log (`v69-20261230-185445-dry-diag/`):
+  the 10 s poll of the charger (`bq2415x_timer_work`) read its chip over I2C2 after the controller was suspended. The I2C controllers themselves suspend and resume now.
+- v70 moves that poll to the freezable workqueue: `platform` passed 6 of 6 (`v70-20261230-185756-dry-diag/`). Then `suspend-test.sh dry` reset the phone in
+  `platform` (`suspend-20261230-190057/`): the USB PHY's ID poll (`twl4030_id_workaround_work`, once 1 s after the PHY's power-on, so soon after a resume) did the same on I2C1.
+- v71 moves this poll too, and lets `i2c-omap` refuse transfers in suspend (warning and error instead of an abort). **Its first boot did not come up on USB, cause not known yet.**
+- Also seen, not fatal: `WARNING: omap_overlay.c:123` when the display suspends. Not looked into.
 - Not the cause, from the code: the 32 kHz counter's clock, which its driver holds itself.
 
 First run, before the cause was known: v67 rescue, cable in, `suspend-test.sh dry` (`pm_test`, no real sleep), all OFF switches at 0. The boot was clean

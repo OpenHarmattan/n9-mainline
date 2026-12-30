@@ -1,7 +1,7 @@
 From f1d1587c3d2d40a345344c7a3d6b22019b5464a0 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 29 Dec 2026 18:48:50 +0100
-Subject: [PATCH 108/129] HSI: omap_ssi_port: Clear the stale status after a
+Subject: [PATCH 108/132] HSI: omap_ssi_port: Clear the stale status after a
  context loss
 
 When CORE comes back from OFF, SSI_MPU_STATUS claims data on every

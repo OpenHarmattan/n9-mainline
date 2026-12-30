@@ -1,7 +1,7 @@
 From 81786b6de643925d1d3931d858601423512b7f09 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 29 Dec 2026 21:03:01 +0100
-Subject: [PATCH 113/129] dt-bindings: mfd: ti,twl: Add the power node of the
+Subject: [PATCH 113/132] dt-bindings: mfd: ti,twl: Add the power node of the
  Nokia N9
 
 The N9 has a TWL5031 with Nokia's own power scripts and sleep states.

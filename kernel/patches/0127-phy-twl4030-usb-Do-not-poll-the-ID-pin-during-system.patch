@@ -1,0 +1,58 @@
+From 71b9617b259fca3445f9057e86bc59695bb71dec Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 30 Dec 2026 19:01:28 +0100
+Subject: [PATCH 127/132] phy: twl4030-usb: Do not poll the ID pin during
+ system suspend
+
+The ID workaround reads the PHY's status over I2C one second after the PHY
+was powered on, and then every second while the ID pin is grounded. The
+work is not frozen, so it can run after the I2C controller has been
+suspended, for example if one suspend soon follows another. On the Nokia N9 (OMAP3630) this ends in an
+external abort, seen with pm_test at the platform level:
+
+  Unhandled fault: external abort on non-linefetch (0x1028) at 0xfa070008
+  Workqueue: events twl4030_id_workaround_work
+  PC is at omap_i2c_wait_for_bb+0x24/0xc4
+
+Use the freezable workqueue. Changes of the cable during suspend are
+noticed by the interrupt, or by the work right after resume.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/phy/ti/phy-twl4030-usb.c | 9 ++++++---
+ 1 file changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/phy/ti/phy-twl4030-usb.c b/drivers/phy/ti/phy-twl4030-usb.c
+index 580e5f697b0..ef7d5af869c 100644
+--- a/drivers/phy/ti/phy-twl4030-usb.c
++++ b/drivers/phy/ti/phy-twl4030-usb.c
+@@ -504,7 +504,8 @@ static int twl4030_phy_power_on(struct phy *phy)
+ 
+ 	dev_dbg(twl->dev, "%s\n", __func__);
+ 	pm_runtime_get_sync(twl->dev);
+-	schedule_delayed_work(&twl->id_workaround_work, HZ);
++	queue_delayed_work(system_freezable_wq,
++			   &twl->id_workaround_work, HZ);
+ 	pm_runtime_mark_last_busy(twl->dev);
+ 	pm_runtime_put_autosuspend(twl->dev);
+ 
+@@ -612,7 +613,8 @@ static irqreturn_t twl4030_usb_irq(int irq, void *_twl)
+ 	/* don't schedule during sleep - irq works right then */
+ 	if (status == MUSB_ID_GROUND && pm_runtime_active(twl->dev)) {
+ 		cancel_delayed_work(&twl->id_workaround_work);
+-		schedule_delayed_work(&twl->id_workaround_work, HZ);
++		queue_delayed_work(system_freezable_wq,
++				   &twl->id_workaround_work, HZ);
+ 	}
+ 
+ 	if (irq)
+@@ -635,7 +637,8 @@ static int twl4030_phy_init(struct phy *phy)
+ 
+ 	pm_runtime_get_sync(twl->dev);
+ 	twl->linkstat = MUSB_UNKNOWN;
+-	schedule_delayed_work(&twl->id_workaround_work, HZ);
++	queue_delayed_work(system_freezable_wq,
++			   &twl->id_workaround_work, HZ);
+ 	pm_runtime_mark_last_busy(twl->dev);
+ 	pm_runtime_put_autosuspend(twl->dev);
+ 

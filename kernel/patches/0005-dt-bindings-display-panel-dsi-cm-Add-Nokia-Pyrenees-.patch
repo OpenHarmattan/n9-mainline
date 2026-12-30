@@ -1,7 +1,7 @@
 From 4fe5a9a558d17a515279f2b5ad971253fee7bade Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 16 Dec 2026 23:00:05 +0100
-Subject: [PATCH 005/129] dt-bindings: display: panel-dsi-cm: Add Nokia
+Subject: [PATCH 005/132] dt-bindings: display: panel-dsi-cm: Add Nokia
  Pyrenees panel
 
 The Nokia N9 uses a 480x854 DSI command mode panel, named Pyrenees by

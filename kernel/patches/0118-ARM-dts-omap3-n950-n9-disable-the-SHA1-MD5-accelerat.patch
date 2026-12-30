@@ -1,7 +1,7 @@
 From d6214bc129b4a1b4be7ebc826ffcf013615112b9 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 30 Dec 2026 12:15:14 +0100
-Subject: [PATCH 118/129] ARM: dts: omap3-n950-n9: disable the SHA1/MD5
+Subject: [PATCH 118/132] ARM: dts: omap3-n950-n9: disable the SHA1/MD5
  accelerator
 
 Nothing on these phones uses it, but its interface clock stays on and

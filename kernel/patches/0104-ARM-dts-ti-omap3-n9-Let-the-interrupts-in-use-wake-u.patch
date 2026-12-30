@@ -1,7 +1,7 @@
 From c7aeaa1a869a53b53729cfa28e7781aa7e2e917d Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 29 Dec 2026 15:37:44 +0100
-Subject: [PATCH 104/129] ARM: dts: ti: omap3-n9: Let the interrupts in use
+Subject: [PATCH 104/132] ARM: dts: ti: omap3-n9: Let the interrupts in use
  wake up the SoC
 
 Set the wakeup bit on the pads of the GPIO interrupts of Wi-Fi, the modem,
