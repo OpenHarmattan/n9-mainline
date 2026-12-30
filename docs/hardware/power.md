@@ -510,7 +510,7 @@ Small issues found by the review of v52, left alone:
 - Without the reserved secure RAM area the ROM is still called with a `kmalloc()` buffer.
 
 Choices to know: GPIO outputs in a bank whose interface clock is off are not held over PER OFF, as reading such a bank
-aborts. Pad wake-ups only in CORE idle are for the N9 alone, since other boards may use them for UARTs.
+aborts. In suspend that was every bank (found by reading, before any OFF in suspend); v67 keeps their clocks on there. Pad wake-ups only in CORE idle are for the N9 alone, since other boards may use them for UARTs.
 
 ## Older notes
 

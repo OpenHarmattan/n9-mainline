@@ -1,0 +1,161 @@
+From 2a2b11a981893bc936442a3e2f65315556eff452 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 30 Dec 2026 17:15:36 +0100
+Subject: [PATCH 123/127] ARM: OMAP3: PM: Hold the GPIO outputs over PER OFF in
+ suspend too
+
+On 3630 the pads hold the levels of the GPIO outputs while PER is OFF
+(SPRZ319 advisory 1.45). That does not work in suspend:
+
+- All GPIO banks have lost their interface clocks by then, so none of them
+  is held.
+- Without a clock in use PER loses its dependency on the MPU as well, and
+  can go OFF before the last steps of suspend.
+- The GPIO driver leaves suspended banks alone when PER comes back, so the
+  outputs would drive low until it resumes.
+
+The outputs supply and reset other chips. Keep the interface clocks of the
+banks on during suspend, so that PER sleeps together with the MPU as in
+idle, and restore the levels before the pads let go.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ arch/arm/mach-omap2/pm.c     |  9 ++++++-
+ arch/arm/mach-omap2/pm.h     | 14 ++++++++++
+ arch/arm/mach-omap2/pm34xx.c | 51 ++++++++++++++++++++++++++++++++++++
+ 3 files changed, 73 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm/mach-omap2/pm.c b/arch/arm/mach-omap2/pm.c
+index 8c14bf179a8..afdd8295c0d 100644
+--- a/arch/arm/mach-omap2/pm.c
++++ b/arch/arm/mach-omap2/pm.c
+@@ -98,13 +98,20 @@ static int omap_pm_enter(suspend_state_t suspend_state)
+ static int omap_pm_begin(suspend_state_t state)
+ {
+ 	cpu_idle_poll_ctrl(true);
+-	if (soc_is_omap34xx())
++	if (soc_is_omap34xx()) {
++		int ret = omap3_pm_suspend_begin();
++
++		if (ret)
++			return ret;
+ 		omap_prcm_irq_prepare();
++	}
+ 	return 0;
+ }
+ 
+ static void omap_pm_end(void)
+ {
++	if (soc_is_omap34xx())
++		omap3_pm_suspend_end();
+ 	cpu_idle_poll_ctrl(false);
+ }
+ 
+diff --git a/arch/arm/mach-omap2/pm.h b/arch/arm/mach-omap2/pm.h
+index ef633fab20d..6d0168bccdc 100644
+--- a/arch/arm/mach-omap2/pm.h
++++ b/arch/arm/mach-omap2/pm.h
+@@ -35,6 +35,20 @@ extern void omap3_pm_off_mode_enable(int);
+ extern void omap_sram_idle(bool rcuidle);
+ extern int omap_pm_clkdms_setup(struct clockdomain *clkdm, void *unused);
+ 
++#ifdef CONFIG_ARCH_OMAP3
++extern int omap3_pm_suspend_begin(void);
++extern void omap3_pm_suspend_end(void);
++#else
++static inline int omap3_pm_suspend_begin(void)
++{
++	return 0;
++}
++
++static inline void omap3_pm_suspend_end(void)
++{
++}
++#endif
++
+ extern int omap3_pm_get_suspend_state(struct powerdomain *pwrdm);
+ extern int omap3_pm_set_suspend_state(struct powerdomain *pwrdm, int state);
+ 
+diff --git a/arch/arm/mach-omap2/pm34xx.c b/arch/arm/mach-omap2/pm34xx.c
+index 693bed2fadc..efa38434d64 100644
+--- a/arch/arm/mach-omap2/pm34xx.c
++++ b/arch/arm/mach-omap2/pm34xx.c
+@@ -240,6 +240,7 @@ static irqreturn_t _prcm_int_handle_wakeup(int irq, void *unused)
+ 
+ static void __iomem *gpio_hold_base;
+ static u32 gpio_hold_oe[GPIO_HOLD_BANKS];
++static u32 gpio_hold_out[GPIO_HOLD_BANKS];
+ static u32 gpio_hold_banks;			/* banks that were changed */
+ static struct {
+ 	u16 offset;
+@@ -266,6 +267,7 @@ static void omap3_gpio_pads_hold(void)
+ 		oe = readl_relaxed(base + GPIO_OE);
+ 		out = readl_relaxed(base + GPIO_DATAOUT);
+ 		gpio_hold_oe[bank] = oe;
++		gpio_hold_out[bank] = out;
+ 		gpio_hold_banks |= BIT(bank);
+ 
+ 		for (bit = 0; bit < 32; bit++) {
+@@ -310,6 +312,8 @@ static void omap3_gpio_pads_restore(void)
+ 
+ 		if (!(gpio_hold_banks & BIT(bank)))
+ 			continue;
++		/* In suspend the GPIO driver restores its registers only later */
++		writel_relaxed(gpio_hold_out[bank], base + GPIO_DATAOUT);
+ 		writel_relaxed(gpio_hold_oe[bank], base + GPIO_OE);
+ 		/* The outputs must drive before the pads let go */
+ 		readl_relaxed(base + GPIO_OE);
+@@ -611,6 +615,53 @@ static void omap3_pm_idle(void)
+ }
+ 
+ #ifdef CONFIG_SUSPEND
++static struct clk *gpio_hold_clks[GPIO_HOLD_BANKS];
++static int gpio_hold_clks_on;
++
++/**
++ * omap3_pm_suspend_begin - prepare for a suspend, before the devices suspend
++ *
++ * Suspend turns off the clocks of all GPIO banks, although their outputs still
++ * drive, and without any clock PER no longer waits for the MPU: it would go
++ * OFF at once, before omap3_gpio_pads_hold(). Keep the interface clocks of the
++ * banks on, so that PER goes down together with the MPU as in idle.
++ */
++int omap3_pm_suspend_begin(void)
++{
++	int i, ret;
++
++	if (!gpio_hold_base)
++		return 0;
++
++	for (i = 0; i < GPIO_HOLD_BANKS; i++) {
++		if (!gpio_hold_clks[i]) {
++			char name[] = "gpio2_ick";
++			struct clk *clk;
++
++			name[4] += i;
++			clk = clk_get(NULL, name);
++			if (IS_ERR(clk)) {
++				pr_err("PM: no clock %s, no suspend\n", name);
++				return PTR_ERR(clk);
++			}
++			gpio_hold_clks[i] = clk;
++		}
++		ret = clk_prepare_enable(gpio_hold_clks[i]);
++		if (ret)
++			return ret;
++		gpio_hold_clks_on++;
++	}
++
++	return 0;
++}
++
++/* Undo omap3_pm_suspend_begin(), also if that failed */
++void omap3_pm_suspend_end(void)
++{
++	while (gpio_hold_clks_on > 0)
++		clk_disable_unprepare(gpio_hold_clks[--gpio_hold_clks_on]);
++}
++
+ static struct power_state *omap3_power_state(struct powerdomain *pwrdm)
+ {
+ 	struct power_state *pwrst;

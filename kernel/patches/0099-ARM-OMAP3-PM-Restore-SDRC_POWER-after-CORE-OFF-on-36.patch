@@ -1,7 +1,7 @@
 From 773799732a240f09cc5bb17d26166e443d05e0e6 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 29 Dec 2026 15:37:06 +0100
-Subject: [PATCH 099/126] ARM: OMAP3: PM: Restore SDRC_POWER after CORE OFF on
+Subject: [PATCH 099/127] ARM: OMAP3: PM: Restore SDRC_POWER after CORE OFF on
  3630 too
 
 On HS devices the scratchpad holds a value of SDRC_POWER with self refresh

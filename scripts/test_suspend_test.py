@@ -63,9 +63,12 @@ c={d}/count
 echo "test=$(cat {s}/power/pm_test) alarm=$(cat {s}/class/rtc/rtc0/wakealarm) wdt=$(cat {s}/module/ti_sysc/parameters/wdt_in_suspend) \
 off=$(cat {d}/enable_off_mode) budget=$(cat {d}/suspend_off_budget) idle=$(cat {d}/core_off_budget) pad=$(cat {t}/pad) kmsg=$(tail -n 1 {t}/kmsg)" >>{t}/sleeps
 [ -z "$BADSUM" ] || echo x >>{t}/tmp/suspend.bin
+a=$(tr -dc 0-9 <{s}/class/rtc/rtc0/wakealarm); e=$(cat {s}/class/rtc/rtc0/since_epoch)
+echo $((e + ${{SLEPT:-${{a:-10}}}})) >{s}/class/rtc/rtc0/since_epoch
 [ -z "$CABLE" ] || echo configured >{s}/class/udc/x/state
-[ "$(cat {s}/power/pm_test)" = none ] || exit 0
+[ "$(cat {s}/power/pm_test)" = none ] || exit ${{DRYFAIL:-0}}
 [ -z "$FAIL" ] || exit 1
+[ -n "$NOMSG" ] || echo 'Successfully put all powerdomains to target state' >>{t}/kmsg
 if [ "$(cat {d}/enable_off_mode)" = 1 ] && [ -z "$NOOFF" ]; then
     sed -i 's/OFF:0/OFF:1/;t;s/OFF:1/OFF:2/;t;s/OFF:2/OFF:3/' $c; echo 0 >{d}/suspend_off_budget
 else sed -i 's/RET:0/RET:1/;t;s/RET:1/RET:2/;t;s/RET:2/RET:3/' $c; fi
@@ -123,19 +126,15 @@ def test_refuses_low_battery():
 
 
 def test_refuses_without_alarm():
-    for args in (("ret", "1"), ("off", "1"), ("long", "120")):
+    for args in (("ret", "1"), ("off", "1"), ("long", "120"), ("wdt", "ret"), ("wdt", "off"), ("key",), ("usb",)):
         p = phone()
         (p.s / "class/rtc/rtc0/wakealarm").unlink()
         (p.s / "class/rtc/rtc0/wakealarm").symlink_to("/dev/null")
         refused(p, *args)
-    for args in (("wdt", "ret"), ("wdt", "off"), ("key",), ("usb",)):
-        p = phone()
-        p.run(*args)
-        assert len(p.sleeps()) == 1 and re.search("alarm=0? ", p.sleeps()[0]), (args, p.sleeps(), p.log())
 
 
 def test_refuses_dead_watchdog():
-    for args in (("ret", "1"), ("off", "1"), ("wdt", "ret"), ("wdt", "off"), ("key",), ("usb",)):
+    for args in (("ret", "1"), ("off", "1"), ("wdt", "ret"), ("wdt", "off"), ("key",), ("usb",), ("dry",)):
         p = phone()
         (p.s / "module/ti_sysc/parameters/wdt_in_suspend").unlink()
         p.run(*args)
@@ -185,6 +184,81 @@ def test_switches_off_at_the_end():
                 assert len(p.sleeps()) == 1, (hook, args, p.log())
 
 
+def test_watchdog_must_reset():
+    for args in (("wdt", "ret"), ("wdt", "off"), ("wdt", "off", "--connected")):
+        p = phone()
+        p.run(*args)
+        assert "alarm=+45 wdt=Y" in p.sleeps()[0], p.sleeps()
+        assert "FAIL" in p.log() and "DONE" not in p.log(), (args, p.log())
+        p.check_off()
+
+
+def test_early_wakeup():
+    for args in (("ret", "2"), ("off", "2"), ("long", "100")):
+        p = phone(slept=3)
+        p.run(*args)
+        assert len(p.sleeps()) == 1 and "STOP" in p.log() and "DONE" not in p.log(), (args, p.log())
+
+
+def test_key_and_usb():
+    for mode in ("key", "usb"):
+        p = phone(slept=6)
+        p.run(mode)
+        assert "alarm=+20 wdt=Y off=1" in p.sleeps()[0] and "DONE" in p.log(), (p.sleeps(), p.log())
+        p = phone()    # only the alarm woke it
+        p.run(mode)
+        assert "STOP" in p.log() and "DONE" not in p.log(), p.log()
+
+
+def test_real_sleep_needs_the_kernels_word():
+    p = phone(nomsg=1)
+    p.run("ret", "2")
+    assert len(p.sleeps()) == 1 and "STOP" in p.log(), p.log()
+
+
+def test_pm_test_left_on():
+    p = phone()
+    (p.s / "power/pm_test").write_text("core\n")
+    refused(p, "ret", "1")
+
+
+def test_one_at_a_time():
+    p = phone()
+    write(p.t / "tmp/suspend.lock/pid", f"{os.getpid()}\n")
+    p.run("off", "1")
+    assert not p.sleeps() and "ERR" in p.log(), p.log()
+    write(p.t / "tmp/suspend.lock/pid", "99999999\n")    # left by one that was killed
+    p.run("off", "1")
+    assert len(p.sleeps()) == 1, p.log()
+    assert not (p.t / "tmp/suspend.lock").exists()
+
+
+def test_watchdog_checked_before_each_sleep():
+    p = phone()
+    hook = p.t / "bin/fake-suspend"
+    hook.write_text(hook.read_text() + f"echo inactive >{p.s}/class/watchdog/watchdog0/state\n")
+    p.run("off", "3")
+    assert len(p.sleeps()) == 1 and "ERR" in p.log(), p.log()
+
+
+def test_cable():
+    for args, ok in ((("ret", "1", "--cable"), True), (("wdt", "ret", "--cable"), True)):
+        p = phone()
+        (p.s / "class/udc/x/state").write_text("configured\n")
+        p.run(*args)
+        assert (len(p.sleeps()) == 1) == ok, p.log()
+
+
+def test_full_kernel_log():
+    p = phone()
+    write(p.t / "bin/dmesg", f"#!/bin/sh\ntail -n 4 {p.t}/kmsg\n", 0o755)
+    (p.t / "kmsg").write_text("old\n" * 9)
+    hook = p.t / "bin/fake-suspend"
+    hook.write_text(hook.read_text() + f"echo 'new oops' >>{p.t}/kmsg\n")
+    p.run("off", "1")
+    assert "KMSG new oops" in p.log() and "KMSG old" not in p.log(), p.log()
+
+
 def test_kmsg_first():
     p = phone()
     p.run("off", "3")
@@ -205,6 +279,10 @@ def test_states():
     p = phone()
     p.run("wdt", "off")
     assert "off=1 budget=1 idle=0 pad=0x011f" in p.sleeps()[0], p.sleeps()
+    assert (p.t / "pad").read_text().strip() == "0x0100", "pad left parked"
+    p = phone()
+    p.run("wdt", "off", "--connected")
+    assert "off=1 budget=1 idle=0 pad=0x0100" in p.sleeps()[0], p.sleeps()
     p = phone()
     p.run("wdt", "ret")
     assert "off=0 budget=0" in p.sleeps()[0], p.sleeps()
@@ -214,6 +292,9 @@ def test_dry():
     p = phone()
     p.run("dry")
     assert [x.split()[0] for x in p.sleeps()] == [f"test={x}" for x in "freezer devices platform processors core".split()], p.log()
+    p = phone(dryfail=1)
+    p.run("dry")
+    assert len(p.sleeps()) == 1 and "STOP" in p.log(), p.log()
     p = phone(fail=1)
     (p.s / "power/pm_test").unlink()
     p.run("dry")
@@ -221,7 +302,7 @@ def test_dry():
 
 
 def test_usage():
-    for args in ((), ("off",), ("off", "x"), ("ret", "0"), ("long", "5000"), ("wdt",), ("boom",)):
+    for args in ((), ("off",), ("off", "x"), ("ret", "0"), ("long", "5000"), ("wdt",), ("wdt", "ret", "--connected"), ("off", "1", "--cable"), ("boom",)):
         p = phone()
         assert p.run(*args).returncode == 2, args
         assert not p.sleeps()

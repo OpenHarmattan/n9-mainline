@@ -1,7 +1,7 @@
 From 52d48f236ae736e1577095044c7f9392e7abb334 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 23 Dec 2026 18:49:34 +0100
-Subject: [PATCH 082/126] ARM: dts: ti: omap3-n9: Keep the AV socket in audio
+Subject: [PATCH 082/127] ARM: dts: ti: omap3-n9: Keep the AV socket in audio
  mode
 
 GPIO 40 switches the AV socket between audio and composite video. Hold

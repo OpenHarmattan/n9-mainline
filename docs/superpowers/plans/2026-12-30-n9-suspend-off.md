@@ -75,20 +75,27 @@
 - [x] **Step 3:** Write the script. For each sleep it records: `/sys/power/pm_wakeup_irq`, RTC time before and after, the OFF and RET counts of MPU, CORE and PER from `pm_debug/count`, `secure_ram_saves` and `_fails`, `current_now` right after the wake-up and 2 s later, the checksum, and new kernel messages. It sets `printk`'s `console_suspend` to N. `--parked` sets the low half of 0x48002a18 to 0x011f and checks it after each wake-up; without it the pad must read 0x0100. `dry` writes each of `freezer devices platform processors core` to `/sys/power/pm_test`, then `none`.
 - [x] **Step 4:** Tests pass, ShellCheck is clean, commit.
 
+### Changes after the review of tasks 1 to 3 (2026-12-30)
+
+- **GPIO outputs in suspend** (new patch 0123): the pads held none of them there, as the banks' clocks were off, PER could go OFF before the hold, and the
+  levels came back late. The clocks now stay on until the end of suspend and the levels are restored first. `scripts/test_gpio_pads.py` covers hold and restore.
+- **Backup alarm:** `wdt` sleeps have an RTC alarm after 45 s, `key` and `usb` after 20 s. So until Task 6 no sleep depends on one way back alone.
+- `dry` runs with the watchdog on. The script checks the net before each sleep, stops on an early wake-up, and `wdt` never ends in DONE.
+
 ### Task 4: Suspend to retention on the phone
 
 - [ ] **Step 1:** Boot v67 rescue: no new warnings against v66, all switches at 0, power key gives `KEY_POWER`.
 - [ ] **Step 2, cable in:** `dry`. Pass: all five levels return 0, USB network and display work afterwards, checksum right.
 - [ ] **Step 3, cable out:** `ret 3`, alarm after 10 s. Pass: woken by the RTC each time, CORE's RET count rises, no "didn't enter target state".
-- [ ] **Step 4, cable in:** `wdt ret`: no alarm. Pass: the phone resets by itself 25 to 40 s after the sleep and the waiter loads v67 again; pstore ends with the `suspend-test: wdt` line. **If it stays asleep, wake it with the power key or USB. If it does not reset, stop: no OFF test without this net.**
+- [ ] **Step 4:** `ret 1 --cable`. If it passes, `wdt ret --cable`, else `wdt ret` with the cable out, as CORE may stay ON with it. Pass: the phone resets by itself 25 to 40 s after the flash, seen and timed by the owner. NOLO may skip its USB mode and start Harmattan (seen on v58d), so the waiter and pstore are a bonus. **If the alarm wakes it instead, stop: no OFF test without this net.**
 - [ ] **Step 5:** Docs, commit.
 
 ### Task 5: Suspend to CORE OFF on the phone
 
 - [ ] **Step 1:** `off 1 --parked`, then `off 3 --parked`. Pass for each sleep here and below: CORE's OFF count rises by one, checksum right, no failed secure RAM save, no new kernel error.
-- [ ] **Step 2:** `wdt off` with the pad parked. Pass as in Task 4, step 4: retention does not prove that the watchdog also resets the phone out of OFF.
-- [ ] **Step 3:** `off 1`, then `off 15`, with `sys_off_mode` connected.
-- [ ] **Step 4:** `key`, then `usb`: one sleep each, the watchdog as the net and no alarm. Pass: awake within 2 s of the key or plug, before the watchdog.
+- [ ] **Step 2:** `wdt off`, parked. Pass as in Task 4, step 4: retention does not prove that the watchdog also resets the phone out of OFF.
+- [ ] **Step 3:** `off 1` with `sys_off_mode` connected, then `wdt off --connected`, as the supplies are cut there and the reset has to bring them back. Then `off 15`.
+- [ ] **Step 4:** `key`, then `usb`: one sleep each. Pass: awake within 2 s of the key or plug, before the alarm at 20 s.
 - [ ] **Step 5:** In one boot `ret 3` and `off 3`, both with the DPLL3 stop on. Pass: 5 mA or less in OFF; write down both.
 - [ ] **Step 6:** `reboot`: comes back normally. Docs, commit. **Report to the owner and ask for Task 6.**
 

@@ -1,7 +1,7 @@
-From 99d92be767a199f5d6a97dd857d87ed653e94ba4 Mon Sep 17 00:00:00 2001
+From 9a5dfd0b61833fd0ffda5d446b7dc2e0e5a032fd Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 29 Dec 2026 17:35:09 +0100
-Subject: [PATCH 125/126] LOCAL: ARM: OMAP3: PM: Limit CORE OFF for tests
+Subject: [PATCH 126/127] LOCAL: ARM: OMAP3: PM: Limit CORE OFF for tests
 
 CORE OFF is new on the Nokia N9. Let pm_debug/core_off_budget set how many
 entries may follow in idle, and pm_debug/suspend_off_budget how many in
@@ -57,7 +57,7 @@ index 0da8233bd7e..14ac97a6844 100644
  				   &omap3_secure_ram_saves);
  		debugfs_create_u32("secure_ram_save_fails", 0444, d,
 diff --git a/arch/arm/mach-omap2/pm.h b/arch/arm/mach-omap2/pm.h
-index ef633fab20d..566b8970d8c 100644
+index 6d0168bccdc..8115af348dd 100644
 --- a/arch/arm/mach-omap2/pm.h
 +++ b/arch/arm/mach-omap2/pm.h
 @@ -29,6 +29,7 @@ static inline int omap4_idle_init(void)
@@ -69,10 +69,10 @@ index ef633fab20d..566b8970d8c 100644
  extern u32 omap3_secure_ram_save_ret;
  extern void omap3_pm_off_mode_enable(int);
 diff --git a/arch/arm/mach-omap2/pm34xx.c b/arch/arm/mach-omap2/pm34xx.c
-index 693bed2fadc..82064cebe72 100644
+index efa38434d64..3f253c70b4b 100644
 --- a/arch/arm/mach-omap2/pm34xx.c
 +++ b/arch/arm/mach-omap2/pm34xx.c
-@@ -333,6 +333,12 @@ static void omap34xx_save_context(u32 *save)
+@@ -337,6 +337,12 @@ static void omap34xx_save_context(u32 *save)
  	*save++ = val;
  }
  
@@ -85,7 +85,7 @@ index 693bed2fadc..82064cebe72 100644
  /**
   * omap3_core_off_allowed - check if CORE may go OFF in the idle that follows
   *
-@@ -402,6 +408,8 @@ __cpuidle void omap_sram_idle(bool rcuidle)
+@@ -406,6 +412,8 @@ __cpuidle void omap_sram_idle(bool rcuidle)
  	/* save_state = 2 => Only L2 lost */
  	/* save_state = 3 => L1, L2 and logic lost */
  	int save_state = 0;
@@ -94,7 +94,7 @@ index 693bed2fadc..82064cebe72 100644
  	int mpu_next_state = PWRDM_POWER_ON;
  	int per_next_state = PWRDM_POWER_ON;
  	int core_next_state = PWRDM_POWER_ON;
-@@ -521,6 +529,9 @@ __cpuidle void omap_sram_idle(bool rcuidle)
+@@ -525,6 +533,9 @@ __cpuidle void omap_sram_idle(bool rcuidle)
  		}
  	}
  
@@ -104,13 +104,13 @@ index 693bed2fadc..82064cebe72 100644
  	if (rcuidle)
  		ct_cpuidle_enter();
  
-@@ -672,7 +683,8 @@ static int omap3_pm_suspend(void)
+@@ -723,7 +734,8 @@ static int omap3_pm_suspend(void)
  		pwrst->saved_state = pwrdm_read_next_pwrst(pwrst->pwrdm);
  	/* Set ones wanted by suspend */
  	list_for_each_entry(pwrst, &pwrst_list, node)
 -		pwrst->target = pwrst->next_state;
 +		pwrst->target = omap3_suspend_off_budget ? pwrst->next_state :
-+							   PWRDM_POWER_RET;
++				max_t(u32, pwrst->next_state, PWRDM_POWER_RET);
  	list_for_each_entry(pwrst, &pwrst_list, node) {
  		if (omap_set_pwrdm_state(pwrst->pwrdm, pwrst->target))
  			goto restore;

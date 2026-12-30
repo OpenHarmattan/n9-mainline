@@ -1,7 +1,7 @@
 From a3d9953376d9262607b69328bd85e656aad80b6e Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Sun, 20 Dec 2026 00:05:04 +0100
-Subject: [PATCH 044/126] ARM: dts: ti: omap3-n9: Disable the unused UARTs and
+Subject: [PATCH 044/127] ARM: dts: ti: omap3-n9: Disable the unused UARTs and
  the USB host
 
 UART1 and UART4 are not wired on the Nokia N9, and it has no USB host
