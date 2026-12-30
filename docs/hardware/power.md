@@ -268,7 +268,7 @@ the reference port, TI's TRM (SPRUGN4S) and errata (SPRZ319F), and the logs so f
 
 ## v67, first system suspend: resets in the dry run (2026-12-30)
 
-**Three causes found, all of them I2C use without a clock in the last suspend phase.** The first two are fixed and tested, the third is fixed in v71, whose first boot did not come up on USB. The step was repeated with `panic_on_oops` and `pm_print_times`
+**Three causes found, all of them I2C use without a clock in the last suspend phase.** The first two are fixed and tested, the third is fixed since v71 but not tested yet. The step was repeated with `panic_on_oops` and `pm_print_times`
 (`v67-20261230-172648-dry-diag/`), and the panic left its log in pstore:
 
 - `48060000.i2c` (the third I2C controller) is the first one in the noirq phase: `Unhandled fault: external abort` in `omap_i2c_runtime_suspend()`, called by `_od_suspend_noirq()`.
@@ -284,7 +284,10 @@ the reference port, TI's TRM (SPRUGN4S) and errata (SPRZ319F), and the logs so f
   the 10 s poll of the charger (`bq2415x_timer_work`) read its chip over I2C2 after the controller was suspended. The I2C controllers themselves suspend and resume now.
 - v70 moves that poll to the freezable workqueue: `platform` passed 6 of 6 (`v70-20261230-185756-dry-diag/`). Then `suspend-test.sh dry` reset the phone in
   `platform` (`suspend-20261230-190057/`): the USB PHY's ID poll (`twl4030_id_workaround_work`, once 1 s after the PHY's power-on, so soon after a resume) did the same on I2C1.
-- v71 moves this poll too, and lets `i2c-omap` refuse transfers in suspend (warning and error instead of an abort). **Its first boot did not come up on USB, cause not known yet.**
+- v71 moves this poll too, and lets `i2c-omap` refuse transfers in suspend (warning and error instead of an abort). Its first boot had no USB (`no UDC` on the screen), which is an older bug and
+  not v71's: see v72.
+- v72: **the rare boot without USB** (also v46a on 2026-12-23). The screen showed that `twl4030-usb` had no driver. The TWL regulators probe in parallel; if they come later,
+  the PHY driver turned `-EPROBE_DEFER` into `-ENODEV` and was never tried again. From the photo and the code; the fix is not proven, as the failure is rare.
 - Also seen, not fatal: `WARNING: omap_overlay.c:123` when the display suspends. Not looked into.
 - Not the cause, from the code: the 32 kHz counter's clock, which its driver holds itself.
 

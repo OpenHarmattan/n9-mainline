@@ -1,7 +1,7 @@
 From b7734b58475b8214a9576457d2d996cec680f57c Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 30 Dec 2026 17:02:38 +0100
-Subject: [PATCH 122/132] ARM: OMAP3: PM: Check in suspend too if CORE may go
+Subject: [PATCH 122/133] ARM: OMAP3: PM: Check in suspend too if CORE may go
  OFF
 
 Idle asks omap3_core_off_allowed() before it lets CORE go OFF: DPLL3 has to

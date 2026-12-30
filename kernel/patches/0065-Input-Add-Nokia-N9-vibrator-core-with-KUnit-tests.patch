@@ -1,7 +1,7 @@
 From fdfeaa02b7e113f5a04189f88a5193fd3ddebaac Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 23 Dec 2026 11:50:14 +0100
-Subject: [PATCH 065/132] Input: Add Nokia N9 vibrator core with KUnit tests
+Subject: [PATCH 065/133] Input: Add Nokia N9 vibrator core with KUnit tests
 
 The vibrator amplifier of the Nokia N9 takes a 1-bit pulse density stream
 at 750 kHz. Add the part of its driver that needs no hardware: a generator

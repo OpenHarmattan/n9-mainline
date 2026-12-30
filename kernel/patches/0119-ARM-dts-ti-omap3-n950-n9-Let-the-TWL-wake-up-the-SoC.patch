@@ -1,7 +1,7 @@
 From 849632f7ebd4fd0ec231676865c0c486b5f4fc0d Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 30 Dec 2026 14:54:37 +0100
-Subject: [PATCH 119/132] ARM: dts: ti: omap3-n950-n9: Let the TWL wake up the
+Subject: [PATCH 119/133] ARM: dts: ti: omap3-n950-n9: Let the TWL wake up the
  SoC
 
 The interrupt line of the TWL5031 is connected to sys_nirq, but the pad
