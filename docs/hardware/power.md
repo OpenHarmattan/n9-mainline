@@ -327,6 +327,8 @@ the reference port, TI's TRM (SPRUGN4S) and errata (SPRZ319F), and the logs so f
 - **The watchdog gets the phone out of that state too** (v74, `wdt off --connected`, cable out, 2026-12-30 21:24): restarted by itself, seen by the owner, new boot on the PC, clean start of v74 after it.
 - **15 sleeps to CORE OFF in a row, `sys_off_mode` connected: 15 of 15** (v74, `off 15`, cable out, `suspend-20261230-213212/`): each woken by the RTC, checksums right, no kernel warning but
   the display's. In 9 of them the gauge's reading was older than the wake-up: 7 mA eight times, 6 once, so **a sleep of 10 s draws about 7 mA, above the goal of 5**.
+- **The power key wakes the phone from CORE OFF** (v74, `key`, cable out, `suspend-20261230-213522/`): awake after 8 s, the alarm was set to 20 s; the kernel counted two key interrupts, press and
+  release, and the checksum was right. The delay from press to wake-up was not measured. In the try before it (`-213352/`) the kernel saw no key press and the alarm woke the phone.
 - Also seen, not fatal: `WARNING: omap_overlay.c:123` when the display suspends. Not looked into.
 - Not the cause, from the code: the 32 kHz counter's clock, which its driver holds itself.
 
