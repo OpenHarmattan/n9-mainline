@@ -50,6 +50,11 @@ decisions in [decisions.md](decisions.md). Everything older is in [history.md](h
     37 of 37 sleeps of 8 to 20 s (4 of them on v73), 19 of them with `sys_off_mode` connected; woken by RTC, power key and USB; both watchdog tests and a `reboot` afterwards passed. It draws 7 mA
     (retention 12), so the goal of 5 is missed.** Tasks 4 and 5 are done. **Suspend cannot last longer than about 30 s yet: the TWL5031's watchdog cannot be stopped and
     resets the phone** (found in Task 6, [power.md](hardware/power.md)). Next: feed it during suspend ([design](superpowers/specs/2026-12-30-n9-suspend-watchdog-design.md), waiting for the owner's OK), then Task 6 again, one boot in Debian, and the merge. The changes since v67 are reviewed. Do not use v68 (no RNG, slow SSH). Both watchdogs stop in suspend; v67 can keep the SoC's one running.
+  - **To continue the suspend work:** once the owner has approved the design, write v75 on kernel branch `n9-v74`, PC tests, one independent review, then the design's steps. Helpers in the ignored `build/`:
+    `resc.sh` (a command on the phone), `collect.sh BOOTID` (waits for a cable-out test's result), `wdt-dry.sh`, `wdt-stop.sh`, `wdt-one.sh`, `wdt-reg.sh` (watchdog checks, cable in). Run `scripts/wait-nolo.sh` with the
+    rescue image next to every test. With the cable out, one gauge reading at wake-up says little: use the `GAUGE` line ([power.md](hardware/power.md)).
+  - **Left from the review of v67 to v74, none urgent:** `omap3_pm_suspend()` returns 0 if its setup fails; `twl4030-usb` registers its PHY before it has its regulators; the `bq2415x` message is imprecise about when
+    the work runs; the RNG claim is measured on the N9 only; one overlong line in the message of the PHY polling patch.
   - **Also open (the owner decides):** `enable_off_mode` without CORE OFF under Debian, for the 3 mA; the wake-ups from CORE OFF in idle by keys and USB on v66, and
     `reboot` after it; the cursor off while the screen is dark.
   - **Tests on v66:** `build/off-v66.sh` (phone), `off-v66-host.sh` (PC: boot and arm), `off-v66-collect.sh` (PC: wait for the cable, fetch), `off-phase-sum.py`.
