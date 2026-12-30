@@ -1,7 +1,7 @@
 From 1c1ddb9bb2255cfbec796d034299d831684095c2 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 22 Dec 2026 16:56:28 +0100
-Subject: [PATCH 064/133] ARM: dts: ti: omap3-n9: Leave sleep indicators off at
+Subject: [PATCH 064/134] ARM: dts: ti: omap3-n9: Leave sleep indicators off at
  boot
 
 GPIO 92 enables the R&D sleep indicators on the front and back of

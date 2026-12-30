@@ -1,7 +1,7 @@
 From 057a64f61e1533b48d0578c8493b25bd12faa1bb Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 29 Dec 2026 15:37:06 +0100
-Subject: [PATCH 101/133] ARM: OMAP3: PM: Work around DM3730 advisory 1.107 at
+Subject: [PATCH 101/134] ARM: OMAP3: PM: Work around DM3730 advisory 1.107 at
  boot
 
 After a warm reset that follows an I/O wakeup from OFF, with the wakeup

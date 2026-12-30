@@ -1,7 +1,7 @@
-From e332dc30effa1ee2cbc03c13c7c61a2a53c6bcff Mon Sep 17 00:00:00 2001
+From bb889412e88bce4e243eaa5eb019feed07c65204 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 29 Dec 2026 17:35:09 +0100
-Subject: [PATCH 132/133] LOCAL: ARM: OMAP3: PM: Limit CORE OFF for tests
+Subject: [PATCH 133/134] LOCAL: ARM: OMAP3: PM: Limit CORE OFF for tests
 
 CORE OFF is new on the Nokia N9. Let pm_debug/core_off_budget set how many
 entries may follow in idle, and pm_debug/suspend_off_budget how many in

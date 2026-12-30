@@ -1,0 +1,57 @@
+From f55d1639085d2234aa16218c904bb0ce5f82de33 Mon Sep 17 00:00:00 2001
+From: Wunder Wungiel <dredlok706@proton.me>
+Date: Wed, 30 Dec 2026 20:57:32 +0100
+Subject: [PATCH 130/134] phy: twl4030-usb: Fix the state after system suspend
+
+twl4030_usb_resume() clears runtime_suspended even if the PHY was runtime
+suspended before system suspend and still is. The next system suspend then
+powers it off once more:
+
+  WARNING: drivers/regulator/core.c:3265 at _regulator_disable+0x134/0x1a4
+  unbalanced disables for VUSB1V5
+   regulator_disable from twl4030_usb_runtime_suspend+0x2c/0x84
+   twl4030_usb_runtime_suspend from twl4030_usb_suspend+0x4c/0x94
+
+needs_resume is never cleared either, so from then on every system resume
+powers the PHY on. Runtime resume in turn leaves runtime_suspended set.
+
+Clear runtime_suspended where the PHY is powered on, and needs_resume once
+it has been used. Seen on the Nokia N9 with the second of two suspends
+without a cable.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/phy/ti/phy-twl4030-usb.c | 9 ++++++---
+ 1 file changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/phy/ti/phy-twl4030-usb.c b/drivers/phy/ti/phy-twl4030-usb.c
+index 7e3d726769c..86c9453731a 100644
+--- a/drivers/phy/ti/phy-twl4030-usb.c
++++ b/drivers/phy/ti/phy-twl4030-usb.c
+@@ -415,13 +415,13 @@ static int __maybe_unused twl4030_usb_resume(struct device *dev)
+ 
+ 	dev_dbg(twl->dev, "%s\n", __func__);
+ 	enable_irq(twl->irq);
+-	if (twl->needs_resume)
++	if (twl->needs_resume) {
+ 		twl4030_usb_runtime_resume(dev);
++		twl->needs_resume = 0;
++	}
+ 	/* check whether cable status changed */
+ 	twl4030_usb_irq(0, twl);
+ 
+-	twl->runtime_suspended = 0;
+-
+ 	return 0;
+ }
+ 
+@@ -486,6 +486,9 @@ static int __maybe_unused twl4030_usb_runtime_resume(struct device *dev)
+ 	 * resume
+ 	 */
+ 	msleep(50);
++
++	twl->runtime_suspended = 0;
++
+ 	return 0;
+ }
+ 

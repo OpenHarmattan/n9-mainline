@@ -1,7 +1,7 @@
-From 1f6874153c85a99120d01ddf0e448ce51d0c4b43 Mon Sep 17 00:00:00 2001
+From cd4da2e37015ba9e7590edcd965c3b9a04ea5363 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 30 Dec 2026 17:03:02 +0100
-Subject: [PATCH 133/133] LOCAL: watchdog: omap_wdt, twl4030_wdt: Keep them
+Subject: [PATCH 134/134] LOCAL: watchdog: omap_wdt, twl4030_wdt: Keep them
  running in suspend for tests
 
 Suspend to OFF is new on the Nokia N9, whose battery cannot be removed. Let

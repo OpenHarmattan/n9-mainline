@@ -1,7 +1,7 @@
 From 05ff77c3030edbccb9730bca60f03c618f34ca17 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Thu, 17 Dec 2026 18:02:55 +0100
-Subject: [PATCH 015/133] mfd: twl: Name the TWL5031 BCC module
+Subject: [PATCH 015/134] mfd: twl: Name the TWL5031 BCC module
 
 The TWL5031 has its battery charge control (BCC) block at the address
 where the TWL4030 has its PRECHARGE block (I2C address 0x4a, base 0xaa).

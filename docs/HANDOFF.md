@@ -46,8 +46,8 @@ decisions in [decisions.md](decisions.md). Everything older is in [history.md](h
     boots cleanly in rescue.** Its dry run reset the phone: three users of I2C in the last suspend
     phase ([power.md](hardware/power.md)). **v72 (133 patches, kernel branch `n9-v72`, `build/zImage-n9-v72[-rescue]`, `build/modules-v72`) fixes them and a rare boot without USB. The dry run passes 3 of 3, and
     suspend to retention works: 3 of 3 sleeps, woken by the RTC, 11 to 12 mA.** The watchdogs work in suspend; **without a cable
-    the phone stays off after such a reset** until the alarm starts it (power key and cable not tested in that state). v73 (`n9-v73`, same file names) keeps the TWL's watchdog running in tests too. Task 4 is done.
-    Next: Task 5, CORE OFF in suspend, with the owner. Do not use v68 (no RNG, slow SSH). Both watchdogs stop in suspend; v67 can keep the SoC's one running.
+    the phone stays off after such a reset** until the alarm starts it (power key and cable not tested in that state). v74 (134 patches, `n9-v74`, same file names) keeps the TWL's watchdog running in tests too. Task 4 is done, and the first suspends to CORE OFF worked (4 of 4, parked).
+    Next: why the gauge read about 150 mA after three of them, then the rest of Task 5, with the owner. Do not use v68 (no RNG, slow SSH). Both watchdogs stop in suspend; v67 can keep the SoC's one running.
   - **Also open (the owner decides):** `enable_off_mode` without CORE OFF under Debian, for the 3 mA; the wake-ups from CORE OFF in idle by keys and USB on v66, and
     `reboot` after it; the cursor off while the screen is dark.
   - **Tests on v66:** `build/off-v66.sh` (phone), `off-v66-host.sh` (PC: boot and arm), `off-v66-collect.sh` (PC: wait for the cable, fetch), `off-phase-sum.py`.

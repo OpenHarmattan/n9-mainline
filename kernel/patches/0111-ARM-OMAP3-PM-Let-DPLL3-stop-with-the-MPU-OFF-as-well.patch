@@ -1,7 +1,7 @@
 From 2be07dfdadd6eab35f3c17c2b4ce7f94c71dd32d Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 29 Dec 2026 18:49:31 +0100
-Subject: [PATCH 111/133] ARM: OMAP3: PM: Let DPLL3 stop with the MPU OFF as
+Subject: [PATCH 111/134] ARM: OMAP3: PM: Let DPLL3 stop with the MPU OFF as
  well
 
 With OFF mode on, cpuidle picks C6, MPU OFF with CORE in retention, where

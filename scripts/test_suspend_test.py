@@ -30,6 +30,7 @@ class Phone:
         self.hook = {k.upper(): str(v) for k, v in hook.items()}
         for name, text in {
             "class/udc/x/state": "not attached", "class/power_supply/bq27/current_now": "-5000",
+            "class/power_supply/bq27/voltage_now": "4000000",
             "class/power_supply/bq27/capacity": "90", "class/graphics/fb0/blank": "0",
             "class/rtc/rtc0/since_epoch": "1000", "class/rtc/rtc0/wakealarm": "",
             "class/watchdog/watchdog0/identity": "OMAP Watchdog", "class/watchdog/watchdog0/state": "active",
@@ -68,6 +69,7 @@ off=$(cat {d}/enable_off_mode) budget=$(cat {d}/suspend_off_budget) idle=$(cat {
 [ -z "$BADSUM" ] || echo x >>{t}/tmp/suspend.bin
 a=$(tr -dc 0-9 <{s}/class/rtc/rtc0/wakealarm); e=$(cat {s}/class/rtc/rtc0/since_epoch)
 echo $((e + ${{SLEPT:-${{a:-10}}}})) >{s}/class/rtc/rtc0/since_epoch
+[ -z "$WARN" ] || echo "WARNING: drivers/$WARN at x" >>{t}/kmsg
 [ -z "$CABLE" ] || echo configured >{s}/class/udc/x/state
 [ "$(cat {s}/power/pm_test)" = none ] || exit ${{DRYFAIL:-0}}
 [ -z "$FAIL" ] || exit 1
@@ -168,6 +170,16 @@ def test_wrong_checksum_stops():
     p.run("off", "3")
     assert len(p.sleeps()) == 1 and "WRONG" in p.log(), p.log()
     p.check_off()
+
+
+def test_kernel_warning_stops():
+    for args in (("ret", "2"), ("off", "2"), ("dry",)):
+        p = phone(warn="regulator/core.c:3265")
+        p.run(*args)
+        assert len(p.sleeps()) == 1 and "STOP: new kernel warning" in p.log(), (args, p.log())
+        p = phone(warn="gpu/drm/omapdrm/omap_overlay.c:123")
+        p.run(*args)
+        assert "DONE" in p.log(), (args, p.log())
 
 
 def test_stops_if_not_off():

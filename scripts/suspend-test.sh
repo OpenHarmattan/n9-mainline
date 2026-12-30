@@ -109,13 +109,15 @@ sleep_once() {    # label; the log shows this line last if the phone does not co
     net; echo "suspend-test: $1" >/dev/kmsg
     co=$(count core OFF); cr=$(count core RET); t0=$(cat $R/since_epoch); u0=$(now)
     echo mem >/sys/power/state; rc=$?
-    ma=$(cat "$B/current_now"); cr1=$(count core RET); t1=$(cat $R/since_epoch); s=$((t1 - t0))
+    ma=$(cat "$B/current_now"); mv=$(cat "$B/voltage_now"); cr1=$(count core RET); t1=$(cat $R/since_epoch); s=$((t1 - t0))
 }
 stop() { echo "STOP: $*"; exit 1; }
 check() {    # label: RAM and kernel messages after a wake-up
     dmesg | awk -v m="suspend-test: $1" 'index($0, m) { n = 0; next } { l[++n] = $0 } END { for (i = 1; i <= n; i++) print "KMSG " l[i] }' >/tmp/suspend.msg
     cat /tmp/suspend.msg
     [ "$(sha256sum <$F)" = "$REF" ] || { echo "WRONG checksum after $1, stop"; exit 1; }
+    # omap_overlay.c: known, at each suspend of the display
+    ! grep -E 'WARNING: |BUG: |Unhandled|Transfer while suspended' /tmp/suspend.msg | grep -v 'omapdrm/omap_overlay\.c' || stop "new kernel warning"
 }
 
 if [ "$MODE" = dry ]; then
@@ -145,7 +147,7 @@ while [ $k -lt "$N" ]; do
     sleep_once "$L"
     echo 0 >$D/suspend_off_budget; echo 0 >$D/enable_off_mode
     sleep 2; ma2=$(cat "$B/current_now")
-    echo "SLEEP $L rc $rc, $s s, wake irq $(cat /sys/power/pm_wakeup_irq 2>/dev/null), mA $((-ma / 1000)) then $((-ma2 / 1000))," \
+    echo "SLEEP $L rc $rc, $s s, wake irq $(cat /sys/power/pm_wakeup_irq 2>/dev/null), mA $((-ma / 1000)) then $((-ma2 / 1000)), $((mv / 1000)) mV," \
         "MPU CORE PER OFF, CORE RET: $c0 -> $(count mpu OFF) $(count core OFF) $(count per OFF) $(count core RET)," \
         "up $u0 -> $(now), pad $(busybox devmem $PAD)"
     check "$L"

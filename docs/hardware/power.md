@@ -308,6 +308,10 @@ the reference port, TI's TRM (SPRUGN4S) and errata (SPRZ319F), and the logs so f
   not wake up ends switched off after about 30 s, not asleep for good. Not tested: starting it with the power key in that state, and which of the two watchdogs fires.
 - **First suspend to CORE OFF (v73, `off 1 --parked`, cable out, `suspend-20261230-205350/`):** 10 s, MPU, CORE and PER each OFF once, woken by the RTC alarm, checksum right, no kernel error.
   8 mA in the gauge's first reading. `sys_off_mode` was parked, so no supply was cut.
+- **`off 3 --parked`, same boot, after a replug (`suspend-20261230-205629/`): not a clean pass.** 3 of 3 OFF, woken by the RTC, checksums right, but:
+  - `unbalanced disables for VUSB1V5`, `1V8` and `3V1` in the second sleep. The `ret 3` of `suspend-20261230-200530/` had them too, overlooked then. Cause: `twl4030-usb` marks itself powered at each
+    system resume, also when it was off before. Fixed in v74; the script now stops at any new kernel warning.
+  - The first gauge reading after each sleep was 145, 146 and 165 mA, against 8 to 12 before. Not explained: the `ret 3` had the USB error too and read 11 to 12.
 - Also seen, not fatal: `WARNING: omap_overlay.c:123` when the display suspends. Not looked into.
 - Not the cause, from the code: the 32 kHz counter's clock, which its driver holds itself.
 

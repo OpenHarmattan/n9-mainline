@@ -1,7 +1,7 @@
 From 12874ea6b2bb75e9c1584c470efca0b7e9a60425 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Tue, 22 Dec 2026 12:21:31 +0100
-Subject: [PATCH 060/133] leds: lp5521: Restore direct PWM for the stopped
+Subject: [PATCH 060/134] leds: lp5521: Restore direct PWM for the stopped
  engine
 
 The engine mode attribute currently disables the selected output instead

@@ -1,7 +1,7 @@
 From df6292fab0c0b521c036923d27bc7c7fed47905e Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 30 Dec 2026 15:54:00 +0100
-Subject: [PATCH 121/133] ARM: OMAP3: cpuidle: Use CORE OFF only for long
+Subject: [PATCH 121/134] ARM: OMAP3: cpuidle: Use CORE OFF only for long
  sleeps on the Nokia N9
 
 C7 (MPU OFF + CORE OFF) has a target residency of 30 ms, so it is used

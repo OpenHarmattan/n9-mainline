@@ -1,7 +1,7 @@
 From 4a14c731a45e1094e8edd6bbd276ebe7eac597ef Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 30 Dec 2026 18:56:13 +0100
-Subject: [PATCH 126/133] power: supply: bq2415x: Do not poll the chip during
+Subject: [PATCH 126/134] power: supply: bq2415x: Do not poll the chip during
  system suspend
 
 The poll work runs every 10 seconds on a workqueue that is not frozen, so

@@ -1,7 +1,7 @@
 From 66f527951ade0b8106fd9465e8b8f75d58992b98 Mon Sep 17 00:00:00 2001
 From: Wunder Wungiel <dredlok706@proton.me>
 Date: Wed, 30 Dec 2026 18:24:13 +0100
-Subject: [PATCH 125/133] hwrng: omap3-rom - Remove the power management that
+Subject: [PATCH 125/134] hwrng: omap3-rom - Remove the power management that
  never ran
 
 The driver sets its runtime PM callbacks only as system sleep callbacks. So
