@@ -102,7 +102,7 @@
 
 ### Task 6: Longer sleeps without the watchdog (separate OK)
 
-- [ ] **Step 1:** `long 120`, then `long 300`: alarm set, `wdt_in_suspend` 0. Tell the owner first that nothing resets the phone if it does not wake, and that key and USB are then the only ways back.
+- [ ] **Step 1:** (**failed 2026-12-30:** the TWL5031's watchdog cannot be stopped, reset after 30 s; needs a kernel change) `long 120`, then `long 300`: alarm set, `wdt_in_suspend` 0. Tell the owner first that nothing resets the phone if it does not wake, and that key and USB are then the only ways back.
 - [ ] **Step 2:** Count: at least 20 suspends to CORE OFF in Tasks 5 and 6 without an error. If fewer, repeat Task 5, step 3.
 - [ ] **Step 3:** `docs/hardware/power.md`, `docs/HANDOFF.md`, `docs/decisions.md`, commit. The owner decides about the merge.
 

@@ -49,13 +49,14 @@ class Phone:
             write(d / name, "0\n")
         write(d / "count", "".join(f"{p}_pwrdm (ON),OFF:0,RET:0,INA:0,ON:1\n" for p in ("mpu", "core", "per")))
         write(t / "mounts", "")
+        write(t / "interrupts", "152:  0  twl4030  8 Edge  twl4030_pwrbutton\n154:  4  twl4030  10 Edge  twl4030_usb\n")
         write(t / "kmsg", "")
         write(t / "procsys/kernel/panic_on_oops", "0\n")
         write(t / "tmp/x", "")
         assert SRC.count(SUSPEND) == 1, "the script must suspend in exactly one place"
         script = SRC.replace(SUSPEND, "fake-suspend")
         script = re.sub(r"(?<!/proc)/(sys|tmp)/", rf"{t}/\1/", script)
-        script = script.replace("/proc/mounts", f"{t}/mounts").replace("/proc/sys/", f"{t}/procsys/").replace(">/dev/kmsg", f">>{t}/kmsg")
+        script = script.replace("/proc/mounts", f"{t}/mounts").replace("/proc/interrupts", f"{t}/interrupts").replace("/proc/sys/", f"{t}/procsys/").replace(">/dev/kmsg", f">>{t}/kmsg")
         write(t / "scripts/suspend-test.sh", script)
         write(t / "bin/ssh", '#!/bin/sh\nfor c; do :; done\nexec sh -c "$c"\n', 0o755)
         write(t / "bin/dmesg", f"#!/bin/sh\ncat {t}/kmsg\n", 0o755)
@@ -73,6 +74,7 @@ off=$(cat {d}/enable_off_mode) budget=$(cat {d}/suspend_off_budget) idle=$(cat {
 a=$(tr -dc 0-9 <{s}/class/rtc/rtc0/wakealarm); e=$(cat {s}/class/rtc/rtc0/since_epoch)
 echo $((e + ${{SLEPT:-${{a:-10}}}})) >{s}/class/rtc/rtc0/since_epoch
 [ -z "$WARN" ] || echo "WARNING: drivers/$WARN at x" >>{t}/kmsg
+[ -z "$IRQ" ] || sed -i "/$IRQ/s/:  [0-9]*/:  9/" {t}/interrupts
 [ -z "$LIT" ] || echo On >{s}/class/drm/card0-DSI-1/dpms
 [ "$(cat {s}/power/pm_test)" != none ] || [ "$(cat {s}/class/vtconsole/vtcon1/bind)" = 0 ] || echo "console attached" >>{t}/sleeps
 [ -z "$CABLE" ] || echo configured >{s}/class/udc/x/state
@@ -245,13 +247,19 @@ def test_early_wakeup():
 
 
 def test_key_and_usb():
-    for mode in ("key", "usb"):
-        p = phone(slept=6)
+    for mode, irq in (("key", "pwrbutton"), ("usb", "twl4030_usb")):
+        p = phone(slept=6, irq=irq, cable=1)
         p.run(mode)
         assert "alarm=+20 wdt=Y off=1" in p.sleeps()[0] and "DONE" in p.log(), (p.sleeps(), p.log())
+        p = phone(slept=6, cable=1)    # something else woke it
+        p.run(mode)
+        assert "STOP: awake early, but no interrupt" in p.log() and "DONE" not in p.log(), p.log()
         p = phone()    # only the alarm woke it
         p.run(mode)
         assert "STOP" in p.log() and "DONE" not in p.log(), p.log()
+    p = phone(slept=6, irq="twl4030_usb")
+    p.run("usb")
+    assert "STOP: the cable is not in" in p.log(), p.log()
 
 
 def test_real_sleep_needs_the_kernels_word():
@@ -346,7 +354,7 @@ def test_dry():
 
 
 def test_usage():
-    for args in ((), ("off",), ("off", "x"), ("ret", "0"), ("long", "5000"), ("wdt",), ("wdt", "ret", "--connected"), ("wdt", "off", "--late"), ("off", "1", "--cable"), ("boom",)):
+    for args in ((), ("off",), ("off", "x"), ("ret", "0"), ("long", "5000"), ("long", "29"), ("wdt",), ("wdt", "ret", "--connected"), ("wdt", "off", "--late"), ("off", "1", "--cable"), ("boom",)):
         p = phone()
         assert p.run(*args).returncode == 2, args
         assert not p.sleeps()

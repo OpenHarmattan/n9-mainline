@@ -334,8 +334,16 @@ the reference port, TI's TRM (SPRUGN4S) and errata (SPRZ319F), and the logs so f
   before the wake-up count: retention 12, 12, 12 (two more at the edge: 13, 12), OFF 7 eight times and 6 once. So OFF saves 5 mA, as much as on stock (8 against 3), but **the goal of 5 mA is
   missed by 2**, and in both states the phone draws about 4 mA more than stock. The cause is not known. The 5 mA measured before in idle were sleeps of 5 s on another kernel.
 - **`reboot` after 18 suspends to CORE OFF in one boot** (2026-12-30 21:40): back in v74 rescue after 40 s, no new messages, OFF disabled.
-- Total: 37 suspends to CORE OFF with a check afterwards (18 parked, 19 connected; the two watchdog tests not counted), no wrong checksum, no missed wake-up, no unexplained reset. The longest was 20 s. Not
-  tested: longer sleeps, sleeps without the watchdogs, Debian.
+- Total: 37 suspends to CORE OFF with a check afterwards (18 parked, 19 connected; the two watchdog tests not counted), no wrong checksum, no missed wake-up, no unexplained reset. 4 of them ran on v73, 33 on v74.
+  The longest was 20 s. Not tested: Debian.
+- **No suspend longer than about 30 s yet: the TWL5031's watchdog cannot be stopped** (v74, 2026-12-30). `long 120`, cable out, restarted instead of waking up (owner; after more than 2 minutes, so with the alarm).
+  - Same reset with the cable in and no sleep: `pm_test` `core` with 45 s, about 25 s in, by the PC's USB log. Then awake, with the watchdogs closed by their feeders (magic close): both stopped, reset after 29 s;
+    only the OMAP's stopped, alive after 41 s; only the TWL's stopped, reset after 29 s. The driver calls it `inactive` all the while.
+  - The register (`WATCHDOG_CFG`, 0x5e at 0x4b) reads as a countdown in seconds. Writing 5 sets it to 5, **writing 0 is ignored**: 0x1b, then 0x1a, 0x19.
+  - Known to Nokia, by the message of Maemo Leste's patch 0021 (Sebastian Matkovich): their 2.6.32 logs "TWL5031 WDT can't be disabled. Automatic WDT refresh started". The patch keeps feeding it while
+    the phone is awake; it does nothing about suspend.
+  - So something must feed it at least every 30 s in suspend too. Not decided how; idea: a timer wakes the SoC for a moment and `suspend_again` feeds it without resuming the devices.
+  - The 37 sleeps are not affected, they were shorter. The statement at v73 that mainline stops this watchdog is wrong for the N9: it only writes 0.
 - Also seen, not fatal: `WARNING: omap_overlay.c:123` when the display suspends. Not looked into.
 - Not the cause, from the code: the 32 kHz counter's clock, which its driver holds itself.
 

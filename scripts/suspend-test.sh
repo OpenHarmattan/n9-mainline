@@ -9,12 +9,13 @@
 #                     off is parked, --connected cuts the supplies. --late: the alarm comes after 90 s, to tell it from the watchdog
 #   key | usb         one sleep with CORE OFF: press the power key, or plug the cable in, 5 to 15 s after the flash.
 #                     An alarm after 20 s wakes the phone if that does not work
-#   long SECONDS      one sleep with CORE OFF WITHOUT THE WATCHDOG (at most 600 s): only the alarm, key and cable wake it
+#   long SECONDS      one sleep with CORE OFF with the OMAP watchdog stopped (30 to 600 s): only the alarm, key and cable wake it.
+#                     Up to v74 the phone RESETS after about 30 s: the TWL5031's watchdog cannot be stopped, and nothing feeds it
 #   fetch             save the log, dmesg and pstore to build/hw/suspend-DATE
 # Pull the cable after READY, but for dry and --cable. The LEDs flash once 2 s before each sleep and three times at the
 # end. DONE in the log means passed. Nothing here writes to the eMMC; it stays unbound until the next boot.
 # Run a waiter with the same rescue image next to it: scripts/wait-nolo.sh.
-usage() { sed -n '3,19s/^# //p' "$0" >&2; exit 2; }
+usage() { sed -n '3,20s/^# //p' "$0" >&2; exit 2; }
 num() { case $1 in ''|*[!0-9]*) usage ;; esac; [ "$1" -ge 1 ] && [ "$1" -le "$2" ] || usage; }
 
 if [ "$1" != phone ]; then
@@ -27,7 +28,7 @@ if [ "$1" != phone ]; then
         [ $# = 2 ] || [ $# = 3 ] || usage
         case "$2 ${3:-}" in 'ret ') ;; 'ret --cable') CABLE=1 ;; 'ret --late') SECS=90 ;; 'off ') PARK=1 ;; 'off --connected') ;; *) usage ;; esac
         MODE=wdt$2 ;;
-    long) [ $# = 2 ] || usage; num "$2" 600; SECS=$2 ;;
+    long) [ $# = 2 ] || usage; num "$2" 600; [ "$2" -ge 30 ] || usage; SECS=$2 ;;
     *) usage ;;
     esac
     cd "$(dirname "$0")/.." || exit 1
@@ -64,6 +65,7 @@ plugged() { [ "$(cat /sys/class/udc/*/state)" = configured ]; }
 flash() { for v in 255 0; do for l in /sys/class/leds/*; do echo $v >"$l/brightness"; done; usleep 300000; done 2>/dev/null; }
 vtcon() { for v in /sys/class/vtconsole/vtcon*; do ! grep -q 'frame buffer' "$v/name" || echo "$1" >"$v/bind"; done; } 2>/dev/null
 dpms() { cat /sys/class/drm/card*-*/dpms; }
+irqs() { awk -v n="$1" '$NF == n { print $2 }' /proc/interrupts; }
 pad() { echo $(($(busybox devmem $PAD) & 0xffff)); }
 count() { awk -F'[:,]' -v d="$1_pwrdm" -v s="$2" 'index($0, d " ") == 1 { for (i = 2; i < NF; i++) if ($i == s) print $(i + 1) }' $D/count; }
 switches_off() {
@@ -134,7 +136,7 @@ check() {    # label: RAM and kernel messages after a wake-up
 
 if [ "$MODE" = dry ]; then
     for l in freezer devices platform processors core; do
-        echo $l >$T; grep -q "$l" $T || err "pm_test does not take $l"
+        echo $l >$T; [ "$(sed 's/.*\[\(.*\)\].*/\1/' $T)" = "$l" ] || err "pm_test does not take $l"
         sleep_once "dry $l"; echo "DRY $l rc $rc, $s s"; check "dry $l"
         [ $rc = 0 ] || stop "suspend failed"
     done
@@ -158,6 +160,8 @@ while [ $k -lt "$N" ]; do
     echo 0 >$R/wakealarm
     echo "+$ALARM" >$R/wakealarm; [ -n "$(cat $R/wakealarm)" ] || err "no RTC alarm, not going to sleep"
     [ $OFF = 0 ] || { echo 1 >$D/enable_off_mode; echo 1 >$D/suspend_off_budget; }
+    case $MODE in key) irq=twl4030_pwrbutton ;; usb) irq=twl4030_usb ;; *) irq= ;; esac
+    n0=$(irqs "$irq")
     ma0=$(cat "$B/current_now"); sleep_once "$L"
     echo 0 >$D/suspend_off_budget; echo 0 >$D/enable_off_mode
     gauge; ma2=$(cat "$B/current_now")
@@ -174,7 +178,9 @@ while [ $k -lt "$N" ]; do
     else [ "$cr1" -gt "$cr" ] || stop "CORE was not in retention"; fi
     case $MODE in
     wdt*) echo "FAIL: awake after $s s, the watchdog did not reset the phone"; exit 1 ;;
-    key|usb) [ "$s" -lt $((ALARM - 2)) ] || stop "only the alarm woke the phone" ;;
+    key|usb) [ "$s" -lt $((ALARM - 2)) ] || stop "only the alarm woke the phone"
+        [ "$(irqs "$irq")" -gt "$n0" ] || stop "awake early, but no interrupt of $irq"
+        [ "$MODE" = key ] || plugged || stop "the cable is not in" ;;
     *) [ "$s" -ge $((ALARM - 1)) ] || stop "awake after $s s, before the alarm" ;;
     esac
     [ $k = "$N" ] || [ "$CABLE" = 1 ] || ! plugged || stop "cable back early"

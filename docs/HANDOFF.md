@@ -47,8 +47,9 @@ decisions in [decisions.md](decisions.md). Everything older is in [history.md](h
     phase ([power.md](hardware/power.md)). **v72 (133 patches, kernel branch `n9-v72`, `build/zImage-n9-v72[-rescue]`, `build/modules-v72`) fixes them and a rare boot without USB. The dry run passes 3 of 3, and
     suspend to retention works: 3 of 3 sleeps, woken by the RTC, 11 to 12 mA.** The watchdogs work in suspend; **without a cable
     the phone stays off after such a reset** until the alarm starts it (power key and cable not tested in that state). v74 (134 patches, `n9-v74`, same file names) keeps the TWL's watchdog running in tests too. **Suspend to CORE OFF works on v74 in rescue:
-    37 of 37 sleeps of 8 to 20 s, 19 of them with `sys_off_mode` connected; woken by RTC, power key and USB; both watchdog tests and a `reboot` afterwards passed. It draws 7 mA
-    (retention 12), so the goal of 5 is missed.** Tasks 4 and 5 are done. Next: Task 6, sleeps of 2 and 5 minutes without the watchdogs (separate OK of the owner), then a review of the changes since v67 and the merge. Do not use v68 (no RNG, slow SSH). Both watchdogs stop in suspend; v67 can keep the SoC's one running.
+    37 of 37 sleeps of 8 to 20 s (4 of them on v73), 19 of them with `sys_off_mode` connected; woken by RTC, power key and USB; both watchdog tests and a `reboot` afterwards passed. It draws 7 mA
+    (retention 12), so the goal of 5 is missed.** Tasks 4 and 5 are done. **Suspend cannot last longer than about 30 s yet: the TWL5031's watchdog cannot be stopped and
+    resets the phone** (found in Task 6, [power.md](hardware/power.md)). Next: feed it during suspend (needs a design and the owner's OK), then Task 6 again, one boot in Debian, and the merge. The changes since v67 are reviewed. Do not use v68 (no RNG, slow SSH). Both watchdogs stop in suspend; v67 can keep the SoC's one running.
   - **Also open (the owner decides):** `enable_off_mode` without CORE OFF under Debian, for the 3 mA; the wake-ups from CORE OFF in idle by keys and USB on v66, and
     `reboot` after it; the cursor off while the screen is dark.
   - **Tests on v66:** `build/off-v66.sh` (phone), `off-v66-host.sh` (PC: boot and arm), `off-v66-collect.sh` (PC: wait for the cable, fetch), `off-phase-sum.py`.
