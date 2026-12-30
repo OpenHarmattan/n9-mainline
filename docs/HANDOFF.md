@@ -29,8 +29,12 @@ branch `n9-off-mode-2`; v55 to v59 ran in rescue, v56 to v59 as the diagnostic i
     and the TWL with its signal (v62d): **the SoC's own OFF sequence (`AUTO_OFF`) ends it.** It can be tested without cutting a supply.
     **The reference kernel with OFF mode reset the phone, which then stayed dark for some minutes (2026-12-30): do not repeat that run.**
     It gave no answer. With the pad of `sys_off_mode` parked it reset the phone again, at about the first CORE OFF.
-    **Next:** our own kernel only, with that pad parked (0x48002a18, low half 0x011f) or `off_i2c`, so that no supply is cut: first the
-    remaining register and pad differences in groups, then what may keep the SoC from finishing device OFF in rescue.
+    **The SoC turns back only when every domain is OFF and `AUTO_OFF` is set, so in the last step to device OFF** (v63d); with DSS and USBHOST
+    in retention, or `AUTO_SLEEP`, it sleeps until the timer. Also ruled out: stock's PRCM settings in groups, the oscillator's stop, pad wake-ups,
+    VP voltage, IVA2's resets, DPLL2, DPLL4's outputs, SmartReflex idle (v62d to v64d).
+    **Next (the owner decides):** what Harmattan sets up that rescue does not, for example OFF under Debian.
+  - **To fix before any OFF that lasts:** the pull-ups on `sdrc_cke0/1`, which Nokia's board file removes. Also waiting for the patch series: the EMU
+    clock domain (`09b39ebecab`) and `&sham` off (`a11efa0267d`), both on kernel branch `n9-v64d`, below its diagnostic patches.
   - Left of Tasks 4 to 6: the four wake-ups from OFF on v58, `reboot` after OFF, and the acceptance runs.
   - **Once v58 has run, do not `reboot` from v50 or older** (cold DPLL3 reset): the phone could stay dead. Power off first.
 - **Before merging `n9-off-mode-2` into `main`** (proposed, the owner decides): Debian ran v59 on 2026-12-29 with OFF disabled, without
@@ -49,8 +53,9 @@ branch `n9-off-mode-2`; v55 to v59 ran in rescue, v56 to v59 as the diagnostic i
   with a diagnostic v51 (about 15 minutes, owner's OK).
 - **Do not** switch the cpuidle governor: it can crash the phone.
 - The owner has not decided which version becomes the next baseline (now v50); its kernel branch is then published.
-- State on 2026-12-30: phone in Harmattan, no waiter running. The EMU fix is
-  committed on the kernel branch `n9-v60d` (on top of v59d, not in `kernel/patches/`), the SHA unit off on `n9-v62d`, with the switch `off_i2c`.
+- State on 2026-12-30: phone in v64d rescue with the cable in, OFF mode disabled, no waiter running. The EMU fix is
+  committed on the kernel branch `n9-v60d` (on top of v59d, not in `kernel/patches/`), the SHA unit off on `n9-v62d`, with the switch `off_i2c`;
+  v63d and v64d add `off_last`.
 
 ## Goal
 

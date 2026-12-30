@@ -4,6 +4,31 @@ Moved from `docs/HANDOFF.md` on 2026-12-29, wording unchanged.
 
 ## What ends CORE OFF early: the SoC's own OFF sequence, reason still open (2026-12-30)
 
+**It turns back only in the last step, when the whole device goes OFF** (v63d rescue, `offlast-20261230-135007/`, one boot, cable out, 4 s phases,
+checksums right, no reset). v63d changes PRM registers for the WFI of a CORE OFF only (`/sys/module/pm34xx/parameters/off_last`).
+`sys_off_mode` parked, no pull-up on `sdrc_cke0/1`:
+
+| Changed for the WFI | Entries | Woke before the timer | Median asleep |
+|---|---|---|---|
+| nothing (first, last) | 91, 59 | 86, 55 | 9.6 ms |
+| no pad with a wake-up enable, no I/O chain | 72 | 68 | 9.6 ms |
+| CORE and PER only to retention, `AUTO_OFF` set | 14 | 0 | 205 ms |
+| **DSS and USBHOST only to retention, CORE OFF, `AUTO_OFF` set** | 23 | **0** | 147 ms |
+| `AUTO_RET` and `AUTO_OFF` both set | 70 | 67 | 9.6 ms |
+| **`AUTO_SLEEP` instead of `AUTO_OFF`, all domains OFF** | 23 | **0** | 153 ms |
+
+- So neither all domains OFF nor `AUTO_OFF` alone does it, only both together: what the TRM (SPRUGN4S, 3.5.7.4.1) calls device OFF. In the fourth row, 4 of the 23
+  had not reached CORE OFF.
+- With the oscillator never stopped (below), it turns back between the pads' switch to their OFF state and the clock stop. In the TRM those steps are:
+  isolate the pads, shut down the analog cells, DPLL and SmartReflex domains off, SRAM LDOs off, `sys_off_mode`.
+- Advisory 1.71 (pads with a pull-down wake the SoC) is for silicon 1.0 and needs a pad's wake-up enable, so it is not this.
+- **Three settings of that step tried, no change** (v64d rescue, whose `off_last` also takes CM and SmartReflex registers; `offana-20261230-140550/`,
+  set for the WFI only, checksums right, no reset). Early / entries: nothing 92/96 and 74/78; DPLL4's 96 MHz output not powered down (as in the dumps of
+  stock and the reference) 60/63; none of DPLL4's outputs powered down 79/83; DPLL2 told to stop, not to lock, 65/69; both SmartReflex units in
+  forced idle 48/52; the last three together 60/63. That the values were in force at the WFI was not read back.
+- **Open:** what differs between the rescue system and Harmattan. The reference port's CORE OFF lasts there and resets the phone in rescue. Not tried:
+  our kernel with OFF under Debian, or in rescue with the modem and the other chips' drivers running.
+
 **`AUTO_OFF` alone ends it, not the wire to the TWL** (v62d rescue, `offsplit-20261230-122407/`, one boot, 6 s phases, checksums right):
 
 | Phase | CORE OFF | Woke before the timer | Median asleep |
@@ -24,7 +49,35 @@ Moved from `docs/HANDOFF.md` on 2026-12-29, wording unchanged.
 
 - **Starting from RAM is not the reason:** the reference port is started from RAM too, and its CORE OFF lasts there under Harmattan. What
   differs is the system on top, so drivers or services that our rescue does not have may set up something that device OFF needs.
-- **Next, reads only:** stock's own PRCM registers from `pm_debug/registers` while Harmattan runs (`build/stock-regs.sh`).
+- **Stock's registers do not explain it** (read under Harmattan, screen on, USB in, `stock-regs-20261230-123527/`; all runs below on v62d rescue,
+  cable out, pad of `sys_off_mode` parked, 4 s phases, checksums right, no reset). Every phase ended early after 9.6 ms, as without the change:
+
+  | Set as stock | CORE OFF | Woke before the timer | Log |
+  |---|---|---|---|
+  | nothing (first, last) | 66, 61 | 62, 59 | `offstock-20261230-124355/` |
+  | all of the next six rows | 64 | 61 | same |
+  | USBHOST and TLL clocks and dependencies off (USBHOST OFF) | 27 | 26 | same |
+  | the same for DSS (DSS OFF) | 102 | 97 | same |
+  | unused interface clocks off | 52 | 49 | same |
+  | automatic idle of the modem bridge, USIM's bit | 70 | 66 | same |
+  | EMU and IVA2 in automatic idle, PER wakes with CORE | 68 | 65 | same |
+  | ABB LDO's control bit off (stock's value is not known) | 80 | 76 | same |
+  | `sdrc_cke0/1` without a pull-up | 42 | 41 | `offcke-20261230-131521/` |
+  | that and the six groups | 59 | 56 | same |
+  | that, oscillator never stopped (`AUTOEXTCLKMODE` 0, not stock's) | 87 | 82 | same |
+  | that, `PRM_CLKSETUP` 60 ms (not stock's) | 60 | 58 | same |
+  | IVA2's resets 1 and 2 released, boot mode idle | 70 | 66 | `offvp-20261230-132827/` |
+  | both VPs loaded with the ON voltage (ours read 0) | 81 | 77 | same |
+  | everything together | 65 | 63 | same |
+
+  - **The oscillator never stops in these entries, now measured:** with 60 ms of `PRM_CLKSETUP` they still took 9.6 ms, while the retention
+    entries got longer (270 ms at most instead of 210).
+  - No trace of a cause afterwards: `PRM_RSTST` 0 (no reset), no voltage controller error in `PRM_IRQSTATUS_MPU`, no wake-up event left.
+  - The VPs' voltage and the DSP's start were already there in the first phase of the last run, from the trial with the cable in.
+  - Not tried: stock's VC commands and channel setup, the VPs' gains and limits, `VOLTSETUP1`, DPLL2 and DPLL5 rates, PER wake-up groups.
+- **To fix in any case: the pull-ups on `sdrc_cke0/1`** (pads 0x48002262 and 0x48002264 read 0x0118). Nokia's board file sets both to mode 0 without a
+  pull ("Ensure SDRC pins are mux'd for self-refresh"), and so does the reference port, which names advisory 1.40. In a CORE OFF that lasts, they could
+  end the SDRAM's self-refresh and lose its contents. Not seen so far, as no OFF got that far. Not in the patch series yet.
 
 ### The runs before that
 
