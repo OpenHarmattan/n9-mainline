@@ -97,8 +97,8 @@
 - [x] **Step 2:** `wdt off`, parked. Pass as in Task 4, step 4: retention does not prove that the watchdog also resets the phone out of OFF.
 - [x] **Step 3:** `off 1` with `sys_off_mode` connected, then `wdt off --connected`, as the supplies are cut there and the reset has to bring them back. Then `off 15`.
 - [x] **Step 4:** `key`, then `usb`: one sleep each. Pass: awake within 2 s of the key or plug, before the alarm at 20 s.
-- [ ] **Step 5:** In one boot `ret 3` and `off 3`, both with the DPLL3 stop on. Pass: 5 mA or less in OFF; write down both.
-- [ ] **Step 6:** `reboot`: comes back normally. Docs, commit. **Report to the owner and ask for Task 6.**
+- [x] **Step 5:** (done with `ret 8` and `off 15`: 12 and 7 mA, **goal not met**) In one boot `ret 3` and `off 3`, both with the DPLL3 stop on. Pass: 5 mA or less in OFF; write down both.
+- [x] **Step 6:** `reboot`: comes back normally. Docs, commit. **Report to the owner and ask for Task 6.**
 
 ### Task 6: Longer sleeps without the watchdog (separate OK)
 

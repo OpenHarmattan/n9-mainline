@@ -330,6 +330,12 @@ the reference port, TI's TRM (SPRUGN4S) and errata (SPRZ319F), and the logs so f
 - **The power key wakes the phone from CORE OFF** (v74, `key`, cable out, `suspend-20261230-213522/`): awake after 8 s, the alarm was set to 20 s; the kernel counted two key interrupts, press and
   release, and the checksum was right. The delay from press to wake-up was not measured. In the try before it (`-213352/`) the kernel saw no key press and the alarm woke the phone.
 - **Plugging the cable in wakes it too** (v74, `usb`, `suspend-20261230-213637/`): awake after 9 s, alarm at 20 s, checksum right, and the USB network came back by itself.
+- **OFF 7 mA, retention 12 mA, same boot** (v74, `ret 8` in `suspend-20261230-214025/`, `off 15` in `-213212/`, `sys_off_mode` connected and the DPLL3 stop on in both, 10 s each). Only gauge readings from
+  before the wake-up count: retention 12, 12, 12 (two more at the edge: 13, 12), OFF 7 eight times and 6 once. So OFF saves 5 mA, as much as on stock (8 against 3), but **the goal of 5 mA is
+  missed by 2**, and in both states the phone draws about 4 mA more than stock. The cause is not known. The 5 mA measured before in idle were sleeps of 5 s on another kernel.
+- **`reboot` after 18 suspends to CORE OFF in one boot** (2026-12-30 21:40): back in v74 rescue after 40 s, no new messages, OFF disabled.
+- Total: 37 suspends to CORE OFF with a check afterwards (18 parked, 19 connected; the two watchdog tests not counted), no wrong checksum, no missed wake-up, no unexplained reset. The longest was 20 s. Not
+  tested: longer sleeps, sleeps without the watchdogs, Debian.
 - Also seen, not fatal: `WARNING: omap_overlay.c:123` when the display suspends. Not looked into.
 - Not the cause, from the code: the 32 kHz counter's clock, which its driver holds itself.
 
