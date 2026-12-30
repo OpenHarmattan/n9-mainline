@@ -2,9 +2,29 @@
 
 Moved from `docs/HANDOFF.md` on 2026-12-29, wording unchanged.
 
-## What ends CORE OFF early: the SoC's own OFF sequence, reason still open (2026-12-30)
+## What ended CORE OFF early: the missing wake-up bit of the `sys_nirq` pad (2026-12-30)
 
-**First CORE OFF with `AUTO_OFF` that lasts: 12 of 12, up to 2.8 s, but which change did it is not known yet** (v64d rescue,
+**Found.** With the wake-up bit of the `sys_nirq` pad (0x480021e0, bit 14) clear, as on all our kernels so far, nearly every CORE OFF with `AUTO_OFF` ends
+after 9.6 ms. With it set, every one lasts until the timer. v64d rescue, `offab-20261230-145411/`, one boot, cable out, 4 s phases in mixed order,
+`sys_off_mode` parked, no pull-up on `sdrc_cke0/1`, checksums right, no reset:
+
+| Wake-up bit | RTC alarm | CORE OFF per phase | Phases | Woke before the timer | Median asleep |
+|---|---|---|---|---|---|
+| clear | no | no limit | 4 | 204 of 214 | 9.6 ms |
+| clear | armed | no limit | 2 | 100 of 106 | 9.6 ms |
+| clear | no | one | 2 | 2 of 2 | 9.6 ms |
+| **set** | no | no limit | 2 | **0 of 46** | 169, 162 ms |
+| **set** | armed | one | 2 | **0 of 2** | 82, 222 ms |
+
+- **Patch:** `c516490c1f2` on kernel branch `n9-v65d` sets the pad up in `omap3-n950-n9.dtsi`. Built, not yet run on the phone.
+- Why the SoC turns back without the bit is not known: `PM_WKST_WKUP` shows only the I/O chain bit that is always set there, no wake-up source.
+- **Not shown yet:** that it saves power. There are only two current samples per phase (8 / 8 and 19 / 10 mA with the bit, 9 to 27 mA in the first group),
+  and with `sys_off_mode` parked no supply is cut. Whether the oscillator stops was not measured either.
+- The sections below are the way there. Their "reason open" and lists of suspects are from before this result.
+
+### The run that led to it
+
+**First CORE OFF with `AUTO_OFF` that lasts: 12 of 12, up to 2.8 s, before it was known which change did it** (v64d rescue,
 `offgpt-20261230-143212/`, same boot as the bias cell run below, in which 367 of 388 ended early; cable out, checksums right, no reset).
 The run was meant to test GPTIMER1. One CORE OFF per trial, an RTC alarm armed 3 s ahead, `sys_off_mode` parked, no pull-up on `sdrc_cke0/1`:
 
@@ -15,7 +35,7 @@ The run was meant to test GPTIMER1. One CORE OFF per trial, an RTC alarm armed 3
 
 - **GPTIMER1 is not the cause:** the controls lasted too.
 - **New against the runs that ended early:** (1) the wake-up bit of the `sys_nirq` pad (0x480021e0, `|= 0x4000`), (2) an armed RTC alarm, (3) one CORE OFF
-  per phase instead of many. (1) is the main suspect, not proven, and how it could end the sleep is unknown.
+  per phase instead of many. It was (1), see above.
 - **Our device tree does not set that bit, a gap in any case:** the pad reads 0x0118 on ours and 0x4118 on the reference; `twl4030_omap3.dtsi`, which
   the N900 includes and we do not, has the setting. `pm_io` had counted 0 after 9 minutes of uptime. So the TWL (RTC, power key, USB) probably cannot
   wake CORE by itself on our kernels, and the wake-ups seen on v54 may have been the timer's. With the bit, the alarm woke CORE from retention and from OFF.

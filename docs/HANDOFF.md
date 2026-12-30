@@ -22,22 +22,19 @@ branch `n9-off-mode-2`; v55 to v59 ran in rescue, v56 to v59 as the diagnostic i
   owner on 2026-12-29. All of it so far in rescue, details in [power.md](hardware/power.md):
   - v55: MPU OFF no longer costs power. v57: shorter wake-up (v56, with Nokia's idle table, kept CORE awake: do not use).
   - v58: Nokia's TWL scripts. `reboot`, watchdog reset and power-off all came back without a battery pull.
-  - **Open: CORE OFF still saves nothing.** With the OFF signal (`AUTO_OFF`, `sys_off_mode`) nearly every CORE OFF turns back
+  - **Until 2026-12-30 CORE OFF saved nothing** (cause below). With the OFF signal (`AUTO_OFF`, `sys_off_mode`) nearly every CORE OFF turns back
     before the oscillator stops, also with the scripts. Without the signal it lasts until the timer and saves 0.5 to 1 mA.
-    Stock uses the same signal and rests in OFF, so the cause is on our side ([power.md](hardware/power.md), 2026-12-30).
+    Stock uses the same signal and rests in OFF, so the cause was on our side ([power.md](hardware/power.md), 2026-12-30).
     **The SoC turns back only when every domain is OFF and `AUTO_OFF` is set, so in the last step to device OFF** (v63d); with DSS and USBHOST
     in retention, or with `AUTO_SLEEP`, it sleeps until the timer. Tables of everything tried: [power.md](hardware/power.md), first section.
   - **Ruled out on 2026-12-30, do not repeat** (v59d to v64d): wake-up sources and pads, the TWL with its signal, EMU, IVA2, SGX, CAM, the SHA unit,
     stock's PRCM settings in groups, the oscillator's stop, VP voltage, IVA2's resets, DPLL2, DPLL4's outputs, SmartReflex idle, the bias cell of the MMC1/SIM pads.
-  - **New on 2026-12-30: CORE OFF with `AUTO_OFF` lasted for the first time**, 12 of 12, up to 2.8 s (v64d rescue, `sys_off_mode` parked). Not because
-    of GPTIMER1, whose test it was: the controls lasted too. New in that run were the wake-up bit of the `sys_nirq` pad (main suspect; our device tree
-    lacks it), an armed RTC alarm, and one CORE OFF per phase. Details at the top of [power.md](hardware/power.md).
-  - **Next, proposed (the owner decides):** switch these three one at a time in one boot. Then the pad's setting as a device tree patch, and OFF with
-    `sys_off_mode` connected, with current.
-  - **Only if that fails** (the owner agreed to it on 2026-12-30): CORE OFF in **rescue** with the drivers of the modem, Wi-Fi, Bluetooth and audio running, eMMC
-    not mounted. No SMS, call or data. First find out on the PC which can run in rescue. The reason for it is weaker now: the reference port's lasting
-    CORE OFF was measured by its author, never on this phone; only stock rests in OFF here. Later, only with the owner's OK: OFF under Debian,
-    where a reset could damage files.
+  - **Cause found on 2026-12-30: the `sys_nirq` pad had no wake-up bit in our device tree.** Clear: 306 of 322 CORE OFF ended early; set: 0 of 48
+    (v64d rescue, `sys_off_mode` parked). Table at the top of [power.md](hardware/power.md). Patch `c516490c1f2` on kernel branch `n9-v65d`,
+    image `build/zImage-n9-v65d-rescue`: built, not yet run. That OFF saves power is **not shown yet**.
+  - **Next, proposed (the owner decides):** (1) v65d in rescue, `sys_off_mode` still parked: does OFF last without setting the bit by hand? (2) Then
+    `sys_off_mode` connected, one CORE OFF first, then more, with current. This cuts supplies for longer than ever before, so it has more risk.
+    (3) Then the patch series: this patch, the CKE pull-ups, the EMU fix, `&sham` off.
   - **How to test:** v64d rescue, on it `build/off-ana.sh` (phone), `off-ana-host.sh` (PC: boot and arm) and `off-ana-collect.sh` (PC: wait for the cable,
     fetch, evaluate with `off-wake-sum.py`); `build/resc.sh` runs a command on the phone. They park the pad of `sys_off_mode` (0x48002a18, low half
     0x011f), so no supply is cut, and remove the pull-ups below. `/sys/module/pm34xx/parameters/off_last` takes `address,mask,value` for the WFI only.
@@ -65,7 +62,7 @@ branch `n9-off-mode-2`; v55 to v59 ran in rescue, v56 to v59 as the diagnostic i
 - **Merge and push (2026-12-30):** `n9-off-mode-2` is pushed as a backup, not merged: see the open points above. The diagnostic kernel branches
   and the scripts and logs in `build/` are only on the owner's PC.
 - The owner has not decided which version becomes the next baseline (now v50); its kernel branch is then published.
-- State on 2026-12-30: phone on the cable, running v64d rescue with OFF disabled. The EMU fix is
+- State on 2026-12-30: phone on the cable, running v64d rescue with OFF disabled, its `sys_off_mode` pad parked. The EMU fix is
   committed on the kernel branch `n9-v60d` (on top of v59d, not in `kernel/patches/`), the SHA unit off on `n9-v62d`, with the switch `off_i2c`;
   v63d and v64d add `off_last`.
 
