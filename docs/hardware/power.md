@@ -312,6 +312,10 @@ the reference port, TI's TRM (SPRUGN4S) and errata (SPRZ319F), and the logs so f
   - `unbalanced disables for VUSB1V5`, `1V8` and `3V1` in the second sleep. The `ret 3` of `suspend-20261230-200530/` had them too, overlooked then. Cause: `twl4030-usb` marks itself powered at each
     system resume, also when it was off before. Fixed in v74; the script now stops at any new kernel warning.
   - The first gauge reading after each sleep was 145, 146 and 165 mA, against 8 to 12 before. Not explained: the `ret 3` had the USB error too and read 11 to 12.
+- **`off 3 --parked` on v74, new boot (`suspend-20261230-210430/`): 3 of 3 OFF, RTC, checksums right, no USB error any more.** First gauge readings 67, 138, 144 mA.
+  - **The script lit the panel.** It keeps `console_suspend` off, so the kernel switches the text console at each wake-up, and that turns the panel on: before the sleeps
+    17, 51, 64 mA; `dpms` read On after the test; the panel draws about 50 mA. The script now detaches the console from the screen and stops if the display is on.
+  - Open: whether that also explains the 138 to 165 mA at wake-up. The `ret 3` had the panel lit too and read 11 to 12 there.
 - Also seen, not fatal: `WARNING: omap_overlay.c:123` when the display suspends. Not looked into.
 - Not the cause, from the code: the 32 kHz counter's clock, which its driver holds itself.
 

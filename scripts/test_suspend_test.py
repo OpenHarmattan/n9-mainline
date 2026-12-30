@@ -32,6 +32,9 @@ class Phone:
             "class/udc/x/state": "not attached", "class/power_supply/bq27/current_now": "-5000",
             "class/power_supply/bq27/voltage_now": "4000000",
             "class/power_supply/bq27/capacity": "90", "class/graphics/fb0/blank": "0",
+            "class/drm/card0-DSI-1/dpms": "Off",
+            "class/vtconsole/vtcon0/name": "(S) dummy device", "class/vtconsole/vtcon0/bind": "0",
+            "class/vtconsole/vtcon1/name": "(M) frame buffer device", "class/vtconsole/vtcon1/bind": "1",
             "class/rtc/rtc0/since_epoch": "1000", "class/rtc/rtc0/wakealarm": "",
             "class/watchdog/watchdog0/identity": "OMAP Watchdog", "class/watchdog/watchdog0/state": "active",
             "class/watchdog/watchdog0/timeout": "30",
@@ -70,6 +73,8 @@ off=$(cat {d}/enable_off_mode) budget=$(cat {d}/suspend_off_budget) idle=$(cat {
 a=$(tr -dc 0-9 <{s}/class/rtc/rtc0/wakealarm); e=$(cat {s}/class/rtc/rtc0/since_epoch)
 echo $((e + ${{SLEPT:-${{a:-10}}}})) >{s}/class/rtc/rtc0/since_epoch
 [ -z "$WARN" ] || echo "WARNING: drivers/$WARN at x" >>{t}/kmsg
+[ -z "$LIT" ] || echo On >{s}/class/drm/card0-DSI-1/dpms
+[ "$(cat {s}/power/pm_test)" != none ] || [ "$(cat {s}/class/vtconsole/vtcon1/bind)" = 0 ] || echo "console attached" >>{t}/sleeps
 [ -z "$CABLE" ] || echo configured >{s}/class/udc/x/state
 [ "$(cat {s}/power/pm_test)" = none ] || exit ${{DRYFAIL:-0}}
 [ -z "$FAIL" ] || exit 1
@@ -163,6 +168,21 @@ def test_sleep_limit():
     p = phone()
     p.run("long", "300")
     assert "alarm=+300 wdt=N off=1" in p.sleeps()[0], p.sleeps()
+
+
+def test_display_stays_off():
+    p = phone()
+    p.run("off", "2")
+    assert len(p.sleeps()) == 2 and "DONE" in p.log(), (p.sleeps(), p.log())
+    assert (p.s / "class/vtconsole/vtcon1/bind").read_text().strip() == "1"
+    assert (p.s / "class/vtconsole/vtcon0/bind").read_text().strip() == "0"
+    p = phone(lit=1)
+    p.run("off", "2")
+    assert len(p.sleeps()) == 1 and "STOP: the display is on again" in p.log(), p.log()
+    p.check_off()
+    p = phone()
+    (p.s / "class/drm/card0-DSI-1/dpms").write_text("On\n")
+    refused(p, "off", "1")
 
 
 def test_wrong_checksum_stops():

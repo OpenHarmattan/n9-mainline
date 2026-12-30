@@ -62,6 +62,8 @@ now() { cut -d' ' -f1 /proc/uptime; }
 err() { echo "ERR $*"; exit 1; }
 plugged() { [ "$(cat /sys/class/udc/*/state)" = configured ]; }
 flash() { for v in 255 0; do for l in /sys/class/leds/*; do echo $v >"$l/brightness"; done; usleep 300000; done 2>/dev/null; }
+vtcon() { for v in /sys/class/vtconsole/vtcon*; do ! grep -q 'frame buffer' "$v/name" || echo "$1" >"$v/bind"; done; } 2>/dev/null
+dpms() { cat /sys/class/drm/card*-*/dpms; }
 pad() { echo $(($(busybox devmem $PAD) & 0xffff)); }
 count() { awk -F'[:,]' -v d="$1_pwrdm" -v s="$2" 'index($0, d " ") == 1 { for (i = 2; i < NF; i++) if ($i == s) print $(i + 1) }' $D/count; }
 switches_off() {
@@ -71,6 +73,7 @@ switches_off() {
     echo N >$K; echo 0 >$R/wakealarm
     [ "$PARK" = 0 ] || busybox devmem $PAD 16 0x0100
     echo Y >/sys/module/printk/parameters/console_suspend
+    vtcon 1
     rm -r $LOCK
 } 2>/dev/null
 net() {    # is the safety net as this mode wants it?
@@ -129,7 +132,9 @@ if [ "$MODE" = dry ]; then
     echo none >$T; echo "DONE $(now)"; exit 0
 fi
 
-echo 1 >/sys/class/graphics/fb0/blank
+# With console_suspend off each wake-up switches the text console, which lights the panel again (about 50 mA): detach it first
+vtcon 0; echo 1 >/sys/class/graphics/fb0/blank; sleep 1
+[ "$(dpms)" = Off ] || err "the display does not turn off"
 for l in /sys/class/leds/*; do echo none >"$l/trigger"; echo 0 >"$l/brightness"; done 2>/dev/null
 echo "READY $MODE, $N sleeps, pad $(busybox devmem $PAD), battery $cap %"
 if [ "$CABLE" = 0 ]; then
@@ -149,9 +154,10 @@ while [ $k -lt "$N" ]; do
     sleep 2; ma2=$(cat "$B/current_now")
     echo "SLEEP $L rc $rc, $s s, wake irq $(cat /sys/power/pm_wakeup_irq 2>/dev/null), mA before $((-ma0 / 1000)), at wake-up $((-ma / 1000)), then $((-ma2 / 1000)), $((mv / 1000)) mV," \
         "MPU CORE PER OFF, CORE RET: $c0 -> $(count mpu OFF) $(count core OFF) $(count per OFF) $(count core RET)," \
-        "up $u0 -> $(now), pad $(busybox devmem $PAD)"
+        "display $(dpms), up $u0 -> $(now), pad $(busybox devmem $PAD)"
     check "$L"
     [ $rc = 0 ] || stop "suspend failed"
+    [ "$(dpms)" = Off ] || stop "the display is on again"
     grep -q 'Successfully put all powerdomains to target state' /tmp/suspend.msg || stop "the kernel does not say that it slept"
     [ "$(cat $D/secure_ram_save_fails)" = "$f0" ] || stop "secure RAM not saved"
     [ "$(pad)" = "$want" ] || stop "sys_off_mode pad changed"
